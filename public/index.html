@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forest Growth Explorer</title>
+<link rel="stylesheet" href="/vendor/maplibre-gl.css">
+<script src="/vendor/maplibre-gl.js"></script>
+<style>
+  :root{
+    --bg:#0e1512; --panel:#141d18; --panel2:#1b2620; --line:#26332b;
+    --ink:#e8f0ea; --muted:#8ba393; --accent:#4ade80; --accent2:#22c55e;
+    --warn:#f59e0b; --shadow:0 6px 24px rgba(0,0,0,.35);
+    --mono:'SF Mono',ui-monospace,'JetBrains Mono',Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--sans)}
+  #app{display:grid;grid-template-columns:340px 1fr;grid-template-rows:1fr auto;height:100vh}
+  aside{grid-column:1;grid-row:1}
+  main{grid-column:2;grid-row:1}
+  #planpanel{grid-column:1 / -1;grid-row:2}
+  @media(max-width:760px){#app{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}
+    aside{grid-column:1;grid-row:1} main{grid-column:1;grid-row:2} #planpanel{grid-column:1;grid-row:3}}
+  /* sidebar */
+  aside{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow-y:auto}
+  header{padding:16px 18px 12px;border-bottom:1px solid var(--line)}
+  header h1{margin:0;font-size:17px;letter-spacing:.2px}
+  header .sub{color:var(--muted);font-size:12px;margin-top:3px}
+  .grp{padding:14px 18px;border-bottom:1px solid var(--line)}
+  .grp h2{margin:0 0 10px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  label.field{display:block;font-size:12px;color:var(--muted);margin:8px 0 4px}
+  select,input[type=range]{width:100%}
+  select{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px}
+  input[type=range]{accent-color:var(--accent)}
+  .row{display:flex;gap:8px;align-items:center}
+  .chk{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--ink);cursor:pointer;user-select:none}
+  .chk input{accent-color:var(--accent);width:auto}
+  .btn{background:var(--accent2);color:#04150b;border:none;border-radius:8px;padding:9px 12px;font-weight:600;font-size:13px;cursor:pointer;flex:1}
+  .btn.sec{background:var(--panel2);color:var(--ink);border:1px solid var(--line)}
+  .btn:disabled{opacity:.5;cursor:default}
+  .legend{margin-top:10px}
+  .legend .bar{height:12px;border-radius:6px;border:1px solid var(--line)}
+  .legend .ticks{display:flex;justify-content:space-between;color:var(--muted);font:11px/1.4 var(--mono);margin-top:4px}
+  /* stats */
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px}
+  .card .k{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .card .v{font:600 18px/1.1 var(--sans);margin-top:3px}
+  .card .u{font-size:11px;color:var(--muted)}
+  .hint{color:var(--muted);font-size:12px;line-height:1.5}
+  .chartwrap{padding:8px 6px 2px}
+  .swatches{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:8px;font-size:11px;color:var(--muted)}
+  .swatches span{display:inline-flex;align-items:center;gap:5px}
+  .sw{width:10px;height:10px;border-radius:2px;display:inline-block}
+  .badge{display:inline-block;font:600 10px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;
+         color:var(--warn);border:1px solid var(--warn);border-radius:5px;padding:3px 6px;opacity:.9}
+  /* map */
+  main{position:relative}
+  #map{position:absolute;inset:0}
+  #status{position:absolute;left:12px;bottom:12px;background:rgba(10,16,13,.82);border:1px solid var(--line);
+          border-radius:8px;padding:7px 11px;font:12px var(--mono);color:var(--muted);pointer-events:none}
+  #drawhint{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:rgba(10,16,13,.9);
+            border:1px solid var(--accent);color:var(--ink);border-radius:8px;padding:7px 12px;font-size:12px;display:none}
+  .maplibregl-popup-content{background:var(--panel);color:var(--ink);border:1px solid var(--line);font-size:12px}
+  /* plan panel (bottom) */
+  #planpanel{background:var(--panel);border-top:1px solid var(--line);display:grid;grid-template-columns:1.5fr 1fr;min-height:200px;max-height:36vh}
+  .planL,.planR{padding:12px 16px;overflow:auto}
+  .planL{border-right:1px solid var(--line)}
+  .planhdr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .planhdr h2{margin:0;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  .planhdr .sp{flex:1}
+  .mini{background:var(--panel2);border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:6px 9px;font-size:12px;cursor:pointer}
+  .mini:hover{border-color:var(--muted)} .mini.go{background:var(--accent2);color:#04150b;border:none;font-weight:600}
+  .mini:disabled{opacity:.5;cursor:default}
+  .num{width:52px;background:var(--panel2);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:5px 6px;font-size:12px;font-family:var(--mono)}
+  .actions{display:flex;flex-direction:column;gap:8px}
+  .act{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--muted);border-radius:8px;padding:8px 10px;font-size:12px}
+  .act.thin{border-left-color:var(--warn)} .act.plant{border-left-color:var(--accent)}
+  .act .tag{font-weight:700;text-transform:uppercase;font-size:10px;letter-spacing:.08em}
+  .act .tag.thin{color:var(--warn)} .act .tag.plant{color:var(--accent)}
+  .act label{color:var(--muted);font-size:11px}
+  .act select,.act input{background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:4px 6px;font-size:12px}
+  .act .rm{margin-left:auto;color:var(--muted);cursor:pointer;border:none;background:none;font-size:16px;line-height:1}
+  .planR .empty{color:var(--muted);font-size:12px;padding:8px 2px}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside>
+    <header>
+      <h1>🌲 Forest Growth Explorer</h1>
+      <div class="sub" id="subline">forest inventory → growth simulation</div>
+    </header>
+
+    <div class="grp">
+      <h2>Source &amp; engine</h2>
+      <label class="field">Data source</label>
+      <select id="source"></select>
+      <label class="field">Simulation engine</label>
+      <select id="engine"></select>
+    </div>
+
+    <div class="grp">
+      <h2>Display attribute</h2>
+      <label class="chk"><input type="checkbox" id="showAttr"> Color whole map by attribute</label>
+      <div class="hint" style="margin:-4px 0 8px">Off by default — the map draws only the basemap so it loads fast. AOI stats are always computed when you select an area.</div>
+      <select id="attr"></select>
+      <label class="field">Basemap</label>
+      <select id="basemap">
+        <option value="satellite">Satellite (Esri)</option>
+        <option value="topo">Topographic (USGS)</option>
+        <option value="terrain">Shaded relief (Esri)</option>
+        <option value="osm">Streets (OSM)</option>
+      </select>
+      <label class="field">Layer opacity <span id="opv">85%</span></label>
+      <input type="range" id="op" min="0" max="100" value="85">
+      <div class="legend">
+        <div class="bar" id="legbar"></div>
+        <div class="ticks"><span id="legLo">0</span><span id="legLabel"></span><span id="legHi">1</span></div>
+      </div>
+    </div>
+
+    <div class="grp">
+      <h2>Area of interest <span class="badge" id="patchBadge" hidden></span></h2>
+      <div class="row">
+        <button class="btn" id="draw">+ Add patch</button>
+        <button class="btn sec" id="upload">Upload…</button>
+        <input type="file" id="file" accept=".geojson,.json,.zip" hidden>
+      </div>
+      <div id="patchList" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn sec" id="download" disabled title="Add a patch first">↓ GeoJSON</button>
+        <button class="btn sec" id="clear">Clear all</button>
+      </div>
+      <div class="hint" id="aoihint" style="margin-top:10px">
+        Build the holding from one or more <b>patches</b> — draw each (click vertices,
+        double-click to finish) or upload a <b>GeoJSON</b> / <b>zipped shapefile</b>. Patches
+        need not be contiguous; the AOI resolves to the union of their FIA plots.
+      </div>
+    </div>
+
+    <div class="grp" id="simLayerGrp" hidden>
+      <h2>Simulated layer <span class="badge" id="simLayerWhen" style="color:var(--accent);border-color:var(--accent)">now</span></h2>
+      <label class="chk"><input type="checkbox" id="showSim" checked> Show projected raster over AOI</label>
+      <label class="field">Metric</label>
+      <select id="simMapMetric">
+        <option value="carbon">Live carbon (t/ha)</option>
+        <option value="ba">Basal area (ft²/ac)</option>
+        <option value="volume">Standing volume (ft³/ac)</option>
+      </select>
+      <label class="field">Opacity <span id="simOpv">92%</span></label>
+      <input type="range" id="simOp" min="20" max="100" value="92">
+      <div class="legend">
+        <div class="bar" id="simLegbar"></div>
+        <div class="ticks"><span id="simLegLo">0</span><span id="simLegLabel"></span><span id="simLegHi">1</span></div>
+      </div>
+    </div>
+
+    <div class="grp" id="statsGrp" hidden>
+      <h2>AOI summary <span class="badge" id="cycleBadge">cycle 0 · current</span></h2>
+      <div class="cards" id="cards"></div>
+    </div>
+
+    <div class="grp" id="chartGrp" hidden>
+      <h2>Species × DBH class — live basal area</h2>
+      <div class="chartwrap"><svg id="chart" width="100%" height="220"></svg></div>
+      <div class="swatches" id="swatches"></div>
+      <div class="hint" style="margin-top:10px">
+        Count &amp; basal area are exact from the TreeMap tree list. Per-species biomass,
+        volume &amp; carbon and the forward projection (time slider) arrive with the FVSjl adapter.
+      </div>
+    </div>
+
+    <div class="grp" id="landscapeGrp" hidden>
+      <h2>Cross-stand harvest budget <span class="badge" style="color:var(--accent);border-color:var(--accent)">PPE</span></h2>
+      <div class="hint" style="margin-bottom:8px">
+        A landscape <b>budget</b>: FVS-PPE picks which plots to cut each cycle, in priority
+        order, to meet a target resource flow across the whole AOI.
+      </div>
+      <label class="field">Target resource flow (per cycle)</label>
+      <input id="lsTarget" value="1000" title="e.g. a basal-area flow target, or an expression">
+      <div class="row" style="gap:6px;margin-top:6px">
+        <div style="flex:1"><label class="field">Priority</label>
+          <select id="lsPriority"><option value="BBA">Basal area (BBA)</option><option value="AGE">Stand age (AGE)</option></select></div>
+        <div style="flex:1"><label class="field">Credit toward target</label>
+          <select id="lsCredit" title="what a plot contributes to the target"><option value="SELECTED * BBA">Harvested BA (cut plots only)</option><option value="BBA">Standing BA (whole landscape)</option></select></div>
+      </div>
+      <div class="row" style="gap:6px;margin-top:6px">
+        <div style="flex:1"><label class="field">Start year</label><input class="num" id="lsYear" type="number" value="2020" style="width:100%"></div>
+        <div style="flex:1"><label class="field">Cycles</label><input class="num" id="lsCycles" type="number" min="1" max="20" value="3" style="width:100%"></div>
+        <div style="flex:1"><label class="field">Period</label><input class="num" id="lsPeriod" type="number" min="1" max="20" value="10" style="width:100%"></div>
+      </div>
+      <button class="mini go" id="runLandscape" style="margin-top:8px;width:100%">▶ Run landscape budget</button>
+      <div id="lsInfo" class="hint" style="margin-top:8px;font-family:var(--mono);font-size:11px"></div>
+      <div id="lsResult" style="margin-top:6px"></div>
+    </div>
+  </aside>
+
+  <main>
+    <div id="map"></div>
+    <div id="drawhint">Click to add vertices · double-click to finish · Esc to cancel</div>
+    <div id="status">loading…</div>
+  </main>
+
+  <section id="planpanel">
+    <div class="planL">
+      <div id="scenarioBar" class="row" style="gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+        <span style="color:var(--muted);font-size:11px">Scenarios</span>
+        <span id="scenarioChips" class="row" style="gap:6px;flex-wrap:wrap"></span>
+        <button class="mini" id="newScenario" title="start a new scenario (fresh plan)">+ New</button>
+        <span class="sp"></span>
+        <button class="mini" id="compareBtn" disabled title="run 2+ scenarios to compare">⇄ Compare</button>
+      </div>
+      <div class="planhdr">
+        <h2>Plan</h2>
+        <input id="scenName" placeholder="scenario name" title="scenario name" style="width:130px">
+        <input class="num" id="pCycles" type="number" min="1" max="40" value="10" title="cycles">
+        <span style="color:var(--muted);font-size:11px">cycles ×</span>
+        <input class="num" id="pPeriod" type="number" min="1" max="20" value="10" title="years per cycle">
+        <span style="color:var(--muted);font-size:11px">yr</span>
+        <span class="sp"></span>
+        <button class="mini" id="addThin">+ Thin / harvest</button>
+        <button class="mini" id="addPlant">+ Plant</button>
+        <button class="mini" id="savePlan">Save plan</button>
+        <button class="mini" id="loadPlan">Load plan</button>
+        <input type="file" id="planFile" accept=".json,.geojson" hidden>
+        <datalist id="splist"></datalist>
+        <button class="mini go" id="runSim" disabled>▶ Run scenario</button>
+      </div>
+      <div class="actions" id="actions"></div>
+      <div class="hint" id="planHint" style="margin-top:10px">
+        Select an AOI, then add <b>Thin/harvest</b> or <b>Plant</b> actions (or leave empty to grow only)
+        and Run. Actions apply to every plot in the AOI at their scheduled cycle.
+      </div>
+      <div id="simprog" style="display:none;margin-top:10px">
+        <div style="height:6px;background:var(--panel2);border:1px solid var(--line);border-radius:4px;overflow:hidden">
+          <div id="simprogbar" style="height:100%;width:0;background:var(--accent2);transition:width .25s"></div>
+        </div>
+        <div id="simprogtxt" class="hint" style="margin-top:5px;font-family:var(--mono);font-size:11px"></div>
+      </div>
+    </div>
+    <div class="planR">
+      <div class="planhdr"><h2>Projection</h2><span class="sp"></span>
+        <select id="simMetric" class="mini">
+          <option value="carbon_total">Total carbon (t)</option>
+          <option value="carbon_live_ag">Live aboveground carbon (t)</option>
+          <option value="volume">Standing volume (ft³)</option>
+          <option value="ba_ac">Basal area (ft²/ac)</option>
+          <option value="removed_volume">Removed volume (ft³)</option>
+        </select>
+      </div>
+      <svg id="simChart" width="100%" height="150"></svg>
+      <div class="empty" id="simEmpty">Run a simulation to project the AOI forward per cycle.</div>
+      <div id="timerow" class="row" style="margin-top:8px;display:none">
+        <button class="mini" id="simPlay" title="play">▶</button>
+        <input type="range" id="simSlider" min="0" max="10" value="0" step="1" style="flex:1">
+        <span id="simTime" style="font:12px var(--mono);color:var(--muted);min-width:96px;text-align:right">now</span>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div id="compareModal" style="position:fixed;inset:0;z-index:50;background:rgba(6,12,9,.72);display:none;align-items:center;justify-content:center;padding:24px">
+  <div style="background:var(--panel);border:1px solid var(--line);border-radius:10px;max-width:960px;width:100%;max-height:90vh;overflow:auto;padding:20px">
+    <div class="row" style="align-items:center">
+      <h2 style="margin:0">Scenario comparison</h2>
+      <span style="color:var(--muted);font-size:12px;margin-left:8px" id="cmpSub"></span>
+      <span class="sp"></span>
+      <button class="mini" id="cmpDownload">↓ Report</button>
+      <button class="mini" id="cmpClose">✕ Close</button>
+    </div>
+    <div id="cmpBody" style="margin-top:14px"></div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>
