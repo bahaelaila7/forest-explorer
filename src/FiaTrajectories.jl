@@ -8,6 +8,9 @@ Optional "FIA plots — tree trajectories" layer. Serves
 
 Data: table `tree_trajectories` (one row per tree visit) of the curated FIA DuckDB plus PLOT (LAT/LON). The file is opened
 READ-ONLY and never written. Path: ENV `FIA_TRAJ_DB`, else `PAN_FIA_DB`, else the workspace default.
+Sources (every request may carry `source`, default "curated"): "curated", the rule-based completion above; "nimiwae", the NIMIWAE
+completion of Georgia's TRAIN + VAL plots in the same schema (FIA_DATA_PREP nimiwae_fe_layer.py, DECISIONS D88; ENV `FIA_NIM_DB`, else
+<workspace>/FIA/nimiwae_r8/fe_layer_ga/nimiwae_ga.duckdb). Each source has its own read-only connection and plot summary.
 
 Filter semantics follow the notebook: a tree is kept if ANY of its rows satisfies ALL selected filters (so its FULL
 trajectory is plotted). The dot filter uses per-plot value sets (a plot is shown when, for every filter, it has at least
@@ -19,6 +22,15 @@ using DuckDB, DBInterface, DataFrames, JSON3, HTTP, Oxygen
 
 const DEFAULT_DB = joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "FIA", "truth", "fia_truth_r4.duckdb")   # <workspace root>/FIA/...
 db_path() = get(ENV, "FIA_TRAJ_DB", get(ENV, "PAN_FIA_DB", DEFAULT_DB))
+const DEFAULT_NIM_DB = joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "FIA", "nimiwae_r8", "fe_layer_ga", "nimiwae_ga.duckdb")
+nim_db_path() = get(ENV, "FIA_NIM_DB", DEFAULT_NIM_DB)
+const SOURCES = ["curated", "nimiwae"]
+const SOURCE_LABEL = Dict("curated" => "Curated (rule-based completion)", "nimiwae" => "NIMIWAE (Georgia, provisional)")
+src_path(src::String) = src == "nimiwae" ? nim_db_path() : db_path()
+_src(x) = (x === nothing || x === missing || x == "") ? "curated" : (String(x) in SOURCES ? String(x) : error("unknown source: $x"))
+# intro_type values: a leading run is drawn dashed; all of them get the open "imputed" points
+const LEAD_IMPUTED = ("phantom_backfill", "nimiwae_pre")
+const IMPUTED = ("phantom_backfill", "gap_interpolated", "nimiwae_pre", "nimiwae_gap", "nimiwae_post")
 
 const MAX_POINTS = 5000
 const OWN_LABELS = Dict(10 => "USFS", 20 => "Other federal", 30 => "State/local", 40 => "Private")
@@ -73,21 +85,20 @@ struct Summary
     index::Dict{String,Int}
 end
 
-const _SUMMARY = Ref{Union{Nothing,Summary}}(nothing)
-const _LOCK = ReentrantLock()          # guards the summary build and all DuckDB access
-const _DB = Ref{Any}(nothing)
-const _CON = Ref{Any}(nothing)
+const _SUMMARY = Dict{String,Summary}()   # per source
+const _LOCK = ReentrantLock()          # guards the summary builds and all DuckDB access
+const _DB = Dict{String,Any}()
+const _CON = Dict{String,Any}()
 
-function _con()
-    if _CON[] === nothing
-        p = db_path()
-        isfile(p) || error("FIA trajectories DB not found: $p (set FIA_TRAJ_DB)")
-        _DB[] = DuckDB.DB(p; readonly = true)        # read-only: this layer never writes to the FIA database
-        _CON[] = DBInterface.connect(_DB[])
+function _con(src::String)
+    get!(_CON, src) do
+        p = src_path(src)
+        isfile(p) || error("FIA trajectories DB for source '$src' not found: $p (set $(src == "nimiwae" ? "FIA_NIM_DB" : "FIA_TRAJ_DB"))")
+        _DB[src] = DuckDB.DB(p; readonly = true)     # read-only: this layer never writes to the FIA database
+        DBInterface.connect(_DB[src])
     end
-    _CON[]
 end
-_q(sql::AbstractString) = DataFrame(DBInterface.execute(_con(), sql))
+_q(src::String, sql::AbstractString) = DataFrame(DBInterface.execute(_con(src), sql))
 
 _s(x) = (x === missing || x === nothing) ? "" : String(x)
 _lst(x) = x === missing ? String[] : String[string(v) for v in x if v !== missing]
@@ -101,9 +112,9 @@ function _mask(vals, opts::Vector)
     m
 end
 
-function _build_summary()
+function _build_summary(src::String)
     t0 = time()
-    @info "FIA trajectories: building plot summary" db = db_path()
+    @info "FIA trajectories: building plot summary" source = src db = src_path(src)
     sql = """
     WITH sp AS (SELECT plt_cn, species_symbol, count(DISTINCT (subp, tree)) AS n
                 FROM tree_trajectories GROUP BY 1, 2),
@@ -124,7 +135,7 @@ function _build_summary()
            pl.lu, pl.ce, pl.tf, pl.og, pl.sh, pl.cy, pl.epa_l3, pl.epa_l4, pl.ecosubcd
     FROM pl JOIN spl USING (plt_cn) JOIN xy USING (statecd, unitcd, countycd, plot)
     ORDER BY pl.plt_cn"""
-    df = _q(sql)
+    df = _q(src, sql)
     n = nrow(df)
     uni(col, f = identity) = sort!(unique(vcat([[f(v) for v in _lst(x)] for x in df[!, col]]...)))
     lu_opts = uni(:lu); ce_opts = uni(:ce); tf_opts = uni(:tf); sh_opts = uni(:sh)
@@ -147,18 +158,20 @@ function _build_summary()
                 species, [Int32[Int32(v) for v in x] for x in df.spn], sp_ids, lu, ce, tf, og, sh, cy, e3, e4, es,
                 sp_names, lu_opts, ce_opts, tf_opts, og_opts, sh_opts, cy_opts, eco_opts,
                 ord, lon[ord], Dict(k => i for (i, k) in enumerate(keys)))
-    @info "FIA trajectories: summary ready" plots = n seconds = round(time() - t0; digits = 1)
+    @info "FIA trajectories: summary ready" source = src plots = n seconds = round(time() - t0; digits = 1)
     s
 end
 
-function summary()
-    s = _SUMMARY[]
+function summary(src::String)
+    s = get(_SUMMARY, src, nothing)
     s === nothing || return s
     lock(_LOCK) do
-        _SUMMARY[] === nothing && (_SUMMARY[] = _build_summary())
-        _SUMMARY[]
+        haskey(_SUMMARY, src) || (_SUMMARY[src] = _build_summary(src))
+        _SUMMARY[src]
     end
 end
+_axis_label(src, id, label) = (src == "nimiwae" && id == "age_calc") ? "Age — NIMIWAE (median)" : label
+_axis_title(src, id, title) = (src == "nimiwae" && id == "age_calc") ? "Age — NIMIWAE posterior median (yr)" : title
 
 # --- filters -------------------------------------------------------------------------------------------------------------
 Base.@kwdef struct Filters
@@ -254,8 +267,8 @@ function select_plots(s::Summary, f::Filters, w, so, e, n)
 end
 
 # --- options ---------------------------------------------------------------------------------------------------------------
-function options()
-    s = summary()
+function options(src::String = "curated")
+    s = summary(src)
     cnt = Dict{String,Int}()
     for sp in s.species, x in sp
         cnt[x] = get(cnt, x, 0) + 1
@@ -266,15 +279,18 @@ function options()
        own = [(; id = c, label = get(OWN_LABELS, c, string(c))) for c in s.og_opts],
        swhw = s.sh_opts, cycle = s.cy_opts,
        eco_fields = [(; id = id, label = lab, values = s.eco_opts[id]) for (id, lab) in ECO_FIELDS],
-       axes = [(; id = a[1], label = a[2], title = a[3], unit = a[4]) for a in AXES],
-       color_by = COLOR_BY, reprs = REPRS, max_points = MAX_POINTS, db = db_path(),
+       axes = [(; id = a[1], label = _axis_label(src, a[1], a[2]), title = _axis_title(src, a[1], a[3]), unit = a[4]) for a in AXES],
+       color_by = COLOR_BY, reprs = REPRS, max_points = MAX_POINTS, db = src_path(src),
+       source = src, source_label = SOURCE_LABEL[src],
+       sources = [(; id, label = SOURCE_LABEL[id], available = isfile(src_path(id))) for id in SOURCES],
        defaults = (; x = "age_calc", y = "drybio_g", color_by = "species_symbol", max_traj = 300,
                    repr = "all", imputed = true))
 end
 
 # --- points ----------------------------------------------------------------------------------------------------------------
 function points(body)
-    s = summary()
+    src = _src(get(body, :source, nothing))
+    s = summary(src)
     f = parse_filters(body, s)
     g(k) = get(body, k, nothing)
     w = Float64(g(:west)); so = Float64(g(:south)); e = Float64(g(:east)); n = Float64(g(:north))
@@ -307,7 +323,9 @@ const GREY = "#808080"
 const FATE_MARK = Dict("alive_censored" => ("circle", false), "dead_natural" => ("triangle-down", true),
                        "dead_disturbance" => ("cross", true), "silvicultural_death" => ("square", true),
                        "harvest_inferred" => ("square", false), "disappeared_inferred_removal" => ("diamond", false),
-                       "diverted_landuse" => ("diamond", true))   # censored_* -> the default open circle, like alive_censored
+                       "diverted_landuse" => ("diamond", true),   # censored_* -> the default open circle, like alive_censored
+                       "nimiwae_alive" => ("circle", false), "nimiwae_died" => ("triangle-down", false),   # NIMIWAE posterior: open = inferred
+                       "nimiwae_cut" => ("square", false))
 
 _r(x) = round(Float64(x); sigdigits = 7)
 
@@ -334,7 +352,8 @@ function _fit(xs::Vector{Float64}, ys::Vector{Float64}, logx::Bool, logy::Bool)
 end
 
 function trajectories(body)
-    s = summary()
+    src = _src(get(body, :source, nothing))
+    s = summary(src)
     key = _s(get(body, :plot, nothing))
     i = get(s.index, key, 0)
     i == 0 && error("unknown plot: $key")
@@ -352,8 +371,8 @@ function trajectories(body)
     where_f = where_sql(f)
     where_all = "plt_cn = $(_qs(key))" * (isempty(where_f) ? "" : " AND " * where_f)
     df, n_match = lock(_LOCK) do
-        nm = _q("SELECT count(*) AS n FROM (SELECT DISTINCT subp, tree FROM tree_trajectories WHERE $where_all)").n[1]
-        d = _q("""
+        nm = _q(src, "SELECT count(*) AS n FROM (SELECT DISTINCT subp, tree FROM tree_trajectories WHERE $where_all)").n[1]
+        d = _q(src, """
         WITH ids AS (
             SELECT subp, tree FROM (SELECT DISTINCT subp, tree FROM tree_trajectories WHERE $where_all)
             USING SAMPLE reservoir($max_traj ROWS) REPEATABLE(42))
@@ -375,7 +394,8 @@ function trajectories(body)
               cycles = [s.cy_opts[j] for j in eachindex(s.cy_opts) if (s.cy[i] >> (j - 1)) & 1 == 1],
               species = s.species[i][1:min(12, end)])
     _, xlab, xtitle, xunit = AXIS_COLS[xcol]; _, ylab, ytitle, yunit = AXIS_COLS[ycol]
-    meta = (; plot, n_match, x = xcol, y = ycol, color_by = cby, repr,
+    xtitle = _axis_title(src, xcol, xtitle); ytitle = _axis_title(src, ycol, ytitle)
+    meta = (; source = src, plot, n_match, x = xcol, y = ycol, color_by = cby, repr,
               x_title = xtitle * (logx ? "  (log)" : ""),
               y_title = (deriv && repr == "all" ? "Δ($ytitle) / Δ($xunit)" : ytitle) * (logy ? "  (log)" : ""),
               derivative = deriv && repr == "all", logx, logy, imputed)
@@ -429,13 +449,13 @@ function trajectories(body)
                                 term = _term(df, rows, px, py, 1)))
                 append!(fx, px); append!(fy, py); continue
             end
-            k = something(findfirst(!=("phantom_backfill"), intro), length(intro) + 1) - 1   # count of leading phantom rows
+            k = something(findfirst(x -> !(x in LEAD_IMPUTED), intro), length(intro) + 1) - 1   # count of leading imputed rows (phantom / NIMIWAE before the first record)
             segs = if 0 < k < length(px)
                 [(; dash = true, x = _r.(px[1:k+1]), y = _r.(py[1:k+1])), (; dash = false, x = _r.(px[k+1:end]), y = _r.(py[k+1:end]))]
             else
                 [(; dash = false, x = _r.(px), y = _r.(py))]
             end
-            imp = imputed ? [(_r(px[j]), _r(py[j])) for j in eachindex(intro) if intro[j] in ("phantom_backfill", "gap_interpolated")] : []
+            imp = imputed ? [(_r(px[j]), _r(py[j])) for j in eachindex(intro) if intro[j] in IMPUTED] : []
             ti = findfirst(q -> df.is_terminal[q] === true, rows)
             push!(trees, (; id, lv, color = cl(lv), segs, dot = false, imp, term = ti === nothing ? nothing : _term(df, rows, px, py, ti)))
             append!(fx, px); append!(fy, py)
@@ -456,7 +476,7 @@ function trajectories(body)
     fit = dofit ? _fit(fx, fy, logx, logy) : nothing
     levels = [(; level = l, color = colors[l]) for l in lvls if l in used]
     (; meta..., n_plotted = length(trees), sampled = n_match > max_traj, levels, trees, fit,
-       has_phantom = any(x -> x == "phantom_backfill", df.intro_type))
+       has_phantom = any(x -> x in LEAD_IMPUTED, df.intro_type))
 end
 
 function _term(df, rows, px, py, j)
@@ -480,8 +500,9 @@ end
 function register!()
     @get "/api/fiaplots/options" function (req)
         try
+            src = _src(get(HTTP.queryparams(HTTP.URI(req.target)), "source", nothing))
             lock(_LOCK) do
-                options()
+                options(src)
             end
         catch e
             @warn "fiaplots options error" exception = (e, catch_backtrace())

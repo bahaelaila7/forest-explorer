@@ -13,6 +13,7 @@ const FiaUI = (() => {
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   const cssv = (n, d) => (getComputedStyle(document.documentElement).getPropertyValue(n).trim() || d);
   const say = t => { const e = $('fiaStatus'); if (e) e.textContent = t; };
+  const source = () => ($('fiaSrc') ? $('fiaSrc').value : 'curated');   // "curated" | "nimiwae" (D88)
   const post = (url, body, signal) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body), signal }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw new Error(j.error || r.statusText); return j; });
 
@@ -47,7 +48,7 @@ const FiaUI = (() => {
     if (S.opts) return S.opts;
     if (S.loading) return S.loading;
     say('loading plot index (first use takes a few seconds)…');
-    S.loading = fetch('/api/fiaplots/options').then(async r => { const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || r.statusText); return j; })
+    S.loading = fetch('/api/fiaplots/options?source=' + encodeURIComponent(source())).then(async r => { const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || r.statusText); return j; })
       .then(o => {
         S.opts = o;
         $('fiaSpList').innerHTML = o.species.map(s => `<option value="${esc(s.id)}">${esc(s.id)} · ${s.plots} plots</option>`).join('');
@@ -64,7 +65,7 @@ const FiaUI = (() => {
         fillSelect($('fiaRepr'), [['all', 'All points (trajectories)'], ['first', 'First per tree'], ['last', 'Last per tree']], o.defaults.repr);
         $('fiaMax').value = o.defaults.max_traj; $('fiaImp').checked = o.defaults.imputed;
         setEcoValues();
-        say(`${o.n_plots.toLocaleString()} FIA plots with tree trajectories. Zoom in to level ${MIN_ZOOM}+ to see them.`);
+        say(`${o.n_plots.toLocaleString()} FIA plots with tree trajectories (${o.source_label || 'curated'}). Zoom in to level ${MIN_ZOOM}+ to see them.`);
         return o;
       }).catch(e => { S.loading = null; say('FIA plot layer unavailable: ' + e.message); throw e; });
     return S.loading;
@@ -107,7 +108,7 @@ const FiaUI = (() => {
     if (S.ctl) S.ctl.abort();
     S.ctl = new AbortController();
     try {
-      const r = await post('/api/fiaplots/points', { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth(), ...filters() }, S.ctl.signal);
+      const r = await post('/api/fiaplots/points', { source: source(), west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth(), ...filters() }, S.ctl.signal);
       if (my !== S.pseq) return;
       map.getSource(SRC).setData({ type: 'FeatureCollection', features: r.points.map(p => ({ type: 'Feature',
         geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
@@ -150,7 +151,7 @@ const FiaUI = (() => {
     $('fiaPlotInfo').innerHTML = '<span class="hint">loading…</span>';
     $('fiaLegend').innerHTML = '';
     try {
-      const r = await post('/api/fiaplots/trajectories', { plot: S.sel, filters: filters(), options: options() });
+      const r = await post('/api/fiaplots/trajectories', { source: source(), plot: S.sel, filters: filters(), options: options() });
       if (my !== S.seq) return;
       S.last = r; drawInfo(r); drawChart(r);
     } catch (e) {
@@ -276,9 +277,13 @@ const FiaUI = (() => {
     const sw = r.levels.map(l => `<span><i class="sw" style="background:${l.color}"></i>${esc(l.level)}</span>`).join('');
     let note = r.repr === 'all'
       ? (r.derivative ? 'Lines: growth rate Δy/Δx between successive visits of each tree.'
-        : 'Lines = contiguous trajectories · <b>dashed</b> = phantom back-fill · dots = single-measurement trees' +
-          (r.imputed ? ' · open points = imputed (phantom / interpolated)' : '') +
-          ' · terminal marker: ○ alive · ▽ dead-natural · ✕ dead-disturbance · ▣ cut (filled = recorded AGENTCD 80, open = inferred) · ◇ disappeared (filled = land use change) · ○ also censored')
+        : (r.source === 'nimiwae'
+          ? 'Lines = contiguous trajectories · <b>dashed</b> = NIMIWAE before the first record · dots = single-measurement trees' +
+            (r.imputed ? ' · open points = NIMIWAE-imputed visits (posterior median size; biomass from species allometry)' : '') +
+            ' · age = NIMIWAE posterior median · terminal marker: filled = recorded end (▽ dead-natural · ✕ dead-disturbance · ▣ cut · ◇ land use change) · open = NIMIWAE posterior (○ alive · ▽ died · ▣ cut)'
+          : 'Lines = contiguous trajectories · <b>dashed</b> = phantom back-fill · dots = single-measurement trees' +
+            (r.imputed ? ' · open points = imputed (phantom / interpolated)' : '') +
+            ' · terminal marker: ○ alive · ▽ dead-natural · ✕ dead-disturbance · ▣ cut (filled = recorded AGENTCD 80, open = inferred) · ◇ disappeared (filled = land use change) · ○ also censored'))
       : `Dots = each tree's <b>${esc(r.repr)}</b> real measurement (one point per tree).`;
     if (r.fit) note += ' · dashed black line = OLS fit in the displayed axis space.';
     const warn = r.sampled ? `<div class="warnl">${r.n_match.toLocaleString()} trees match — showing a random sample of ${r.n_plotted.toLocaleString()}. Raise “Max trajectories” to see more.</div>` : '';
@@ -298,7 +303,7 @@ const FiaUI = (() => {
     // filters (re-filter dots + re-render the open chart)
     g.addEventListener('change', e => {
       const t = e.target;
-      if (t.id === 'fiaOn') return;
+      if (t.id === 'fiaOn' || t.id === 'fiaSrc') return;
       if (t.id === 'fiaSp') {
         const vals = t.value.split(',').map(s => s.trim()).filter(Boolean);
         let add = false;
@@ -316,6 +321,12 @@ const FiaUI = (() => {
       if (t.matches('.fopt')) { if (S.sel) renderChartSoon(); }        // chart options only affect the open chart
     });
     $('fiaMax').addEventListener('input', () => { if (S.sel) renderChartSoon(); });
+    if ($('fiaSrc')) $('fiaSrc').addEventListener('change', async e => {     // another source: its own plot index, filter values and axes
+      e.stopPropagation(); S.opts = null; S.loading = null; species = []; renderChips(); closePanel();
+      if (!S.on) return;
+      try { await loadOptions(); } catch (_) { return; }
+      refreshDots();
+    });
     $('fiaChips').addEventListener('click', e => { const b = e.target.closest('button[data-sp]'); if (!b) return; species = species.filter(s => s !== b.dataset.sp); renderChips(); onFilterChange(); });
     $('fiaReset').onclick = () => {
       species = []; renderChips();
