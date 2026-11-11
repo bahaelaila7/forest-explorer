@@ -200,9 +200,11 @@
         <div class="hint">Dots mark FIA plots (mean coordinates over visits; <b>public FIA coordinates are fuzzed</b>). Click a dot to chart the per-tree trajectories of that plot. Filters below also filter the dots; chart options apply to the open chart.</div>
 
         <label class="field" for="fiaSrc">Records</label>
-        <select id="fiaSrc" title="Curated: the rule-based completion (phantom back-fill, interpolation). NIMIWAE: the model's completion, Georgia TRAIN + VAL plots only, provisional (DECISIONS D88).">
+        <select id="fiaSrc" title="Curated: the rule-based completion (phantom back-fill, interpolation). NIMIWAE, Georgia TRAIN + VAL plots only, provisional (DECISIONS D88): median = per-visit posterior medians (shrink toward the middle); one draw = one coherent posterior lineage per tree; triple-goal = values whose set has the posterior's spread while each tree keeps its rank.">
           <option value="curated">Curated (rule-based completion)</option>
-          <option value="nimiwae">NIMIWAE (Georgia, provisional)</option>
+          <option value="nimiwae">NIMIWAE median (Georgia, provisional)</option>
+          <option value="nimiwae_draw">NIMIWAE one posterior draw (Georgia, provisional)</option>
+          <option value="nimiwae_tg">NIMIWAE triple-goal (Georgia, provisional)</option>
         </select>
 
         <h3>Filters</h3>

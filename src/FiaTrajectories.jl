@@ -24,9 +24,16 @@ const DEFAULT_DB = joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, ".
 db_path() = get(ENV, "FIA_TRAJ_DB", get(ENV, "PAN_FIA_DB", DEFAULT_DB))
 const DEFAULT_NIM_DB = joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "FIA", "nimiwae_r8", "fe_layer_ga", "nimiwae_ga.duckdb")
 nim_db_path() = get(ENV, "FIA_NIM_DB", DEFAULT_NIM_DB)
-const SOURCES = ["curated", "nimiwae"]
-const SOURCE_LABEL = Dict("curated" => "Curated (rule-based completion)", "nimiwae" => "NIMIWAE (Georgia, provisional)")
-src_path(src::String) = src == "nimiwae" ? nim_db_path() : db_path()
+# D88 am. 1: NIMIWAE's completion in three representations, one DB each (FIA_DATA_PREP nimiwae_fe_layer.py): per-visit posterior medians,
+# one coherent posterior lineage per tree, and triple-goal values (Shen & Louis 1998: the set reproduces the posterior spread, each tree keeps its rank)
+const SOURCES = ["curated", "nimiwae", "nimiwae_draw", "nimiwae_tg"]
+const SOURCE_LABEL = Dict("curated" => "Curated (rule-based completion)", "nimiwae" => "NIMIWAE median (Georgia, provisional)",
+                          "nimiwae_draw" => "NIMIWAE one posterior draw (Georgia, provisional)", "nimiwae_tg" => "NIMIWAE triple-goal (Georgia, provisional)")
+const SOURCE_ENV = Dict("nimiwae" => "FIA_NIM_DB", "nimiwae_draw" => "FIA_NIM_DRAW_DB", "nimiwae_tg" => "FIA_NIM_TG_DB")
+_stem(p) = endswith(p, ".duckdb") ? p[1:end-7] : p
+src_path(src::String) = src == "curated" ? db_path() : src == "nimiwae" ? nim_db_path() :
+                        get(ENV, SOURCE_ENV[src], _stem(nim_db_path()) * "_" * split(src, "_")[2] * ".duckdb")
+_is_nim(src) = startswith(src, "nimiwae")
 _src(x) = (x === nothing || x === missing || x == "") ? "curated" : (String(x) in SOURCES ? String(x) : error("unknown source: $x"))
 # intro_type values: a leading run is drawn dashed; all of them get the open "imputed" points
 const LEAD_IMPUTED = ("phantom_backfill", "nimiwae_pre")
@@ -93,7 +100,7 @@ const _CON = Dict{String,Any}()
 function _con(src::String)
     get!(_CON, src) do
         p = src_path(src)
-        isfile(p) || error("FIA trajectories DB for source '$src' not found: $p (set $(src == "nimiwae" ? "FIA_NIM_DB" : "FIA_TRAJ_DB"))")
+        isfile(p) || error("FIA trajectories DB for source '$src' not found: $p (set $(get(SOURCE_ENV, src, "FIA_TRAJ_DB")))")
         _DB[src] = DuckDB.DB(p; readonly = true)     # read-only: this layer never writes to the FIA database
         DBInterface.connect(_DB[src])
     end
@@ -170,8 +177,11 @@ function summary(src::String)
         _SUMMARY[src]
     end
 end
-_axis_label(src, id, label) = (src == "nimiwae" && id == "age_calc") ? "Age — NIMIWAE (median)" : label
-_axis_title(src, id, title) = (src == "nimiwae" && id == "age_calc") ? "Age — NIMIWAE posterior median (yr)" : title
+const _NIM_AGE = Dict("nimiwae" => ("Age — NIMIWAE (median)", "Age — NIMIWAE posterior median (yr)"),
+                      "nimiwae_draw" => ("Age — NIMIWAE (one draw)", "Age — NIMIWAE, one posterior draw (yr)"),
+                      "nimiwae_tg" => ("Age — NIMIWAE (triple-goal)", "Age — NIMIWAE triple-goal (yr)"))
+_axis_label(src, id, label) = (_is_nim(src) && id == "age_calc") ? _NIM_AGE[src][1] : label
+_axis_title(src, id, title) = (_is_nim(src) && id == "age_calc") ? _NIM_AGE[src][2] : title
 
 # --- filters -------------------------------------------------------------------------------------------------------------
 Base.@kwdef struct Filters

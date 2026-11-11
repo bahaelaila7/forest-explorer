@@ -277,10 +277,10 @@ const FiaUI = (() => {
     const sw = r.levels.map(l => `<span><i class="sw" style="background:${l.color}"></i>${esc(l.level)}</span>`).join('');
     let note = r.repr === 'all'
       ? (r.derivative ? 'Lines: growth rate Δy/Δx between successive visits of each tree.'
-        : (r.source === 'nimiwae'
+        : (String(r.source || '').startsWith('nimiwae')
           ? 'Lines = contiguous trajectories · <b>dashed</b> = NIMIWAE before the first record · dots = single-measurement trees' +
-            (r.imputed ? ' · open points = NIMIWAE-imputed visits (posterior median size; biomass from species allometry)' : '') +
-            ' · age = NIMIWAE posterior median · terminal marker: filled = recorded end (▽ dead-natural · ✕ dead-disturbance · ▣ cut · ◇ land use change) · open = NIMIWAE posterior (○ alive · ▽ died · ▣ cut)'
+            (r.imputed ? ` · open points = NIMIWAE-imputed visits (${r.source === 'nimiwae_draw' ? 'one posterior draw' : r.source === 'nimiwae_tg' ? 'triple-goal value' : 'posterior median'}; biomass from species allometry)` : '') +
+            ` · age = NIMIWAE ${r.source === 'nimiwae_draw' ? 'posterior draw' : r.source === 'nimiwae_tg' ? 'triple-goal value' : 'posterior median'} · terminal marker: filled = recorded end (▽ dead-natural · ✕ dead-disturbance · ▣ cut · ◇ land use change) · open = NIMIWAE posterior (○ alive · ▽ died · ▣ cut)`
           : 'Lines = contiguous trajectories · <b>dashed</b> = phantom back-fill · dots = single-measurement trees' +
             (r.imputed ? ' · open points = imputed (phantom / interpolated)' : '') +
             ' · terminal marker: ○ alive · ▽ dead-natural · ✕ dead-disturbance · ▣ cut (filled = recorded AGENTCD 80, open = inferred) · ◇ disappeared (filled = land use change) · ○ also censored'))
