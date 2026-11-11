@@ -279,7 +279,7 @@ const FiaUI = (() => {
       ? (r.derivative ? 'Lines: growth rate Δy/Δx between successive visits of each tree.'
         : (String(r.source || '').startsWith('nimiwae')
           ? 'Lines = contiguous trajectories · <b>dashed</b> = NIMIWAE before the first record · dots = single-measurement trees' +
-            (r.imputed ? ` · open points = NIMIWAE-imputed visits (${r.source === 'nimiwae_draw' ? 'one posterior draw' : r.source === 'nimiwae_tg' ? 'triple-goal value' : 'posterior median'}; biomass from species allometry)` : '') +
+            (r.imputed ? ` · open points = NIMIWAE-imputed visits (${r.source === 'nimiwae_draw' ? 'one posterior draw' : r.source === 'nimiwae_tg' ? 'triple-goal value' : 'posterior median'}; their biomass is the species allometry scaled to the tree's own FIA record)` : '') +
             ` · age = NIMIWAE ${r.source === 'nimiwae_draw' ? 'posterior draw' : r.source === 'nimiwae_tg' ? 'triple-goal value' : 'posterior median'} · terminal marker: filled = recorded end (▽ dead-natural · ✕ dead-disturbance · ▣ cut · ◇ land use change) · open = NIMIWAE posterior (○ alive · ▽ died · ▣ cut)`
           : 'Lines = contiguous trajectories · <b>dashed</b> = phantom back-fill · dots = single-measurement trees' +
             (r.imputed ? ' · open points = imputed (phantom / interpolated)' : '') +
