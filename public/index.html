@@ -199,6 +199,10 @@
       <div class="fbody">
         <div class="hint">Dots mark FIA plots (mean coordinates over visits; <b>public FIA coordinates are fuzzed</b>). Click a dot to chart the per-tree trajectories of that plot. Filters below also filter the dots; chart options apply to the open chart.</div>
 
+        <h3>Go to plot</h3>
+        <div class="row" style="gap:6px"><input type="text" id="fiaGoto" placeholder="e.g. 13_1_1_23" autocomplete="off" aria-describedby="fiaGotoMsg" style="flex:1"><button class="btn sec" id="fiaGoBtn" type="button">Go</button></div>
+        <div class="hint" id="fiaGotoMsg" role="status" aria-live="polite">Plot key STATECD_UNITCD_COUNTYCD_PLOT: pans the map there and opens its charts.</div>
+
         <h3>Sources (one chart each)</h3>
         <div class="fsrc" title="Clicking a plot opens one chart per switched-on source, side by side, with the same trees on the same axes. Dots, filter values and axes come from the first switched-on source. NIMIWAE sources: Georgia TRAIN + VAL plots only, provisional (DECISIONS D88).">
           <label class="chk"><input type="checkbox" id="fiaS_curated" checked> Curated (rule-based)</label>

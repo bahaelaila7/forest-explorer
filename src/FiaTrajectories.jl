@@ -325,6 +325,14 @@ function points(body)
     (; n_match = total, shown = length(pts), truncated, cap = MAX_POINTS, points = pts)
 end
 
+# --- locate (go to a typed plot key) -------------------------------------------------------------------------------------
+"The plot's (fuzzed) coordinates from the source's summary; the key is STATECD_UNITCD_COUNTYCD_PLOT."
+function locate(src::String, key::String)
+    s = summary(src); i = get(s.index, key, 0)
+    i == 0 && error("unknown plot: $key")
+    (; key, lat = round(s.lat[i]; digits = 5), lon = round(s.lon[i]; digits = 5), n_trees = Int(s.n_trees[i]), n_visits = Int(s.n_visits[i]))
+end
+
 # --- trajectories ----------------------------------------------------------------------------------------------------------
 const TAB10 = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf"]
 # Google's polynomial approximation of the "turbo" colormap (matplotlib's turbo sampled at t in [0,1])
@@ -532,6 +540,18 @@ function register!()
             end
         catch e
             @warn "fiaplots options error" exception = (e, catch_backtrace())
+            _err(e)
+        end
+    end
+    @get "/api/fiaplots/locate" function (req)
+        try
+            q = HTTP.queryparams(HTTP.URI(req.target))
+            src = _src(get(q, "source", nothing)); key = String(strip(get(q, "key", "")))
+            lock(_LOCK) do
+                locate(src, key)
+            end
+        catch e
+            @warn "fiaplots locate error" exception = (e, catch_backtrace())
             _err(e)
         end
     end

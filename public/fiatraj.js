@@ -333,6 +333,25 @@ const FiaUI = (() => {
       `<div class="hint" style="margin-top:6px">${r.n_plotted.toLocaleString()} of ${r.n_match.toLocaleString()} trees · ${note}</div>${warn}`;
   }
 
+  /* ---------------- go to a typed plot key ---------------- */
+  // "13 1 1 23", "13-1-1-23" or "13_01_001_0023" -> "13_1_1_23" (the summary's key: STATECD_UNITCD_COUNTYCD_PLOT)
+  const normKey = t => { const p = String(t).trim().split(/[\s_\-.,/]+/).filter(Boolean); return p.length === 4 && p.every(x => /^\d+$/.test(x)) ? p.map(x => String(parseInt(x, 10))).join('_') : null; };
+  async function goTo() {
+    const key = normKey($('fiaGoto').value), msg = $('fiaGotoMsg');
+    if (!key) { msg.textContent = 'Type a plot key as STATECD_UNITCD_COUNTYCD_PLOT, e.g. 13_1_1_23.'; return; }
+    if (!source()) { msg.textContent = 'Switch on at least one source.'; return; }
+    msg.textContent = 'locating…';
+    try {
+      if (!S.on) { $('fiaOn').checked = true; await setOn(true); if (!S.on) { msg.textContent = 'The layer could not be switched on.'; return; } }
+      const r = await fetch(`/api/fiaplots/locate?source=${encodeURIComponent(source())}&key=${encodeURIComponent(key)}`).then(async x => { const j = await x.json().catch(() => ({})); if (!x.ok || j.error) throw new Error(j.error || x.statusText); return j; });
+      msg.textContent = `${r.key}: ${r.n_trees} trees · ${r.n_visits} visits (location approximate: public FIA coordinates are fuzzed)`;
+      map.flyTo({ center: [r.lon, r.lat], zoom: Math.max(map.getZoom(), 12) });           // the dots refresh on moveend
+      openPlot(r.key);                                                                      // as if its dot were clicked
+    } catch (e) {
+      msg.textContent = /unknown plot/.test(e.message) ? `${key} is not among the ${labelOf(source())} plots${source().startsWith('nimiwae') ? ' (Georgia TRAIN + VAL only)' : ''}.` : e.message;
+    }
+  }
+
   /* ---------------- wiring ---------------- */
   function onFilterChange() { refreshDotsSoon(); if (S.sel) renderChartSoon(); }
   function init() {
@@ -345,7 +364,7 @@ const FiaUI = (() => {
     // filters (re-filter dots + re-render the open chart)
     g.addEventListener('change', e => {
       const t = e.target;
-      if (t.id === 'fiaOn' || t.id.startsWith('fiaS_')) return;
+      if (t.id === 'fiaOn' || t.id.startsWith('fiaS_') || t.id === 'fiaGoto') return;
       if (t.id === 'fiaSp') {
         const vals = t.value.split(',').map(s => s.trim()).filter(Boolean);
         let add = false;
@@ -363,6 +382,7 @@ const FiaUI = (() => {
       if (t.matches('.fopt')) { if (S.sel) renderChartSoon(); }        // chart options only affect the open chart
     });
     $('fiaMax').addEventListener('input', () => { if (S.sel) renderChartSoon(); });
+    if ($('fiaGoBtn')) { $('fiaGoBtn').onclick = goTo; $('fiaGoto').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); goTo(); } }); }
     SOURCES.forEach(([id]) => { const c = $('fiaS_' + id); if (c) c.addEventListener('change', async e => {     // the charts follow the source switches
       e.stopPropagation();
       const prim = source(); if (!prim) { closePanel(); say('Switch on at least one source.'); if (map.getSource(SRC)) map.getSource(SRC).setData(emptyFC()); return; }
