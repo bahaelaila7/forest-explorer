@@ -202,17 +202,25 @@ _strs(x) = x === nothing || x === missing ? String[] :
 _ints(x) = Int[v isa Integer ? Int(v) : parse(Int, string(v)) for v in _strs(x)]
 _none_if_all(x) = (x === nothing || x === missing || x in ("", "(all)", "all")) ? "" : String(x)
 
-"Parse filters from a JSON object / Dict-like (`get(o, :key, nothing)`); unknown values are rejected (they are inlined in SQL)."
-function parse_filters(o, s::Summary)
+"""Parse filters from a JSON object / Dict-like (`get(o, :key, nothing)`); unknown values are rejected (they are inlined in SQL).
+lenient (D88 am. 2, the comparison charts): values this source does not have are dropped instead (e.g. a curated-only fate), never inlined."""
+function parse_filters(o, s::Summary; lenient::Bool = false)
     g(k) = o === nothing ? nothing : get(o, k, nothing)
-    chk(vals, ok, what) = (bad = [v for v in vals if !(v in ok)]; isempty(bad) || error("unknown $what: $(first(bad))"); vals)
+    chk(vals, ok, what) = lenient ? [v for v in vals if v in ok] : (bad = [v for v in vals if !(v in ok)]; isempty(bad) || error("unknown $what: $(first(bad))"); vals)
     eco_field = _s(g(:eco_field)); isempty(eco_field) && (eco_field = "epa_l3")
     eco_field in first.(ECO_FIELDS) || error("unknown ecoregion level: $eco_field")
     eco_val = _s(g(:eco_val))
-    isempty(eco_val) || eco_val in s.eco_opts[eco_field] || error("unknown ecoregion: $eco_val")
-    swhw = _none_if_all(g(:swhw)); isempty(swhw) || swhw in s.sh_opts || error("unknown soft/hardwood: $swhw")
+    if !isempty(eco_val) && !(eco_val in s.eco_opts[eco_field])
+        lenient ? (eco_val = "") : error("unknown ecoregion: $eco_val")
+    end
+    swhw = _none_if_all(g(:swhw))
+    if !isempty(swhw) && !(swhw in s.sh_opts)
+        lenient ? (swhw = "") : error("unknown soft/hardwood: $swhw")
+    end
     cyc = _none_if_all(g(:cycle)); cycle = isempty(cyc) ? 0 : parse(Int, string(cyc))
-    cycle == 0 || cycle in s.cy_opts || error("unknown cycle: $cycle")
+    if cycle != 0 && !(cycle in s.cy_opts)
+        lenient ? (cycle = 0) : error("unknown cycle: $cycle")
+    end
     Filters(; species = chk(_strs(g(:species)), s.sp_names, "species"),
             land_use = chk(_strs(g(:land_use)), s.lu_opts, "land use"),
             cut_event = chk(_strs(g(:cut_event)), s.ce_opts, "cut event"),
@@ -367,8 +375,11 @@ function trajectories(body)
     key = _s(get(body, :plot, nothing))
     i = get(s.index, key, 0)
     i == 0 && error("unknown plot: $key")
-    f = parse_filters(get(body, :filters, nothing), s)
+    f = parse_filters(get(body, :filters, nothing), s; lenient = Bool(something(get(body, :lenient, false), false)))
     o = get(body, :options, nothing)
+    # D88 am. 2: an explicit tree list ("subp-tree" ids, e.g. the curated chart's sample) so comparison charts show the same trees
+    tl = get(body, :trees, nothing)
+    tsel = tl === nothing ? nothing : [(parse(Int, split(string(x), '-')[1]), parse(Int, split(string(x), '-')[2])) for x in tl]
     og(k, d) = (o === nothing || get(o, k, nothing) === nothing) ? d : get(o, k, d)
     xcol = String(og(:x, "age_calc")); ycol = String(og(:y, "drybio_g"))
     haskey(AXIS_COLS, xcol) && haskey(AXIS_COLS, ycol) || error("unknown axis")
@@ -382,10 +393,15 @@ function trajectories(body)
     where_all = "plt_cn = $(_qs(key))" * (isempty(where_f) ? "" : " AND " * where_f)
     df, n_match = lock(_LOCK) do
         nm = _q(src, "SELECT count(*) AS n FROM (SELECT DISTINCT subp, tree FROM tree_trajectories WHERE $where_all)").n[1]
+        ids_sql = if tsel === nothing
+            "SELECT subp, tree FROM (SELECT DISTINCT subp, tree FROM tree_trajectories WHERE $where_all) USING SAMPLE reservoir($max_traj ROWS) REPEATABLE(42)"
+        elseif isempty(tsel)
+            "SELECT subp, tree FROM tree_trajectories WHERE false"
+        else   # ints parsed above, so safe to inline; only the listed trees that also pass this source's filters
+            "SELECT DISTINCT subp, tree FROM tree_trajectories WHERE $where_all AND (subp, tree) IN (" * join(["($(a), $(b))" for (a, b) in tsel], ", ") * ")"
+        end
         d = _q(src, """
-        WITH ids AS (
-            SELECT subp, tree FROM (SELECT DISTINCT subp, tree FROM tree_trajectories WHERE $where_all)
-            USING SAMPLE reservoir($max_traj ROWS) REPEATABLE(42))
+        WITH ids AS ($ids_sql)
         SELECT t.subp, t.tree, t.measdate, t.age_calc, t.age_totage, t.age_stdage, t.age_estage, t.age_model, t.dia, t.ht,
                t.age_source, t.drybio_g, t.species_symbol, t.spcd_changed, t.intro_type, t.is_terminal, t.terminal_fate,
                t.land_use, t.cut_event_type, t.owngrpcd, t.sftwd_hrdwd, t.cycle

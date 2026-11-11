@@ -199,13 +199,13 @@
       <div class="fbody">
         <div class="hint">Dots mark FIA plots (mean coordinates over visits; <b>public FIA coordinates are fuzzed</b>). Click a dot to chart the per-tree trajectories of that plot. Filters below also filter the dots; chart options apply to the open chart.</div>
 
-        <label class="field" for="fiaSrc">Records</label>
-        <select id="fiaSrc" title="Curated: the rule-based completion (phantom back-fill, interpolation). NIMIWAE, Georgia TRAIN + VAL plots only, provisional (DECISIONS D88): median = per-visit posterior medians (shrink toward the middle); one draw = one coherent posterior lineage per tree; triple-goal = values whose set has the posterior's spread while each tree keeps its rank.">
-          <option value="curated">Curated (rule-based completion)</option>
-          <option value="nimiwae">NIMIWAE median (Georgia, provisional)</option>
-          <option value="nimiwae_draw">NIMIWAE one posterior draw (Georgia, provisional)</option>
-          <option value="nimiwae_tg">NIMIWAE triple-goal (Georgia, provisional)</option>
-        </select>
+        <h3>Sources (one chart each)</h3>
+        <div class="fsrc" title="Clicking a plot opens one chart per switched-on source, side by side, with the same trees on the same axes. Dots, filter values and axes come from the first switched-on source. NIMIWAE sources: Georgia TRAIN + VAL plots only, provisional (DECISIONS D88).">
+          <label class="chk"><input type="checkbox" id="fiaS_curated" checked> Curated (rule-based)</label>
+          <label class="chk"><input type="checkbox" id="fiaS_nimiwae" checked> NIMIWAE median</label>
+          <label class="chk"><input type="checkbox" id="fiaS_nimiwae_draw" checked> NIMIWAE one posterior draw</label>
+          <label class="chk"><input type="checkbox" id="fiaS_nimiwae_tg" checked> NIMIWAE triple-goal</label>
+        </div>
 
         <h3>Filters</h3>
         <label class="field" for="fiaSp">Species (type a symbol, Enter to add)</label>
@@ -305,8 +305,7 @@
       <div class="fhead"><h2 id="fiaTitle">Plot</h2><button class="mini" id="fiaClose" title="Close (Esc)">✕</button></div>
       <div class="fscroll">
         <div id="fiaPlotInfo"></div>
-        <svg id="fiaChart" width="100%" height="360" role="img" aria-label="Tree trajectories chart"></svg>
-        <div id="fiaLegend"></div>
+        <div id="fiaCharts"></div>
       </div>
     </div>
   </main>

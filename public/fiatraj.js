@@ -1,19 +1,25 @@
 'use strict';
 /* Optional layer "FIA plots — tree trajectories": dots for FIA plot coordinates (filtered), click -> per-tree trajectory
-   chart (SVG) for that plot. Backend: /api/fiaplots/{options,points,trajectories} (src/FiaTrajectories.jl).
+   charts (SVG) for that plot, one per switched-on source (curated, NIMIWAE median / one draw / triple-goal; D88 am. 2), side by side,
+   the same trees (the first source's sample) on the same axes. Backend: /api/fiaplots/{options,points,trajectories} (src/FiaTrajectories.jl).
    Mirrors the options and plotting semantics of FIA_DATA_PREP/tree_trajectories.py. */
 
 const FiaUI = (() => {
   const MIN_ZOOM = 6;                       // below this the dot layer is not requested (too many plots)
   const SRC = 'fia-plots', L_DOTS = 'fia-dots', L_SEL = 'fia-sel';
   const FUZZ_NOTE = 'Public FIA plot coordinates are fuzzed (up to ~0.5–1 mile; some private plots are swapped), so a dot is only approximately where the plot is.';
-  const S = { opts: null, on: false, sel: null, seq: 0, pseq: 0, loading: null, popup: null, last: null, ctl: null };
+  const S = { opts: null, optsSrc: null, on: false, sel: null, seq: 0, pseq: 0, loading: null, popup: null, last: null, ctl: null };
+  // D88 am. 2: one chart per switched-on source, side by side, the same trees on the same axes
+  const SOURCES = [['curated', 'Curated (rule-based)'], ['nimiwae', 'NIMIWAE median'], ['nimiwae_draw', 'NIMIWAE one posterior draw'], ['nimiwae_tg', 'NIMIWAE triple-goal']];
+  const NIM_NOTE = 'NIMIWAE sources hold Georgia\'s TRAIN and VAL plots only (provisional, DECISIONS D88)';
   const $ = id => document.getElementById(id);
   const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   const cssv = (n, d) => (getComputedStyle(document.documentElement).getPropertyValue(n).trim() || d);
   const say = t => { const e = $('fiaStatus'); if (e) e.textContent = t; };
-  const source = () => ($('fiaSrc') ? $('fiaSrc').value : 'curated');   // "curated" | "nimiwae" (D88)
+  const enabled = () => SOURCES.filter(([id]) => { const c = $('fiaS_' + id); return c ? c.checked : id === 'curated'; });
+  const source = () => { const e = enabled(); return e.length ? e[0][0] : null; };            // the primary: dots, filter values, axes, the tree sample
+  const labelOf = id => (SOURCES.find(x => x[0] === id) || [id, id])[1];
   const post = (url, body, signal) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body), signal }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw new Error(j.error || r.statusText); return j; });
 
@@ -45,11 +51,14 @@ const FiaUI = (() => {
     $('fiaEcoVal').value = ''; $('fiaEcoVal').dataset.ok = '';
   }
   async function loadOptions() {
-    if (S.opts) return S.opts;
-    if (S.loading) return S.loading;
+    if (!source()) { say('Switch on at least one source.'); throw new Error('no source'); }
+    if (S.opts && S.optsSrc === source()) return S.opts;
+    if (S.loading && S.optsSrc === source()) return S.loading;
+    S.opts = null; S.optsSrc = source();
     say('loading plot index (first use takes a few seconds)…');
     S.loading = fetch('/api/fiaplots/options?source=' + encodeURIComponent(source())).then(async r => { const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || r.statusText); return j; })
       .then(o => {
+        if (o.source !== S.optsSrc) return o;                                                  // a newer primary took over meanwhile
         S.opts = o;
         $('fiaSpList').innerHTML = o.species.map(s => `<option value="${esc(s.id)}">${esc(s.id)} · ${s.plots} plots</option>`).join('');
         checkGroup('fiaLand', 'land_use', o.land_use.map(v => [v, v]));
@@ -65,7 +74,7 @@ const FiaUI = (() => {
         fillSelect($('fiaRepr'), [['all', 'All points (trajectories)'], ['first', 'First per tree'], ['last', 'Last per tree']], o.defaults.repr);
         $('fiaMax').value = o.defaults.max_traj; $('fiaImp').checked = o.defaults.imputed;
         setEcoValues();
-        say(`${o.n_plots.toLocaleString()} FIA plots with tree trajectories (${o.source_label || 'curated'}). Zoom in to level ${MIN_ZOOM}+ to see them.`);
+        say(`${o.n_plots.toLocaleString()} FIA plots with tree trajectories (dots: ${o.source_label || 'curated'}). Zoom in to level ${MIN_ZOOM}+ to see them.`);
         return o;
       }).catch(e => { S.loading = null; say('FIA plot layer unavailable: ' + e.message); throw e; });
     return S.loading;
@@ -103,6 +112,7 @@ const FiaUI = (() => {
   }
   async function refreshDots() {
     if (!S.on || !map.getSource(SRC)) return;
+    if (!source()) { map.getSource(SRC).setData(emptyFC()); say('Switch on at least one source.'); return; }   // no source: no dots (never the backend's default)
     if (map.getZoom() < MIN_ZOOM) { map.getSource(SRC).setData(emptyFC()); say(`Zoom in to level ${MIN_ZOOM}+ to show plots (now ${map.getZoom().toFixed(1)}).`); return; }
     const b = map.getBounds(), my = ++S.pseq;
     if (S.ctl) S.ctl.abort();
@@ -136,7 +146,7 @@ const FiaUI = (() => {
 
   /* ---------------- trajectory panel ---------------- */
   function closePanel() {
-    $('fiaPanel').hidden = true; S.sel = null; S.last = null; S.seq++;
+    $('fiaPanel').hidden = true; S.sel = null; S.last = null; S.seq++; $('fiaCharts').innerHTML = '';
     if (map.getLayer(L_SEL)) map.setFilter(L_SEL, ['==', ['get', 'key'], '']);
   }
   function openPlot(key) {
@@ -145,19 +155,48 @@ const FiaUI = (() => {
     $('fiaTitle').textContent = 'Plot ' + key;
     renderChart();
   }
+  function cells(list) {                                                                 // one titled cell per source
+    const box = $('fiaCharts'); box.innerHTML = '';
+    $('fiaPanel').classList.toggle('multi', list.length > 1);
+    return list.map(([id, lab], i) => {
+      const c = document.createElement('div'); c.className = 'fcell';
+      c.innerHTML = `<h3>${esc(lab)}</h3><div class="fcmsg"></div><svg class="fiachart" width="100%" height="320" role="img" aria-label="${esc(lab)}: tree trajectories"></svg><div class="fialegend"></div>`;
+      box.appendChild(c);
+      return { id, lab, uid: 'fiaClip' + i, svg: c.querySelector('svg'), legend: c.querySelector('.fialegend'), msg: c.querySelector('.fcmsg') };
+    });
+  }
   async function renderChart() {
     if (!S.sel) return;
-    const my = ++S.seq;
+    const my = ++S.seq, list = enabled();
     $('fiaPlotInfo').innerHTML = '<span class="hint">loading…</span>';
-    $('fiaLegend').innerHTML = '';
-    try {
-      const r = await post('/api/fiaplots/trajectories', { source: source(), plot: S.sel, filters: filters(), options: options() });
-      if (my !== S.seq) return;
-      S.last = r; drawInfo(r); drawChart(r);
-    } catch (e) {
-      if (my !== S.seq) return;
-      $('fiaChart').innerHTML = ''; $('fiaPlotInfo').innerHTML = `<span class="err">${esc(e.message)}</span>`;
-    }
+    const cs = cells(list); if (!cs.length) { $('fiaPlotInfo').innerHTML = '<span class="err">Switch on at least one source.</span>'; return; }
+    cs.forEach(c => { c.msg.innerHTML = '<span class="hint">loading…</span>'; });
+    const body = { plot: S.sel, filters: filters(), options: options() };
+    const res = cs.map(() => null);
+    try { res[0] = await post('/api/fiaplots/trajectories', { ...body, source: cs[0].id }); }    // the primary decides the trees
+    catch (e) { res[0] = { error: e.message }; }
+    if (my !== S.seq) return;
+    const trees = res[0] && !res[0].error ? res[0].trees.map(t => t.id) : undefined;
+    const rest = await Promise.all(cs.slice(1).map(c => post('/api/fiaplots/trajectories', { ...body, source: c.id, lenient: true, ...(trees ? { trees } : {}) })
+      .catch(e => ({ error: e.message }))));
+    if (my !== S.seq) return;
+    rest.forEach((r, i) => { res[i + 1] = r; });
+    const ok = res.find(r => r && !r.error); if (ok) drawInfo(ok); else $('fiaPlotInfo').innerHTML = `<span class="err">${esc(res[0].error)}</span>`;
+    S.last = { cs, res }; drawAll();
+  }
+  function drawAll() {                                                                     // shared axes over every drawn chart
+    const { cs, res } = S.last; const good = res.filter(r => r && !r.error && r.trees);
+    const P = good.map(r => prep(r)); const xv = P.flatMap(p => p.xv), yv = P.flatMap(p => p.yv);
+    const r0 = good[0], dom = r0 && xv.length ? { x: domOf(xv, r0.logx), y: domOf(yv, r0.logy) } : null;
+    cs.forEach((c, i) => {
+      const r = res[i];
+      if (!r || r.error) {
+        const unknown = r && /unknown plot/.test(r.error || '');
+        c.msg.innerHTML = `<span class="err">${unknown ? `This plot is not in ${esc(c.lab)}${c.id.startsWith('nimiwae') ? ' (' + esc(NIM_NOTE) + ')' : ''}.` : esc(r ? r.error : 'no response')}</span>`;
+        c.svg.innerHTML = ''; c.svg.setAttribute('height', 0); c.legend.innerHTML = ''; return;
+      }
+      c.msg.innerHTML = ''; drawChart(r, c, dom);
+    });
   }
   const renderChartSoon = debounce(renderChart, 250);
 
@@ -205,14 +244,8 @@ const FiaUI = (() => {
     else if (shape === 'triangle-down') mk('path', { d: `M${cx - r - 1} ${cy - r}L${cx + r + 1} ${cy - r}L${cx} ${cy + r + 1}Z`, ...st });
     else mk('path', { d: `M${cx - r} ${cy - r}L${cx + r} ${cy + r}M${cx - r} ${cy + r}L${cx + r} ${cy - r}`, stroke: color, 'stroke-width': 2.2, fill: 'none' });
   }
-  function drawChart(r) {
-    const svg = $('fiaChart'); svg.innerHTML = '';
-    const W = Math.max(320, svg.parentNode.clientWidth || 600), H = Math.min(440, Math.max(300, Math.round(W * 0.62)));
-    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H);
-    const M = { l: 64, r: 14, t: 12, b: 46 }, pw = W - M.l - M.r, ph = H - M.t - M.b;
-    const el = (tag, at, parent = svg, txt) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (txt != null) e.textContent = txt; parent.appendChild(e); return e; };
+  function prep(r) {                                                                       // drawable points of one response (log axes drop non-positive values)
     const okv = (v, log) => Number.isFinite(v) && (!log || v > 0);
-    // collect drawable points (log axes drop non-positive values)
     const segPts = (xs, ys) => { const out = []; for (let i = 0; i < xs.length; i++) if (okv(xs[i], r.logx) && okv(ys[i], r.logy)) out.push([xs[i], ys[i]]); return out; };
     const items = []; const xv = [], yv = [];
     for (const t of r.trees) {
@@ -225,18 +258,27 @@ const FiaUI = (() => {
       items.push(it);
     }
     if (r.fit) segPts(r.fit.x, r.fit.y).forEach(p => { xv.push(p[0]); yv.push(p[1]); });
+    return { items, xv, yv, segPts };
+  }
+  function domOf(v, log) {
+    let lo = Math.min(...v), hi = Math.max(...v);
+    if (log) { lo = Math.log10(lo); hi = Math.log10(hi); }
+    if (hi === lo) { lo -= 0.5; hi += 0.5; }
+    const pad = (hi - lo) * 0.04; lo -= pad; hi += pad;
+    return log ? [Math.pow(10, lo), Math.pow(10, hi)] : [lo, hi];
+  }
+  function drawChart(r, cell, shared) {
+    const svg = cell.svg; svg.innerHTML = '';
+    const W = Math.max(320, svg.parentNode.clientWidth || 600), H = Math.min(440, Math.max(300, Math.round(W * 0.62)));
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H);
+    const M = { l: 64, r: 14, t: 12, b: 46 }, pw = W - M.l - M.r, ph = H - M.t - M.b;
+    const el = (tag, at, parent = svg, txt) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (txt != null) e.textContent = txt; parent.appendChild(e); return e; };
+    const { items, xv, yv, segPts } = prep(r);
     if (!xv.length) {
       el('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', class: 'ax-txt' }, svg, r.n_match ? 'No plottable points for this axis / log selection.' : 'No trees on this plot match the filters.');
-      $('fiaLegend').innerHTML = ''; return;
+      cell.legend.innerHTML = ''; return;
     }
-    const dom = (v, log) => {
-      let lo = Math.min(...v), hi = Math.max(...v);
-      if (log) { lo = Math.log10(lo); hi = Math.log10(hi); }
-      if (hi === lo) { lo -= 0.5; hi += 0.5; }
-      const pad = (hi - lo) * 0.04; lo -= pad; hi += pad;
-      return log ? [Math.pow(10, lo), Math.pow(10, hi)] : [lo, hi];
-    };
-    const [x0, x1] = dom(xv, r.logx), [y0, y1] = dom(yv, r.logy);
+    const [x0, x1] = shared ? shared.x : domOf(xv, r.logx), [y0, y1] = shared ? shared.y : domOf(yv, r.logy);
     const sc = (v, a, b, len, log, flip) => { const u = log ? (Math.log10(v) - Math.log10(a)) / (Math.log10(b) - Math.log10(a)) : (v - a) / (b - a); return flip ? len - u * len : u * len; };
     const X = v => M.l + sc(v, x0, x1, pw, r.logx, false), Y = v => M.t + sc(v, y0, y1, ph, r.logy, true);
     // grid + ticks
@@ -246,8 +288,8 @@ const FiaUI = (() => {
     el('rect', { x: M.l, y: M.t, width: pw, height: ph, class: 'frame', fill: 'none' });
     el('text', { x: M.l + pw / 2, y: H - 8, 'text-anchor': 'middle', class: 'ax-title' }, svg, r.x_title);
     el('text', { transform: `translate(14 ${M.t + ph / 2}) rotate(-90)`, 'text-anchor': 'middle', class: 'ax-title' }, svg, r.y_title);
-    const clip = el('clipPath', { id: 'fiaClip' }); el('rect', { x: M.l, y: M.t, width: pw, height: ph }, clip);
-    const gAll = el('g', { 'clip-path': 'url(#fiaClip)' });
+    const clip = el('clipPath', { id: cell.uid }); el('rect', { x: M.l, y: M.t, width: pw, height: ph }, clip);
+    const gAll = el('g', { 'clip-path': `url(#${cell.uid})` });
     for (const it of items) {
       const c = it.t.color, tip = `tree ${it.t.id}` + (it.t.lv ? ` · ${it.t.lv}` : '');
       const g = el('g', {}, gAll); el('title', {}, g, tip);
@@ -271,9 +313,9 @@ const FiaUI = (() => {
       el('text', { x: M.l + pw - 13, y: M.t + ph - 26, 'text-anchor': 'end', class: 'fit-txt' }, svg, t1);
       el('text', { x: M.l + pw - 13, y: M.t + ph - 12, 'text-anchor': 'end', class: 'fit-txt' }, svg, t2);
     }
-    drawLegend(r);
+    drawLegend(r, cell.legend);
   }
-  function drawLegend(r) {
+  function drawLegend(r, legendEl) {
     const sw = r.levels.map(l => `<span><i class="sw" style="background:${l.color}"></i>${esc(l.level)}</span>`).join('');
     let note = r.repr === 'all'
       ? (r.derivative ? 'Lines: growth rate Δy/Δx between successive visits of each tree.'
@@ -287,7 +329,7 @@ const FiaUI = (() => {
       : `Dots = each tree's <b>${esc(r.repr)}</b> real measurement (one point per tree).`;
     if (r.fit) note += ' · dashed black line = OLS fit in the displayed axis space.';
     const warn = r.sampled ? `<div class="warnl">${r.n_match.toLocaleString()} trees match — showing a random sample of ${r.n_plotted.toLocaleString()}. Raise “Max trajectories” to see more.</div>` : '';
-    $('fiaLegend').innerHTML = `<div class="swatches" title="colour by ${esc(r.color_by)}"><b style="color:var(--muted)">${esc(r.color_by)}:</b>${sw}</div>` +
+    legendEl.innerHTML = `<div class="swatches" title="colour by ${esc(r.color_by)}"><b style="color:var(--muted)">${esc(r.color_by)}:</b>${sw}</div>` +
       `<div class="hint" style="margin-top:6px">${r.n_plotted.toLocaleString()} of ${r.n_match.toLocaleString()} trees · ${note}</div>${warn}`;
   }
 
@@ -303,7 +345,7 @@ const FiaUI = (() => {
     // filters (re-filter dots + re-render the open chart)
     g.addEventListener('change', e => {
       const t = e.target;
-      if (t.id === 'fiaOn' || t.id === 'fiaSrc') return;
+      if (t.id === 'fiaOn' || t.id.startsWith('fiaS_')) return;
       if (t.id === 'fiaSp') {
         const vals = t.value.split(',').map(s => s.trim()).filter(Boolean);
         let add = false;
@@ -321,12 +363,16 @@ const FiaUI = (() => {
       if (t.matches('.fopt')) { if (S.sel) renderChartSoon(); }        // chart options only affect the open chart
     });
     $('fiaMax').addEventListener('input', () => { if (S.sel) renderChartSoon(); });
-    if ($('fiaSrc')) $('fiaSrc').addEventListener('change', async e => {     // another source: its own plot index, filter values and axes
-      e.stopPropagation(); S.opts = null; S.loading = null; species = []; renderChips(); closePanel();
-      if (!S.on) return;
-      try { await loadOptions(); } catch (_) { return; }
-      refreshDots();
-    });
+    SOURCES.forEach(([id]) => { const c = $('fiaS_' + id); if (c) c.addEventListener('change', async e => {     // the charts follow the source switches
+      e.stopPropagation();
+      const prim = source(); if (!prim) { closePanel(); say('Switch on at least one source.'); if (map.getSource(SRC)) map.getSource(SRC).setData(emptyFC()); return; }
+      if (prim !== S.optsSrc && S.on) {                                                      // a new primary: its own plot index, filter values and axes
+        species = []; renderChips();
+        try { await loadOptions(); } catch (_) { return; }
+        refreshDots();
+      }
+      if (S.sel) renderChart();
+    }); });
     $('fiaChips').addEventListener('click', e => { const b = e.target.closest('button[data-sp]'); if (!b) return; species = species.filter(s => s !== b.dataset.sp); renderChips(); onFilterChange(); });
     $('fiaReset').onclick = () => {
       species = []; renderChips();
@@ -334,7 +380,7 @@ const FiaUI = (() => {
       $('fiaSwhw').value = ''; $('fiaCycle').value = ''; if (S.opts) setEcoValues(); $('fiaEcoVal').classList.remove('bad');
       onFilterChange();
     };
-    window.addEventListener('resize', debounce(() => { if (S.last) drawChart(S.last); }, 150));
+    window.addEventListener('resize', debounce(() => { if (S.last) drawAll(); }, 150));
     const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)');
     if (mq && mq.addEventListener) mq.addEventListener('change', () => paintColors());
     map.on('moveend', refreshDotsSoon);
