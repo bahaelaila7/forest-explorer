@@ -769,7 +769,13 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     # path flips exit_on_sigint off and blocks in wait(); the HTTP accept loop then
     # keeps the process alive so Ctrl-C appears ignored. Here SIGINT is delivered to
     # our sleep loop as an InterruptException, we terminate() and return cleanly.
-    serve(; host = host, port = port, async = true)
+    if Tls.enabled()                                     # HTTPS on host:port; plain HTTP only on loopback (FE_PLAIN_PORT, default port + 1)
+        plain = parse(Int, get(ENV, "FE_PLAIN_PORT", string(port + 1)))
+        Tls.serve_tls(; host = host, port = port, plain_port = plain)
+        @info "HTTPS on https://$(Tls.hostport(host, port)) (plain HTTP on 127.0.0.1:$plain only)" cert = Tls.tls_files()[1]
+    else
+        serve(; host = host, port = port, async = true)
+    end
     Base.exit_on_sigint(false)
     try
         while true
@@ -779,6 +785,7 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
         e isa InterruptException || rethrow()
         @info "shutting down"
     finally
+        Tls.close_tls()
         try
             terminate()
         catch

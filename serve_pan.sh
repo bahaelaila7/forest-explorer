@@ -17,6 +17,7 @@
 # workspace's shared depots when those exist. Missing packages are installed automatically on first start (and again
 # whenever a Manifest.toml changes); SETUP=1 forces it, SETUP=0 skips it.
 # Usage: ./serve_pan.sh   (HOST/PORT/JULIA_NUM_THREADS/PAN_THREADS/WORKSPACE and the variables above override)
+#        HTTPS=1 ./serve_pan.sh   serves HTTPS on PORT (plain HTTP only on 127.0.0.1:PORT+1); see tls_setup.sh
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ws="${WORKSPACE:-$(cd "$here/../../.." && pwd)}"
@@ -67,5 +68,6 @@ setup "$here" "$JULIA_DEPOT_PATH" "${JULIA_DEPOT_PATH%%:*}/.fe_instantiated"
 [[ -f "$PAN_REPO/Project.toml" ]] && setup "$PAN_REPO" "$PAN_DEPOT_PATH" "${PAN_DEPOT_PATH%%:*}/.pan_instantiated"
 
 host="${HOST:-127.0.0.1}"; port="${PORT:-8088}"; threads="${JULIA_NUM_THREADS:-4}"
-echo "Forest Explorer (Pan) http://$host:$port  workspace=$ws  depot=$JULIA_DEPOT_PATH  pan=$PAN_REPO (depot $PAN_DEPOT_PATH)"
+source "$here/tls_setup.sh"     # HTTPS=1: serve over HTTPS (TLS_CERT / TLS_KEY, else a self-signed certificate in .tls/)
+echo "Forest Explorer (Pan) $scheme://$host:$port  workspace=$ws  depot=$JULIA_DEPOT_PATH  pan=$PAN_REPO (depot $PAN_DEPOT_PATH)"
 exec julia --project="$here" --threads="$threads" -e "using ForestExplorer; ForestExplorer.start_server!(; host=\"$host\", port=$port)"

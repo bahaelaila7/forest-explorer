@@ -9,6 +9,8 @@ and export/import of whole sessions. The FVSjl engine works as before.
 ```sh
 cd apps/forest-explorer
 ./serve_pan.sh            # http://127.0.0.1:8088   (HOST/PORT/JULIA_NUM_THREADS override)
+HOST=0.0.0.0 HTTPS=1 ./serve_pan.sh   # https://<host>:8088; plain HTTP only on 127.0.0.1:8089
+#   HTTPS=1 uses TLS_CERT / TLS_KEY (PEM) or makes a self-signed .tls/fe.crt (add names with TLS_SAN="DNS:x,IP:y"); see tls_setup.sh
 ```
 The script is **relocatable**: every path derives from the workspace root `WORKSPACE` (default: the folder that holds
 `fe_pan/`, three levels above the script), so the same command works in the container (`/workspace`) and on a host

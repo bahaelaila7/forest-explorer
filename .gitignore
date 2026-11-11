@@ -6,3 +6,5 @@
 !/data/.gitkeep
 cache/
 .julia_depot_fe/
+# HTTPS=1 self-signed certificate and key (tls_setup.sh)
+.tls/

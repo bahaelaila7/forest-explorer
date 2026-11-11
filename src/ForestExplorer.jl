@@ -97,6 +97,7 @@ function attr_valfn(app::App, attr::AbstractString)
     end
 end
 
+include("Tls.jl")      # optional HTTPS (FE_TLS_CERT / FE_TLS_KEY)
 include("Server.jl")   # defines start_server! into this module
 
 end # module
