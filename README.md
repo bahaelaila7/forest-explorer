@@ -8,9 +8,8 @@ distributions of biomass, volume, and carbon over a projection — with a time-s
 ## Run
 
 ```sh
-./serve.sh                 # http://127.0.0.1:8080
-HOST=0.0.0.0 PORT=8087 ./serve.sh
-HOST=0.0.0.0 HTTPS=1 PORT=8087 ./serve.sh   # https://<host>:8087; plain HTTP only on 127.0.0.1:8088
+./serve.sh                 # https://<this machine's address>:8087 from the network (printed at start)
+HOST=127.0.0.1 ./serve.sh  # this machine only;  HTTPS=0 for plain HTTP;  plain HTTP is always on 127.0.0.1:PORT+1 under HTTPS
 #   HTTPS=1 uses TLS_CERT / TLS_KEY (PEM) or makes a self-signed .tls/fe.crt (add names with TLS_SAN="DNS:x,IP:y"); see tls_setup.sh
 ```
 

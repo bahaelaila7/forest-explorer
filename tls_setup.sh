@@ -24,3 +24,11 @@ if [[ "${HTTPS:-0}" == 1 ]]; then
     [[ -f "$cert" && -f "$key" ]] || { echo "HTTPS=1: missing certificate or key ($cert, $key)"; exit 1; }
     export FE_TLS_CERT="$cert" FE_TLS_KEY="$key"; scheme=https
 fi
+
+# The addresses other machines use when the server listens on every interface (call after host / port / scheme are set).
+reachable_urls() {
+    [[ "$host" == 0.0.0.0 || "$host" == "::" ]] || return 0
+    local ips; ips="$(hostname -I 2>/dev/null || true)"; [[ -z "$ips" ]] && ips="$(ipconfig getifaddr en0 2>/dev/null || true)"
+    for ip in $ips; do [[ "$ip" == *:* ]] || echo "  from other machines: $scheme://$ip:$port"; done
+    echo "  (if they cannot connect, open TCP port $port in this machine's firewall)"
+}
