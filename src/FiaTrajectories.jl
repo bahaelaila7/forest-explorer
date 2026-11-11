@@ -180,8 +180,10 @@ end
 const _NIM_AGE = Dict("nimiwae" => ("Age — NIMIWAE (median)", "Age — NIMIWAE posterior median (yr)"),
                       "nimiwae_draw" => ("Age — NIMIWAE (one draw)", "Age — NIMIWAE, one posterior draw (yr)"),
                       "nimiwae_tg" => ("Age — NIMIWAE (triple-goal)", "Age — NIMIWAE triple-goal (yr)"))
-_axis_label(src, id, label) = (_is_nim(src) && id == "age_calc") ? _NIM_AGE[src][1] : label
-_axis_title(src, id, title) = (_is_nim(src) && id == "age_calc") ? _NIM_AGE[src][2] : title
+# on a NIMIWAE source only age_calc is NIMIWAE's age; the other age axes are the curated values attached by (tree, measdate), so say so
+const _CURATED_AGE_AXES = ("age_totage", "age_stdage", "age_estage", "age_model")
+_axis_label(src, id, label) = !_is_nim(src) ? label : id == "age_calc" ? _NIM_AGE[src][1] : id in _CURATED_AGE_AXES ? label * " (curated)" : label
+_axis_title(src, id, title) = !_is_nim(src) ? title : id == "age_calc" ? _NIM_AGE[src][2] : id in _CURATED_AGE_AXES ? replace(title, " (yr)" => " (curated, yr)") : title
 
 # --- filters -------------------------------------------------------------------------------------------------------------
 Base.@kwdef struct Filters
