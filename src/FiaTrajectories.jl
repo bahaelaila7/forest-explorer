@@ -347,6 +347,38 @@ function turbo_hex(t::Float64)
     "#" * c(r) * c(gg) * c(b)
 end
 const GREY = "#808080"
+# the second ten of a 20-colour categorical set (the light partners of TAB10, two replaced: no second grey, a dark blue instead)
+const TAB20B = ["#aec7e8", "#ffbb78", "#98df8a", "#ff9896", "#c5b0d5", "#c49c94", "#f7b6d2", "#393b79", "#dbdb8d", "#9edae5"]
+const PAL20 = vcat(TAB10[1:7], ["#636b2f"], TAB10[9:10], TAB20B)     # no mid grey among the 20: grey marks a missing level
+
+# Fixed colours per level. The levels of a colour-by column are listed once from the reference source (the first available of SOURCES):
+# species by how many rows they have (so the common species, which share plots, get the 20 distinct colours), other columns sorted.
+# A level beyond the first 20, or absent from the reference, gets a colour from a hash of its own text. Same level -> same colour in
+# every plot and every source.
+const _LEVELS = Dict{String,Vector{String}}()
+function _global_levels(cby::String)                 # call under _LOCK
+    get!(_LEVELS, cby) do
+        i = findfirst(x -> isfile(src_path(x)), SOURCES)
+        i === nothing && return String[]
+        d = _q(SOURCES[i], "SELECT $cby AS v, count(*) AS n FROM tree_trajectories WHERE $cby IS NOT NULL GROUP BY 1")
+        lv = [(something(_levelstr(d.v[r]), ""), Int(d.n[r])) for r in 1:nrow(d)]
+        cby == "species_symbol" ? first.(sort!(lv; by = x -> (-x[2], x[1]))) : sort!(first.(lv))
+    end
+end
+function _hash_color(l::String)                      # stable across runs and Julia versions (no Base.hash)
+    h = UInt32(2166136261)
+    for c in codeunits(l); h = (h ⊻ UInt32(c)) * UInt32(16777619); end
+    hue = Float64(h % 360); li = (0.40, 0.52, 0.64)[(h ÷ 360) % 3 + 1]; sa = 0.62
+    c_ = (1 - abs(2li - 1)) * sa; x_ = c_ * (1 - abs(mod(hue / 60, 2) - 1)); m_ = li - c_ / 2
+    r, g, b = hue < 60 ? (c_, x_, 0.0) : hue < 120 ? (x_, c_, 0.0) : hue < 180 ? (0.0, c_, x_) : hue < 240 ? (0.0, x_, c_) : hue < 300 ? (x_, 0.0, c_) : (c_, 0.0, x_)
+    hx(v) = lpad(string(clamp(round(Int, 255 * (v + m_)), 0, 255); base = 16), 2, '0')
+    "#" * hx(r) * hx(g) * hx(b)
+end
+function _level_color(glv::Vector{String}, l::String)
+    k = findfirst(==(l), glv)
+    k === nothing && return _hash_color(l)
+    length(glv) <= 10 ? TAB10[k] : k <= 20 ? PAL20[k] : _hash_color(l)
+end
 
 const FATE_MARK = Dict("alive_censored" => ("circle", false), "dead_natural" => ("triangle-down", true),
                        "dead_disturbance" => ("cross", true), "silvicultural_death" => ("square", true),
@@ -439,10 +471,10 @@ function trajectories(body)
         return (; meta..., n_plotted = 0, sampled = false, levels = [], trees = [], fit = nothing)
     end
 
-    # colour levels from ALL fetched rows (sorted by string), as in the notebook
+    # one colour per level everywhere: the colour depends on the level alone, never on which other levels this plot or source happens to hold
     lvls = sort!(unique(filter(!isnothing, [_levelstr(v) for v in df[!, Symbol(cby)]])))
-    nl = max(length(lvls), 1)
-    colors = Dict(l => (nl <= 10 ? TAB10[mod1(k, 10)] : turbo_hex(nl == 1 ? 0.0 : (k - 1) / (nl - 1))) for (k, l) in enumerate(lvls))
+    glv = lock(() -> _global_levels(cby), _LOCK)
+    colors = Dict(l => _level_color(glv, l) for l in lvls)
 
     xs = df[!, Symbol(xcol)]; ys = df[!, Symbol(ycol)]
     ok = [xs[r] !== missing && ys[r] !== missing for r in 1:nrow(df)]
