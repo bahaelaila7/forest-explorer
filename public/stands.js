@@ -139,14 +139,17 @@ const StandsUI = (() => {
   }
   function clearSelection() { S.sel.clear(); refreshPick(); clearTimeout(S.timer); setStandAoi([], []); }
   function setSelection(ids) { S.sel = new Set(ids); refreshPick(); }                // from app.js (patch list ×): no commit
+  /* the click that adds a stand to the selection: with Shift, Ctrl or ⌘ held (app.js switches the map's shift-drag box zoom off, which
+     would otherwise swallow a shift-click) */
+  const addKey = e => { const o = e.originalEvent || {}; return !!(o.shiftKey || o.ctrlKey || o.metaKey); };
   async function shiftAdd(id) {                                  // shift-click: add / remove a stand to the simulation selection (switches to stands mode)
-    if (!isStandsMode()) { const vs = $('vegSource'); if (vs) vs.value = 'stands'; await setVegSource('stands'); }
+    if (!isStandsMode()) { const vs = $('vegSource'); if (vs) vs.value = 'stands'; await setVegSource('stands', false); }   // the view stays: the next stand is clicked on it
     toggleStand(id);
   }
   function onClick(e) {
     const f = e.features && e.features[0]; if (!f) return;
     if (S.simOn) return;                                          // projected stands: the sim popup answers the click
-    if ((e.originalEvent && e.originalEvent.shiftKey) || isStandsMode()) { shiftAdd(f.properties.stand_id); return; }
+    if (addKey(e) || isStandsMode()) { shiftAdd(f.properties.stand_id); return; }
     map.setFilter(L_SEL, ['==', ['get', 'stand_id'], f.properties.stand_id]);
     const root = InfoUI.show(e.lngLat, `Stand ${f.properties.stand_id}`, popupHtml(f.properties));
     const b = root && root.querySelector('#stSim');
@@ -157,19 +160,19 @@ const StandsUI = (() => {
       setStatus(`stand ${f.properties.stand_id} (${f1(f.properties.area_ha)} ha) set as the AOI — choose an engine and Simulate`);
     };
   }
-  async function toggle(on) {
+  async function toggle(on, fit = true) {                       // fit: zoom to all the stands (not when a click on the map brought us here)
     S.on = on;
     if (!on) { removeLayers(); say(''); return; }
     try {
       if (!S.data) await load();
-      addLayers(); if (!(isStandsMode() && S.sel.size)) map.fitBounds(bbox(S.data), { padding: 30, duration: 600 });
+      addLayers(); if (fit && !(isStandsMode() && S.sel.size)) map.fitBounds(bbox(S.data), { padding: 30, duration: 600 });
       const n = S.data.features.length, ha = S.data.features.reduce((a, f) => a + (f.properties.area_ha || 0), 0);
       say(`${n.toLocaleString()} stands · ${Math.round(ha).toLocaleString()} ha forest land`);
       legend();
     } catch (err) { say('error: ' + err.message); $('stOn').checked = false; S.on = false; }
   }
   /* ---------------- vegetation source ---------------- */
-  async function setVegSource(v) {
+  async function setVegSource(v, fit = true) {
     if (v === vegSource) return;
     const had = aoiParts.length;
     S.sel.clear(); clearSim();
@@ -185,7 +188,7 @@ const StandsUI = (() => {
       : 'TreeMap pixels: the AOI is drawn or uploaded; results are a pixel map.';
     if (st) {
       $('accLayers').open = true; $('stGrp').open = true; $('accAoi').open = true;
-      if (!$('stOn').checked) { $('stOn').checked = true; await toggle(true); }
+      if (!$('stOn').checked) { $('stOn').checked = true; await toggle(true, fit); }
       setStatus('stands source: click stands to select them (or use “Select stands in polygon”), then pick an engine and Run');
     } else setStatus('TreeMap pixels source' + (had ? ' — selection cleared' : ''));
   }
@@ -237,7 +240,8 @@ const StandsUI = (() => {
       <div class="fbody"><div class="hint">Stand polygons segmented from TreeMap 2022, SOLUS soils and AlphaEarth 2022/2025 embeddings, split by roads,
       water and parcel lines; recent clear-cuts (Hansen loss since 2017) form their own stands. Click a stand for its attributes; <b>Simulate this
       stand</b> makes it the AOI.</div>
-      <div class="hint"><b>Shift-click</b> stands to add (or remove) them to the simulation selection — up to ${MAX_SEL}; each stand is simulated on its own.</div>
+      <div class="hint"><b>Several stands:</b> <b>Shift-click</b> (or Ctrl / ⌘-click) each stand to add it to the simulation selection, and again to remove it — up to ${MAX_SEL};
+      each stand is simulated on its own. With the vegetation source <b>Delineated stands</b> a plain click does the same, and <b>Select stands in polygon</b> adds every stand inside a drawn polygon.</div>
       ${InfoUI.selectHtml()}
       <label class="field" for="stArea">Area / stand run</label><select id="stArea">${AREAS.map(a => `<option value="${a.id}">${esc(a.label)}</option>`).join('')}</select>
       <label class="field" for="stColor">Color by</label><select id="stColor"><option value="status">status</option><option value="BALIVE">basal area</option>
@@ -270,9 +274,9 @@ const StandsUI = (() => {
     if (S.area.id !== a.id) {
       S.area = a; S.data = null; S.sel.clear(); refreshPick(); $('stArea').value = a.id;
       if (S.on) removeLayers();
-      $('stOn').checked = true; await toggle(true);
+      $('stOn').checked = true; await toggle(true, false);
     }
     await shiftAdd(standId);
   }
-  return { init, setSelection, showSim, clearSim, isSim: () => S.simOn, addFromProto };
+  return { init, setSelection, showSim, clearSim, isSim: () => S.simOn, addFromProto, addKey };
 })();

@@ -5,9 +5,6 @@ const CMAP_CSS = {
   viridis: 'linear-gradient(90deg,#440154,#414487,#2a788e,#22a884,#7ad151,#fde725)',
   magma:   'linear-gradient(90deg,#000004,#3b0f70,#8c2981,#de4968,#fe9f6d,#fcfdbf)',
 };
-// species palette for the chart (top species get a color; rest -> "other")
-const SP_PALETTE = ['#4ade80','#38bdf8','#f59e0b','#f472b6','#a78bfa',
-                    '#facc15','#fb7185','#2dd4bf','#94a3b8'];
 
 // key-free raster basemaps (Esri/USGS ArcGIS use z/y/x order; OSM uses z/x/y)
 const BASEMAPS = {
@@ -56,8 +53,6 @@ async function boot() {
   const EMPTY = {type:'FeatureCollection',features:[]};
   map = new maplibregl.Map({
     container: 'map',
-    // keeps the WebGL buffer readable so the report can embed a snapshot of the AOI (map.getCanvas().toDataURL())
-    preserveDrawingBuffer: true,
     style: {
       version: 8,
       sources: {
@@ -91,6 +86,7 @@ async function boot() {
     zoom: 3.4
   });
   map.addControl(new maplibregl.NavigationControl({showCompass:false}), 'top-right');
+  map.boxZoom.disable();      // shift-drag box zoom swallows every shift-click (the library suppresses the click): shift-click selects stands instead
   map.on('error', e => { console.error('map error', e && e.error); setStatus('map error: '+((e&&e.error&&e.error.message)||'see console')); });
   map.on('load', () => {
     map.fitBounds([[meta.bounds.west,meta.bounds.south],[meta.bounds.east,meta.bounds.north]],
@@ -116,7 +112,8 @@ async function boot() {
   el('runSim').onclick = runSim;
   el('newScenario').onclick = newScenario;
   el('compareBtn').onclick = openCompare;
-  el('cmpDownload').onclick = () => downloadReport().catch(err => setStatus('report error: '+err.message));
+  el('cmpDownload').onclick = () => { el('cmpDownload').disabled = true;
+    ReportUI.download().catch(err => setStatus('report error: '+err.message)).finally(() => { el('cmpDownload').disabled = false; }); };
   el('cmpClose').onclick = closeCompare;
   el('compareModal').onclick = e => { if(e.target===el('compareModal')) closeCompare(); };
   document.addEventListener('keydown', e => { if(e.key==='Escape' && el('compareModal').style.display==='flex') closeCompare(); });
@@ -393,147 +390,25 @@ function renderResult(d){
     `<div class="card"><div class="k">${k}</div><div class="v">${v}</div><div class="u">${u}</div></div>`).join('');
   el('statsGrp').hidden = false;
   if(el('cycleBadge')) el('cycleBadge').textContent = 'cycle 0 · current';
-  aoiCells = d.cells || [];          // kept for the report's species×DBH chart
   drawChart(d.cells);
   onAoiReady(d.cells);
   setStatus(`${fmt(d.nplots)} plots · ${fmt(d.acres)} ac · ${fmt(d.npixels)} px`);
 }
 
 
-/* species × DBH stacked bar as standalone SVG MARKUP (for the report; drawChart() draws the live one).
-   `cells` is the /api/aoi or /api/simulate `dist` shape: {symbol, common?, dbh_lo, ba}. */
-function speciesDbhSVG(cells, W=420, H=240, title=''){
-  if(!cells || !cells.length) return '<div class="muted">no tree records</div>';
-  const spBA={}, spName={};
-  cells.forEach(c=>{ spBA[c.symbol]=(spBA[c.symbol]||0)+c.ba; spName[c.symbol]=c.common||''; });
-  const top=Object.keys(spBA).sort((a,b)=>spBA[b]-spBA[a]).slice(0,SP_PALETTE.length-1);
-  const color={}; top.forEach((s,i)=>color[s]=SP_PALETTE[i]);
-  const OTHER='#64748b', spOf=s=>top.includes(s)?s:'other', colOf=s=>top.includes(s)?color[s]:OTHER;
-  const classes=[...new Set(cells.map(c=>c.dbh_lo))].sort((a,b)=>a-b);
-  const stacks={}; classes.forEach(c=>stacks[c]={});
-  cells.forEach(c=>{ const k=spOf(c.symbol); stacks[c.dbh_lo][k]=(stacks[c.dbh_lo][k]||0)+c.ba; });
-  const ymax=Math.max(...classes.map(c=>Object.values(stacks[c]).reduce((a,b)=>a+b,0)),1);
-  const mL=44,mB=28,mT=10,mR=8, pw=W-mL-mR, ph=H-mT-mB, gap=pw/classes.length, bw=gap*0.72;
-  let g='';
-  for(let i=0;i<=4;i++){ const y=mT+ph-ph*i/4;
-    g+=`<line x1="${mL}" y1="${y}" x2="${W-mR}" y2="${y}" stroke="#e5e7eb"/>`
-     + `<text x="${mL-5}" y="${y+3}" text-anchor="end" font-size="10" fill="#6b7280">${fmt(ymax*i/4)}</text>`; }
-  classes.forEach((c,i)=>{
-    const x=mL+i*gap+(gap-bw)/2; let yacc=mT+ph;
-    [...top,'other'].forEach(sp=>{ const v=stacks[c][sp]; if(!v) return;
-      const h=ph*v/ymax; yacc-=h;
-      g+=`<rect x="${x}" y="${yacc}" width="${bw}" height="${Math.max(h,0.5)}" fill="${colOf(sp)}" rx="1"><title>${sp} ${c}-${c+2}": ${fmt(v,1)} ft²</title></rect>`; });
-    g+=`<text x="${x+bw/2}" y="${H-9}" text-anchor="middle" font-size="9" fill="#6b7280">${c>=40?'40+':c}</text>`;
-  });
-  g+=`<text x="${mL}" y="${H-9}" font-size="9" fill="#6b7280">DBH (in) →</text>`;
-  const legend=[...top.map(sp=>`<span style="margin-right:10px;white-space:nowrap"><i style="display:inline-block;width:9px;height:9px;background:${color[sp]};border-radius:2px;margin-right:3px"></i>${sp}${spName[sp]?' · '+spName[sp]:''}</span>`),
-                `<span><i style="display:inline-block;width:9px;height:9px;background:${OTHER};border-radius:2px;margin-right:3px"></i>other</span>`].join('');
-  return (title?`<h4 style="margin:6px 0 2px;font-size:12px">${title}</h4>`:'')
-    + `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${g}</svg>`
-    + `<div style="font-size:11px;color:#6b7280;margin-top:2px">${legend}</div>`;
-}
-
-/* PNG snapshot of the map (basemap + AOI + projected overlay) for the report. Resolves to a data URI, or '' when the
-   canvas cannot be read or is blank. The buffer is read INSIDE a 'render' event of a forced repaint: that is the only moment
-   the WebGL drawing buffer is guaranteed to hold the finished frame (reading it at an arbitrary time can give a cleared
-   buffer = blank/transparent image). The frame is downscaled to <= 1100 px wide (a full-DPR PNG can be many MB) and checked
-   for content; a cross-origin-tainted or blank canvas falls back to '' and the report then draws an SVG outline instead. */
-function mapSnapshot(){
-  return new Promise(resolve => {
-    let done = false;
-    const finish = v => { if(!done){ done = true; resolve(v); } };
-    const grab = () => {
-      try{
-        const src = map.getCanvas(), sw = src.width, sh = src.height;
-        if(!sw || !sh) return finish('');
-        const k = Math.min(1, 1100/sw), c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(sw*k)); c.height = Math.max(1, Math.round(sh*k));
-        const g = c.getContext('2d'); g.fillStyle = '#0e1512'; g.fillRect(0,0,c.width,c.height);
-        g.drawImage(src, 0, 0, c.width, c.height);
-        const d = g.getImageData(0, 0, c.width, c.height).data;           // throws when the canvas is tainted
-        let n = 0, s1 = 0, s2 = 0;
-        for(let i=0;i<d.length;i+=4*13){ const v=(d[i]+d[i+1]+d[i+2])/3; n++; s1+=v; s2+=v*v; }
-        const m = s1/n; if(s2/n - m*m < 4) return finish('');                // blank
-        finish(c.toDataURL('image/png'));
-      }catch(err){ console.warn('map snapshot failed', err); finish(''); }
-    };
-    map.once('render', grab);
-    map.triggerRepaint();
-    setTimeout(() => { if(!done){ map.off('render', grab); grab(); } }, 4000);   // no render event (hidden tab): read what is there
-  });
-}
-/* fallback AOI picture when the canvas snapshot is unavailable: the AOI outlines as an SVG */
-function aoiOutlineSVG(W=760, H=420){
-  const polys = aoiParts.flatMap(polysOf); if(!polys.length) return '';
-  const pts = polys.flatMap(pl => pl[0]); const mx = x => x;
-  let w=180,e=-180,s0=90,n=-90; pts.forEach(([x,y])=>{ w=Math.min(w,x); e=Math.max(e,x); s0=Math.min(s0,y); n=Math.max(n,y); });
-  const kx = Math.cos((s0+n)/2*Math.PI/180), dx=(e-w)*kx||1e-6, dy=(n-s0)||1e-6, sc=Math.min((W-20)/dx,(H-20)/dy);
-  const X = x => 10+((x-w)*kx)*sc, Y = y => H-10-(y-s0)*sc;
-  const paths = polys.map(pl => `<path d="${pl.map(r=>'M'+r.map(([x,y])=>X(x).toFixed(1)+','+Y(y).toFixed(1)).join(' L')+'Z').join(' ')}" fill="#bbf7d0" stroke="#15803d" stroke-width="1.5" fill-rule="evenodd"/>`).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:6px">${paths}</svg>`;
-}
-
-/* species × DBH stacked bar of basal area */
+/* species × DBH stacked bar of basal area (charts.js draws it; the report uses the same function) */
 function drawChart(cells){
   const svg = el('chart');
-  svg.innerHTML='';
-  if(!cells || !cells.length){ el('chartGrp').hidden=true; return; }
+  if(!cells || !cells.length){ svg.innerHTML=''; el('chartGrp').hidden=true; return; }
   el('chartGrp').hidden=false;
-
-  // top species by total BA
-  const spBA={}, spName={};
-  cells.forEach(c=>{ spBA[c.symbol]=(spBA[c.symbol]||0)+c.ba; spName[c.symbol]=c.common; });
-  const top = Object.keys(spBA).sort((a,b)=>spBA[b]-spBA[a]).slice(0,SP_PALETTE.length-1);
-  const color={}; top.forEach((s,i)=>color[s]=SP_PALETTE[i]);
-  const OTHER='#64748b';
-  const spOf = s => top.includes(s)?s:'other';
-  const colOf = s => top.includes(s)?color[s]:OTHER;
-
-  // classes present, ascending
-  const classes=[...new Set(cells.map(c=>c.dbh_lo))].sort((a,b)=>a-b);
-  const stacks={}; classes.forEach(c=>stacks[c]={});
-  cells.forEach(c=>{ const s=spOf(c.symbol); stacks[c.dbh_lo][s]=(stacks[c.dbh_lo][s]||0)+c.ba; });
-  const totals=classes.map(c=>Object.values(stacks[c]).reduce((a,b)=>a+b,0));
-  const ymax=Math.max(...totals,1);
-
-  const W=svg.clientWidth||300, H=220, mL=40, mB=26, mT=8, mR=6;
-  const pw=W-mL-mR, ph=H-mT-mB;
-  const bw=pw/classes.length*0.72, gap=pw/classes.length;
-  const ns='http://www.w3.org/2000/svg';
-  const add=(t,at)=>{const e=document.createElementNS(ns,t);for(const k in at)e.setAttribute(k,at[k]);svg.appendChild(e);return e;};
-
-  // y gridlines + labels
-  for(let i=0;i<=4;i++){
-    const y=mT+ph-ph*i/4, val=ymax*i/4;
-    add('line',{x1:mL,y1:y,x2:W-mR,y2:y,stroke:'#26332b','stroke-width':1});
-    const t=add('text',{x:mL-5,y:y+3,'text-anchor':'end',fill:'#8ba393','font-size':10}); t.textContent=fmt(val);
-  }
-  // bars
-  classes.forEach((c,i)=>{
-    const x=mL+i*gap+(gap-bw)/2; let yacc=mT+ph;
-    const order=[...top,'other'];
-    order.forEach(s=>{
-      const v=stacks[c][s]; if(!v) return;
-      const h=ph*v/ymax; yacc-=h;
-      add('rect',{x,y:yacc,width:bw,height:Math.max(h,0.5),fill:colOf(s),
-                  rx:1}).append(document.createElementNS(ns,'title'));
-      svg.lastChild.lastChild.textContent=`${s} ${c}-${c+2}": ${fmt(v,1)} ft²`;
-    });
-    const t=add('text',{x:x+bw/2,y:H-8,'text-anchor':'middle',fill:'#8ba393','font-size':9});
-    t.textContent = c>=40?'40+':`${c}`;
-  });
-  add('text',{x:mL,y:H-8,'text-anchor':'start',fill:'#8ba393','font-size':9}).textContent='DBH (in) →';
-
-  // swatches
-  el('swatches').innerHTML = top.map(s=>
-    `<span><i class="sw" style="background:${color[s]}"></i>${s} · ${spName[s]||''}</span>`).join('')
-    + `<span><i class="sw" style="background:${OTHER}"></i>other</span>`;
+  const species = Charts.speciesColors([cells]), W = Math.max(280, svg.parentNode.clientWidth || 300);
+  svg.parentNode.innerHTML = Charts.speciesDbh(cells, {W, H:230, theme:'dark', species}).replace('<svg ', '<svg id="chart" ');
+  el('swatches').innerHTML = Charts.speciesLegend(species, 'dark');
 }
 
 /* ---------------- simulation plan builder ---------------- */
 let plan = { name:'plan', cycles:10, period:10, actions:[] };
 let lastSim = null;                        // = the ACTIVE scenario's result (drives all displays)
-let aoiCells = [];                         // AOI inventory species×DBH cells (cycle 0), for the report
 
 // --- scenarios: each = { name, plan (snapshot), result } ; one is ACTIVE -----------------
 let scenarios = [];
@@ -929,29 +804,6 @@ function openCompare(){
 }
 function closeCompare(){ el('compareModal').style.display='none'; }
 
-// build a multi-line SVG (one line per scenario) for the chosen metric; returns SVG markup
-function compareChartSVG(metric, W=880, H=280){
-  const ns='http://www.w3.org/2000/svg', mL=64, mB=28, mT=12, mR=140, pw=W-mL-mR, ph=H-mT-mB;
-  const series = cmpS().map((s,i)=>({name:s.name, color:scenColor(i),
-    pts:(s.result.cycles||[]).map(c=>({x:c.elapsed, y:+c[metric]||0}))}));
-  const xmax=Math.max(1,...series.flatMap(s=>s.pts.map(p=>p.x)));
-  const ymax=Math.max(1,...series.flatMap(s=>s.pts.map(p=>p.y)))*1.08;
-  const X=x=>mL+pw*x/xmax, Y=y=>mT+ph-ph*y/ymax;
-  let g=`<svg xmlns="${ns}" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px">`;
-  for(let i=0;i<=4;i++){ const y=mT+ph-ph*i/4;
-    g+=`<line x1="${mL}" y1="${y}" x2="${W-mR}" y2="${y}" stroke="#26332b" stroke-width="1"/>`;
-    g+=`<text x="${mL-6}" y="${y+3}" text-anchor="end" fill="#8ba393" font-size="10">${fmt(ymax*i/4)}</text>`; }
-  const step=Math.max(1,Math.ceil((series[0]?.pts.length||1)/6));
-  (series[0]?.pts||[]).forEach((p,i)=>{ if(i%step===0||i===series[0].pts.length-1)
-    g+=`<text x="${X(p.x)}" y="${H-8}" text-anchor="middle" fill="#8ba393" font-size="10">+${p.x}</text>`; });
-  series.forEach((s,si)=>{
-    if(!s.pts.length) return;
-    g+=`<path d="M${s.pts.map(p=>X(p.x)+','+Y(p.y)).join(' L')}" fill="none" stroke="${s.color}" stroke-width="2"/>`;
-    s.pts.forEach(p=>{ g+=`<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="2.3" fill="${s.color}"/>`; });
-    g+=`<text x="${W-mR+8}" y="${mT+14*si+10}" fill="${s.color}" font-size="11">■ ${PanUI.esc(s.name)}</text>`;
-  });
-  return g+'</svg>';
-}
 function compareTableHTML(){
   const base = cmpS()[0].result.cycles;
   const last = r => (r.cycles && r.cycles.length) ? r.cycles[r.cycles.length-1] : {};
@@ -980,79 +832,16 @@ function activeMetrics(){
 }
 function renderCompare(){
   const sub = el('cmpSub'); if(sub) sub.textContent = `${cmpS().length} scenarios · all metrics vs. time`;
-  const charts = activeMetrics().map(m =>
+  const series = m => cmpS().map((s,i)=>({name:s.name, color:scenColor(i), pts:(s.result.cycles||[]).map(c=>({x:c.elapsed, y:+c[m]||0}))}));
+  const shown = ReportUI.METRIC_ORDER.filter(m => activeMetrics().includes(m));       // the stand first, then what was taken from it
+  const charts = shown.map(m =>
     `<div style="background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px">
-       <div style="color:var(--muted);font-size:12px;margin-bottom:4px">${cmpLabel(m)} vs. time</div>
-       ${compareChartSVG(m, 560, 230)}</div>`).join('');
+       <div style="color:var(--muted);font-size:12px;margin-bottom:4px">${cmpLabel(m)}</div>
+       ${Charts.lines(series(m), {W:440, H:230, theme:'dark'})}</div>`).join('');
   el('cmpBody').innerHTML =
-    `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:12px">${charts}</div>
+    `<div class="swatches" style="margin:0 0 10px">${shown.length ? Charts.linesLegend(series(shown[0])) : ''}</div>
+     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:12px">${charts}</div>
      <div style="margin-top:14px">${compareTableHTML()}</div>`;
-}
-async function downloadReport(){
-  const vegLabel = s => (s.veg==='stands' || (s.result && s.result.stands)) ? 'vegetation: delineated stands (TreeMap-derived), simulated per stand' : 'vegetation: TreeMap 2022 pixels';
-  const engIds = [...new Set(cmpS().map(s=>s.engine||'fvs'))];
-  const engHTML = '<h2>Engines</h2><ul>'+engIds.map(id=>`<li><b>${PanUI.esc(PanUI.engineLabel(id))}</b> — ${PanUI.esc(PanUI.engineDetail(id))}</li>`).join('')+'</ul>';
-  const plans = cmpS().map((s,i)=>
-    `<li><b style="color:${scenColor(i)}">${PanUI.esc(s.name)}</b> — ${PanUI.esc(planSummary(s.plan))} · ${s.plan.cycles}×${s.plan.period}yr<br><span class="muted">${PanUI.esc(vegLabel(s))}</span><br><span class="muted">${PanUI.esc(PanUI.scenMeta(s))}</span>${(s.result&&s.result.warnings&&s.result.warnings.length)?`<br><span class="muted">warnings: ${s.result.warnings.map(PanUI.esc).join('; ')}</span>`:''}</li>`).join('');
-  const aoi = el('cards') ? el('cards').innerText.replace(/\n+/g,' · ') : '';
-  const charts = activeMetrics().map(m =>
-    `<div class="chart"><h3>${cmpLabel(m)} over time</h3>${compareChartSVG(m, 760, 300)}</div>`).join('');
-
-  // AOI snapshot — the map exactly as it is on screen (basemap + patches + any projected overlay)
-  const snap = await mapSnapshot();
-  const unitWord = isStandSrc() ? 'stand(s)' : 'patch(es)';
-  const snapHTML = `<h2>Area of interest</h2>`
-    + (snap ? `<img id="aoiimg" src="${snap}" alt="AOI map snapshot" style="width:100%;border:1px solid #e5e7eb;border-radius:6px">`
-            : `${aoiOutlineSVG()}<div class="muted">(map snapshot unavailable in this browser — AOI outline only)</div>`)
-    + `<div class="muted" style="margin-top:4px">${aoiParts.length} ${unitWord}${aoi?' · '+aoi:''}</div>`;
-
-  // species × DBH: the inventory now, then each scenario's END state (per-cycle `dist` from the projection)
-  const endDist = s => (s.result && s.result.dist && s.result.dist.length)
-    ? s.result.dist[s.result.dist.length-1] : null;
-  const sppCharts = [
-    aoiCells.length ? `<div class="chart">${speciesDbhSVG(aoiCells, 420, 240, 'Inventory today (cycle 0)')}</div>` : '',
-    ...cmpS().map((s,i)=>{ const d=endDist(s); if(!d) return '';
-      const yrs=(s.result.ncycles-1)*(s.result.period||s.plan.period);
-      return `<div class="chart">${speciesDbhSVG(d, 420, 240,
-        `<span style="color:${scenColor(i)}">${PanUI.esc(s.name)}</span> — at +${yrs}yr`)}</div>`; })
-  ].filter(Boolean).join('');
-  const sppHTML = sppCharts
-    ? `<h2>Species × diameter (basal area ft²/ac)</h2><div class="charts">${sppCharts}</div>` : '';
-
-  // PPE harvest budget flow, for any scenario whose thin is scheduled by the budget
-  const ppeHTML = cmpS().map((s,i)=>{
-    const p = s.result && s.result.ppe; if(!p) return '';
-    const rows = (p.cycles||[]).map(c=>
-      `<tr><td>+${c.elapsed}yr</td><td>${c.ncut}/${c.nstands}</td><td>${fmt(c.resource,0)}</td>`
-      + `<td>${fmt(c.target,0)}</td><td>${Math.round(c.pct_of_target)}%</td></tr>`).join('');
-    const a = (s.plan.actions||[]).find(x=>x.kind==='thin'&&x.mode==='ppe') || {};
-    return `<h3 style="color:${scenColor(i)}">${PanUI.esc(s.name)} — PPE harvest budget</h3>
-      <div class="muted">${p.variant} · ${p.nplots} stands${p.nexcluded?` · ${p.nexcluded} excluded (other variant)`:''}
-        · target <code>${a.target_expr||''}</code> · priority <code>${a.priority_expr||''}</code> · credit <code>${a.credit_expr||''}</code></div>
-      <table><tr><th>when</th><th>stands cut</th><th>resource</th><th>target</th><th>% of target</th></tr>${rows}</table>`;
-  }).filter(Boolean).join('');
-
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Forest Growth Explorer — scenario comparison</title>
-    <style>body{font:14px system-ui,sans-serif;color:#0f1a14;background:#fff;max-width:960px;margin:24px auto;padding:0 16px}
-    h1{font-size:20px} h2{font-size:16px;margin-top:26px} h3{font-size:14px;margin:18px 0 4px}
-    table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
-    th,td{text-align:left;padding:4px 8px;border-bottom:1px solid #e5e7eb} .muted{color:#6b7280;font-size:12px}
-    code{background:#f3f4f6;padding:1px 4px;border-radius:3px}
-    .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px}
-    svg text{fill:#374151 !important} svg line{stroke:#e5e7eb !important}</style></head><body>
-    <h1>🌲 Forest Growth Explorer — scenario comparison</h1>
-    <div class="muted">Generated ${new Date().toLocaleString()} · ${cmpS().length} scenarios</div>
-    ${snapHTML}
-    <h2>Metrics over time</h2><div class="charts">${charts}</div>
-    ${sppHTML}
-    <h2>Endpoints</h2>${compareTableHTML()}
-    ${ppeHTML ? '<h2>Harvest scheduling</h2>'+ppeHTML : ''}
-    <h2>Scenarios</h2><ul>${plans}</ul>
-    ${engHTML}</body></html>`;
-  const blob=new Blob([html],{type:'text/html'}); const url=URL.createObjectURL(blob);
-  const a=document.createElement('a'); a.href=url;
-  a.download=`scenario-comparison-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')}.html`;
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),0);
 }
 
 boot().catch(err => { console.error(err); try { status.textContent = 'startup error: ' + err.message; } catch(_){} });

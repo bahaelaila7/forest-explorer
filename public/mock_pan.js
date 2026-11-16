@@ -117,8 +117,18 @@
       dist.push([['PITA', 'Loblolly pine', 0.55], ['QUAL', 'Laurel oak', 0.3], ['LIST', 'Sweetgum', 0.15]].flatMap(([s, cm, w]) =>
         [0, 2, 4, 6, 8, 10, 14, 20].map((d, k) => ({ symbol: s, common: cm, dbh_lo: d, ba: ba * w * Math.exp(-Math.pow((d - 8 - i), 2) / 40) / 3 }))));
     }
-    return { engine: body.engine, warnings: warn, engine_info: { params_name: body.params_id ? (knownParams[body.params_id] || {}).name || body.params_id : 'default', plugin: (ENGINES.find(e => e.id === body.engine) || {}).plugin },
+    const out = { engine: body.engine, warnings: warn, engine_info: { params_name: body.params_id ? (knownParams[body.params_id] || {}).name || body.params_id : 'default', plugin: (ENGINES.find(e => e.id === body.engine) || {}).plugin },
       cycles, dist, ncycles: cycles.length, period: per, nplots_sim: 12, nplots_aoi: 12, capped: false, image: null, domains: {} };
+    if (body.stands && body.stands.length) {            // the stands source: a per-stand result, each stand a little different, values per cycle for the map
+      out.stands = body.stands.map((st, k) => {
+        const f = 0.7 + 0.6 * ((k * 37) % 10) / 10, own = cycles.map(c => ({ ...c, ba_ac: c.ba_ac * f, removed_volume: c.removed_volume / body.stands.length }));
+        return { id: st.id, area_ac: 25 + 5 * k, nplots: 3, nplots_sim: 3, cycles: own,
+                 map: { ba: own.map(c => c.ba_ac), carbon: own.map(c => c.ba_ac * 0.9), volume: own.map(c => c.ba_ac * 30) } };
+      });
+      const range = m => { const v = out.stands.flatMap(st => st.map[m]); return [Math.min(...v), Math.max(...v)]; };
+      out.nstands = out.stands.length; out.domains = { carbon: range('carbon'), ba: range('ba'), volume: range('volume') };
+    }
+    return out;
   }
 
   const bodyJSON = init => { try { return JSON.parse(init && init.body); } catch (_) { return {}; } };
