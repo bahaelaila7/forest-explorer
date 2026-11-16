@@ -112,8 +112,10 @@ async function boot() {
   el('runSim').onclick = runSim;
   el('newScenario').onclick = newScenario;
   el('compareBtn').onclick = openCompare;
-  el('cmpDownload').onclick = () => { el('cmpDownload').disabled = true;
-    ReportUI.download().catch(err => setStatus('report error: '+err.message)).finally(() => { el('cmpDownload').disabled = false; }); };
+  // the report: from the compare dialog, or straight from the scenario bar (one run scenario is enough)
+  const report = btn => () => { btn.disabled = true;
+    ReportUI.download().catch(err => setStatus('report error: '+err.message)).finally(() => { btn.disabled = !cmpS().length; }); };
+  el('cmpDownload').onclick = report(el('cmpDownload')); el('reportBtn').onclick = report(el('reportBtn'));
   el('cmpClose').onclick = closeCompare;
   el('compareModal').onclick = e => { if(e.target===el('compareModal')) closeCompare(); };
   document.addEventListener('keydown', e => { if(e.key==='Escape' && el('compareModal').style.display==='flex') closeCompare(); });
@@ -442,6 +444,7 @@ function renderScenarioChips(){
     e.stopPropagation(); deleteScenario(+b.dataset.del);
   });
   el('compareBtn').disabled = cmpS().length < 2;
+  el('reportBtn').disabled = !cmpS().length;
 }
 function deleteScenario(i){
   scenarios.splice(i,1);
@@ -822,7 +825,7 @@ function compareTableHTML(){
   return `<table style="width:100%;border-collapse:collapse;font-size:12px">
     <tr style="color:var(--muted);text-align:left"><th>Scenario</th><th>Final BA</th><th>Final carbon (t)</th>
       <th>Final volume (ft³)</th><th>Σ removed (ft³)</th><th>Plots</th></tr>${rows}</table>
-    <div class="hint" style="margin-top:6px">Deltas in parentheses are vs the first scenario (baseline), at the final projected cycle.</div>`;
+    ${cmpS().length > 1 ? '<div class="hint" style="margin-top:6px">Deltas in parentheses are vs the first scenario (baseline), at the final projected cycle.</div>' : ''}`;
 }
 // which metrics have any non-zero data across scenarios (skip all-zero charts, e.g.
 // "removed volume" when every scenario is grow-only)

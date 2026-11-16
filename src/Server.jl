@@ -759,8 +759,9 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     # optional layer: FIA plots -> tree trajectories (src/FiaTrajectories.jl; read-only DuckDB)
     FiaTrajectories.register!()
 
-    # static frontend
-    staticfiles(PUBLIC, "/")
+    # static frontend. no-cache: the browser asks again on every load (the files carry no validators, so a browser that
+    # kept a copy went on running the old front end after an update)
+    staticfiles(PUBLIC, "/"; headers = ["Cache-Control" => "no-cache"])
 
     PanEngine.autostart!()   # warm the Pan worker in the background (PAN_AUTOSTART=0 to disable)
     @info "Forest Growth Explorer serving — press Ctrl-C to stop" host port public = PUBLIC

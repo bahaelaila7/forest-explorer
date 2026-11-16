@@ -11,6 +11,7 @@ Checks (PASS / FAIL lines, exit code 1 on any FAIL):
   two scenarios -> compare -> report: a playable map (one frame per cycle and scenario, imagery under the stands), play / slider / tabs work,
   print shows stills; metric charts in order with one legend; stand structure as scenario rows with time left to right on one scale
   a pixel (TreeMap) result: the server's image of each cycle drawn on the AOI
+  one scenario alone gives a report
   no console errors"""
 import sys, os, io, json, time, re, struct, zlib, mimetypes
 from playwright.sync_api import sync_playwright
@@ -114,6 +115,15 @@ with sync_playwright() as p:
         pg.click('#runSim')
         pg.wait_for_function(f"scenarios.some(s => s.name === {json.dumps(name)} && s.result)", timeout=60000); time.sleep(0.5)
     run('Grow only')
+    # one scenario is enough for a report (no comparison)
+    check('one scenario: Report is available, Compare is not', pg.evaluate("[document.getElementById('reportBtn').disabled, document.getElementById('compareBtn').disabled]") == [False, True])
+    with pg.expect_download(timeout=120000) as dl: pg.click('#reportBtn')
+    single = os.path.join(OUT, 'report_single.html'); dl.value.save_as(single); one = open(single, encoding='utf-8').read()
+    r1 = ctx.new_page(); r1.set_content(one, wait_until='load'); r1.wait_for_timeout(300)
+    got = r1.evaluate("[document.querySelector('h1').textContent, document.querySelectorAll('#player .tab').length, +document.getElementById('plPos').max + 1, document.getElementById('plFrame').naturalWidth, [...document.querySelectorAll('h2')].map(h => h.textContent)]")
+    check('one scenario: a report with the playable map and no comparison wording', got[0].endswith('scenario report') and got[1] == 0 and got[2] == 11 and got[3] == 880
+          and got[4] == ['The area through time', 'Scenario', 'Metrics over time', 'Stand structure through time', 'Where the scenario ends', 'Engines'] and 'Deltas in parentheses' not in one, str(got))
+    r1.close()
     run('Thin at +20', json.dumps([{'kind': 'harvest', 'cycle': 2, 'label': 'thin', 'repeat_every': 0, 'selection': {'species': 'all', 'age_lo': 0, 'age_hi': 999, 'dbh_lo': 0, 'dbh_hi': 999},
                                     'removal': {'type': 'percent_biomass', 'value': 40, 'direction': 'below'}, 'stands': {'rank': 'all', 'area_pct': 100}}]))
     check('both scenarios have per-stand results', pg.evaluate('scenarios.filter(s => s.result && s.result.stands && s.result.stands.length === 3).length') == 2)

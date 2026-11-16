@@ -146,7 +146,7 @@ const ReportUI = (() => {
   /* the player: tabs (scenarios), the frame, play / slider / speed; for print, the first and last frame of every scenario */
   function playerHTML(players, basemapOk) {
     if (!players.length || !players.some(p => p.frames.length)) return '';
-    const tabs = players.map((p, i) => `<button type="button" class="tab" data-i="${i}" style="--c:${p.color}">${esc(p.name)}</button>`).join('');
+    const tabs = players.length < 2 ? '' : players.map((p, i) => `<button type="button" class="tab" data-i="${i}" style="--c:${p.color}">${esc(p.name)}</button>`).join('');   // one scenario: nothing to switch
     return `<h2>The area through time</h2>
       <div class="player" id="player">
         <div class="tabs" role="tablist" aria-label="Scenario">${tabs}</div>
@@ -227,7 +227,7 @@ const ReportUI = (() => {
   function scenariosHTML(scenarios) {
     const vegetation = s => (s.veg === 'stands-gen') ? 'vegetation: delineated stands, generative cohorts, simulated per stand'
       : (s.veg === 'stands' || (s.result && s.result.stands)) ? 'vegetation: delineated stands (TreeMap-derived), simulated per stand' : 'vegetation: TreeMap 2022 pixels';
-    return '<h2>Scenarios</h2><ol class="scenarios">' + scenarios.map((s, i) => {
+    return `<h2>${scenarios.length === 1 ? 'Scenario' : 'Scenarios'}</h2><ol class="scenarios">` + scenarios.map((s, i) => {
       const warnings = (s.result && s.result.warnings && s.result.warnings.length) ? `<div class="muted">warnings: ${s.result.warnings.map(esc).join('; ')}</div>` : '';
       return `<li><b style="color:${scenColor(i)}">${esc(s.name)}</b> — ${esc(planSummary(s.plan))} · ${s.plan.cycles} × ${s.plan.period} yr
         <div class="muted">${esc(vegetation(s))} · ${esc(PanUI.scenMeta(s))}</div>${warnings}</li>`; }).join('') + '</ol>';
@@ -265,22 +265,22 @@ const ReportUI = (() => {
     const { players, basemapOk } = await allFrames(scenarios);
     const engines = [...new Set(scenarios.map(s => s.engine || 'fvs'))];
     const unit = isStandSrc() ? 'stand' : 'patch', summary = el('cards') ? el('cards').innerText.replace(/\n+/g, ' · ') : '';
-    const harvest = harvestHTML(scenarios);
+    const harvest = harvestHTML(scenarios), one = scenarios.length === 1, title = `Forest Growth Explorer — ${one ? 'scenario report' : 'scenario comparison'}`;
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-      <title>Forest Growth Explorer — scenario comparison</title><style>${STYLE}</style></head><body>
-      <h1>Forest Growth Explorer — scenario comparison</h1>
+      <title>${title}</title><style>${STYLE}</style></head><body>
+      <h1>${title}</h1>
       <div class="muted">Generated ${new Date().toLocaleString()} · ${scenarios.length} scenario${scenarios.length === 1 ? '' : 's'} · ${aoiParts.length} ${unit}${aoiParts.length === 1 ? '' : unit === 'patch' ? 'es' : 's'}</div>
       ${playerHTML(players, basemapOk)}
       ${scenariosHTML(scenarios)}
       ${metricsHTML(scenarios)}
       ${structureHTML(scenarios)}
-      <h2>Where each scenario ends</h2>${compareTableHTML()}
+      <h2>${one ? 'Where the scenario ends' : 'Where each scenario ends'}</h2>${compareTableHTML()}
       ${harvest ? '<h2>Harvest scheduling</h2>' + harvest : ''}
       <h2>Engines</h2><ul>${engines.map(id => `<li><b>${esc(PanUI.engineLabel(id))}</b> — ${esc(PanUI.engineDetail(id))}</li>`).join('')}</ul>
       ${summary ? `<div class="muted" style="margin-top:18px">Area of interest as shown when the report was made: ${esc(summary)}</div>` : ''}
       </body></html>`;
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html' })), a = document.createElement('a');
-    a.href = url; a.download = `scenario-comparison-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.html`;
+    a.href = url; a.download = `scenario-${one ? 'report' : 'comparison'}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.html`;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 0);
     setStatus(`report downloaded: ${players.reduce((n, p) => n + p.frames.length, 0)} map frames in ${players.length} scenario${players.length === 1 ? '' : 's'}` + (basemapOk ? '' : ' (basemap not available: plain ground)'));
   }
