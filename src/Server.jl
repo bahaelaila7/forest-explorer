@@ -359,19 +359,20 @@ function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs",
         (; id, geom = g, acres, tm2cn, sim_cns)
     end
     warnings = String[]; details = String[]; stand_notes = Tuple{Any,Float64,String}[]; engine_info = nothing; ppe_out = nothing
+    bau_logs = Any[]            # a business-as-usual harvest: what each stand's run cut
     res_for = Vector{Dict{String,FiaSim.PlotResult}}()
     if is_pan
         for st in info
             if isempty(st.sim_cns)
                 push!(res_for, Dict{String,FiaSim.PlotResult}()); continue
             end
-            r, w, ei, _ = gen ?
-                PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, climate = climate,
+            r, w, ei, _, bl = gen ?
+                PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, climate = climate, stand = string(st.id),
                                        sites = Dict(cn => gen_of[cn].site for cn in st.sim_cns),
                                        cohorts = Dict(cn => something(gen_of[cn].cohorts, Any[]) for cn in st.sim_cns)) :
-                PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id,
+                PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, stand = string(st.id),
                                        climate = climate, sites = _plot_sites(st.geom, st.tm2cn))
-            push!(res_for, r); engine_info = ei
+            push!(res_for, r); engine_info = ei; push!(bau_logs, bl)
             for x in w                                  # engine-wide notes once, per-stand notes collected and summarised below
                 if startswith(x, "Pan volumes"); x in warnings || push!(warnings, x)
                 else push!(stand_notes, (st.id, sum(values(st.acres); init=0.0), x)); end
@@ -432,6 +433,7 @@ function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs",
        sim_acres = round(sum(u[2] for u in allunits; init = 0.0); digits = 1),
        ncycles = ncyc, period = plan.period, cycles = cycles, dist = dist, domains = doms, ppe = ppe_out,
        engine = engine, warnings = warnings, warning_details = details, engine_info = engine_info, image = nothing,
+       bau = PanEngine.bau_merge(bau_logs),      # business-as-usual harvest: acres cut per cycle by kind, over the stands (nothing without one)
        stands = [(; s.id, s.area_ac, s.nplots, s.nplots_sim, s.cycles,
                     map = Dict(k => [isnan(x) ? nothing : round(x; digits = 2) for x in v] for (k, v) in s.map)) for s in sums])
 end
@@ -533,10 +535,10 @@ function _simulate_response(geom5070, plan; engine::AbstractString = "fvs", raw_
     # PPE thinning mode (FVSjl only): see `_ppe_setup`
     is_pan = startswith(engine, "pan-")
     plan_for, ppe_out = is_pan ? (nothing, nothing) : _ppe_setup(plan, sim_cns, acres, cache)
-    warnings = String[]; engine_info = nothing
+    warnings = String[]; engine_info = nothing; bau_log = nothing
     res = if is_pan
-        # Pan engines take the frontend plan JSON as-is (grow/thin/plant + the LANDIS-style `harvest` kind)
-        r, warnings, engine_info, _ = PanEngine.pan_simulate(sim_cns, acres, raw_plan, engine;
+        # Pan engines take the frontend plan JSON as-is (grow/thin/plant + the LANDIS-style `harvest` kind + `bau_harvest`)
+        r, warnings, engine_info, _, bau_log = PanEngine.pan_simulate(sim_cns, acres, raw_plan, engine;
                                                              params_id = params_id, climate = climate,
                                                              sites = _plot_sites(geom5070, tm2cn))
         r
@@ -579,6 +581,7 @@ function _simulate_response(geom5070, plan; engine::AbstractString = "fvs", raw_
        domains = doms,        # auto-scaled color domains per map metric (for the legend)
        ppe = ppe_out,         # PPE thinning mode: the per-cycle budget flow + how many plots it cut
        engine = engine, warnings = warnings, engine_info = engine_info,
+       bau = PanEngine.bau_merge(Any[bau_log]),  # business-as-usual harvest: acres cut per cycle by kind (nothing without one)
        image = imgmeta)       # cached AOI raster overlay: token, corners (lon/lat), size, metrics
 end
 

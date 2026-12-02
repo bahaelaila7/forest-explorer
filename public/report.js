@@ -216,10 +216,12 @@ const ReportUI = (() => {
   }
   function harvestHTML(scenarios) {
     return scenarios.map((s, i) => {
-      const p = s.result && s.result.ppe; if (!p) return '';
+      const b = s.result && s.result.bau;
+      const bau = b ? `<h3 style="color:${scenColor(i)}">${esc(s.name)} — business as usual</h3><div>${PanUI.bauHTML(b)}</div>` : '';
+      const p = s.result && s.result.ppe; if (!p) return bau;
       const rows = (p.cycles || []).map(c => `<tr><td>+${c.elapsed} yr</td><td>${c.ncut}/${c.nstands}</td><td>${fmt(c.resource, 0)}</td><td>${fmt(c.target, 0)}</td><td>${Math.round(c.pct_of_target)}%</td></tr>`).join('');
       const a = (s.plan.actions || []).find(x => x.kind === 'thin' && x.mode === 'ppe') || {};
-      return `<h3 style="color:${scenColor(i)}">${esc(s.name)} — PPE harvest budget</h3>
+      return bau + `<h3 style="color:${scenColor(i)}">${esc(s.name)} — PPE harvest budget</h3>
         <div class="muted">${esc(p.variant)} · ${p.nplots} stands${p.nexcluded ? ` · ${p.nexcluded} excluded (other variant)` : ''} · target <code>${esc(a.target_expr || '')}</code> · priority <code>${esc(a.priority_expr || '')}</code> · credit <code>${esc(a.credit_expr || '')}</code></div>
         <table><tr><th>when</th><th>stands cut</th><th>resource</th><th>target</th><th>% of target</th></tr>${rows}</table>`;
     }).filter(Boolean).join('');

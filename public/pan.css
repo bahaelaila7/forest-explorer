@@ -49,3 +49,10 @@
 #climateModal .legendrow{display:flex;gap:14px;font-size:11px;color:var(--muted);margin:4px 0}
 #climateModal .readout{font:11px var(--mono);color:var(--ink);min-height:16px}
 #climateModal .err{color:#f87171;font-size:12px}
+
+/* business-as-usual harvest: the note under its row, and the table of what was cut */
+.baunote { flex-basis: 100%; font-size: 11px; color: var(--muted); margin-top: 2px; }
+.baubox { margin: 6px 0; padding: 6px 8px; border: 1px solid rgba(128, 128, 128, 0.35); border-radius: 6px; font-size: 12px; }
+.bautab { border-collapse: collapse; margin: 4px 0; font-size: 12px; }
+.bautab th, .bautab td { padding: 2px 8px; text-align: right; white-space: nowrap; }
+.bautab th:first-child, .bautab td:first-child { text-align: left; }

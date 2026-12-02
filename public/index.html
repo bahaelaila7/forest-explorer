@@ -355,6 +355,7 @@
         <button class="mini" id="addThin">+ Thin / harvest</button>
         <button class="mini" id="addPlant">+ Plant</button>
         <button class="mini" id="addHarvest" hidden title="Pan engines: harvest prescription (selection, removal, stand ranking, replant)">+ Harvest</button>
+        <button class="mini" id="addBau" hidden title="Pan engines: business as usual. Stands are cut at the rates of the harvest survival model fitted to the forest inventory (experimental)">+ Business as usual</button>
         <button class="mini" id="savePlan">Save plan</button>
         <button class="mini" id="loadPlan">Load plan</button>
         <input type="file" id="planFile" accept=".json,.geojson" hidden>
@@ -396,6 +397,7 @@
         </div>
       </details>
       <div id="simWarn" class="simwarn" hidden></div>
+      <div id="bauBox" class="baubox" hidden></div>
       <div id="simprog" style="display:none;margin-top:10px">
         <div style="height:6px;background:var(--panel2);border:1px solid var(--line);border-radius:4px;overflow:hidden">
           <div id="simprogbar" style="height:100%;width:0;background:var(--accent2);transition:width .25s"></div>

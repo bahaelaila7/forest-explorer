@@ -69,6 +69,16 @@ restarted automatically if it dies, and uploaded parameter files are re-sent to 
    - repeat every N cycles; optional planting right after (species, trees/ac, survival %).
    BA/TPA/SDI/DBH specifications act on Biomass Succession and PnET cohorts through the empirical
    (species, age, biomass) ↔ (TPA, QMD, BA, height) translation; HBAD tracks those variables directly.
+   **`+ Business as usual` (Pan engines, experimental)**: one action per plan that cuts stands at random, at the yearly rates of the
+   harvest survival model fitted to FIA remeasurements of the eight Region 4 States (CONV, `conv/DECISIONS.md` C18; Pan
+   `docs/scenario_engine.md` §3b). At the start of every cycle each stand is clearcut, thinned or otherwise cut with the probability
+   the model gives for its age, its trees, its owner and its place; a clearcut is planted or left to regenerate as the inventory
+   records for such stands. Fields: **owner** (private, national forest, other federal, state and local; or "as recorded" = the
+   owner of the inventory plot the vegetation was taken from, which is not the owner of this place: there is no ownership layer yet),
+   **reserved**, **years ahead** (the level of the last five fitted years continues, or the long-run level), **× rate**, **runs**
+   (the result is the mean of that many random runs). After a run a table under the warnings shows the acres cut per cycle by kind
+   (mean, least–most over the runs) and the share of the area cut per year; it is also in the report. Delineated stands are cut as a
+   whole; with TreeMap pixels the unit is the inventory plot behind the pixels, so all pixels of one plot are cut together.
 6. **Climate…** (PnET only): baseline (PRISM forecast extrapolation, repeat the last T years, or average of the last K
    windows of T years), CO₂ pathway (constant, linear, SSP2-4.5, SSP5-8.5), and any number of changes (variable: mean / min /
    max temperature or precipitation; add °C or % change; step or linear ramp between years; optional months). The modal
@@ -134,6 +144,10 @@ the panel; changing any option re-renders the open chart.
   report are shared and engines are comparable side by side.
 - **DD-P3 Plan JSON passes through.** Pan receives the frontend plan as-is; FVSjl ignores the Pan-only `harvest` kind (the UI
   does not offer it for FVSjl). FE `thin` actions are mapped to Pan harvests with the same semantics.
+- **DD-P3b Business as usual is a plan action** (`bau_harvest`, 2026-12-02) that passes through like `harvest`. The server adds each
+  delineated stand's id to its plots (`stand`), so that the engine decides a stand as a whole, and sums the engine's logs of the
+  stands run by run into the response's `bau` (acres cut per cycle and kind: mean, least, most). A front end newer than its server
+  says so when a plan asked for business as usual and no `bau` came back (an older worker ignores the action and cuts nothing).
 - **DD-P4 Parameter files are YAML with a plugin header**; files stay client-side so bundles can embed them.
 - **DD-P5 Out-of-region plots are not silently mapped.** Plots outside the parameter set's ecoregions are skipped and
   reported, rather than borrowing another ecoregion's parameters.

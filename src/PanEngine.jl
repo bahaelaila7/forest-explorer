@@ -143,9 +143,10 @@ function _with_params(f, params_id)
 end
 
 "Plot records for the worker: CN, acres and — when known — the AOI location of its pixels (l4, lon, lat)."
-function _plot_records(cns, acres, sites, cohorts = nothing)
+function _plot_records(cns, acres, sites, cohorts = nothing; stand = nothing)
     map(cns) do cn
         d = Dict{String,Any}("cn" => cn, "acres" => Float64(acres[cn]))
+        stand === nothing || (d["stand"] = String(stand))                   # the plots of one stand: a business-as-usual harvest cuts them together
         s = sites === nothing ? nothing : get(sites, cn, nothing)
         s === nothing || (d["l4"] = s.l4; d["lon"] = s.lon; d["lat"] = s.lat)
         cohorts === nothing || (d["cohorts"] = get(cohorts, cn, Any[]))     # TreeMap-independent stand: its own cohort table (Pan scenario_generative.jl)
@@ -157,10 +158,10 @@ end
     pan_simulate(cns, acres, plan_json, engine; params_id=nothing, climate=nothing, sites=nothing) -> (Dict{cn => FiaSim.PlotResult}, warnings, engine_info, status_counts)
 """
 function pan_simulate(cns::Vector{String}, acres::AbstractDict, plan, engine::AbstractString; params_id = nothing, climate = nothing,
-                      sites = nothing, cohorts = nothing)
+                      sites = nothing, cohorts = nothing, stand = nothing)
     plugin = get(ENGINE_PLUGIN, engine, nothing)
     plugin === nothing && error("unknown Pan engine $engine")
-    plots = _plot_records(cns, acres, sites, cohorts)
+    plots = _plot_records(cns, acres, sites, cohorts; stand = stand)
     prog(d, n) = (FiaSim._PROG.total[] = n; FiaSim._PROG.done[] = d)
     FiaSim._PROG.total[] = 1; FiaSim._PROG.done[] = 0; FiaSim._PROG.running[] = true
     r = try
@@ -194,7 +195,24 @@ function pan_simulate(cns::Vector{String}, acres::AbstractDict, plan, engine::Ab
     nbad = sum(v for (k, v) in counts if k != "ok"; init = 0)
     nbad > 0 && pushfirst!(warnings, "$(nbad) of $(length(cns)) plots not simulated by Pan: " *
         join(["$(v) $(k)" for (k, v) in counts if k != "ok"], ", ") * " (out_of_region = the AOI location is outside the parameter set's ecoregions; no_data = no FIA cohorts and no donor)")
-    out, warnings, r.engine_info, counts
+    out, warnings, r.engine_info, counts, (haskey(r, :bau) ? r.bau : nothing)      # bau: what a business-as-usual harvest cut, per cycle (Pan src/scenario_bau.jl), or nothing
+end
+
+const BAU_KINDS = ("clearcut", "thinning", "other cutting")
+
+"The business-as-usual logs of several calls (one per stand) as one: the acres cut are summed run by run, then read as mean, least and most."
+function bau_merge(logs)
+    logs = [l for l in logs if l !== nothing]
+    isempty(logs) && return nothing
+    a = logs[1]; n = Int(a["replicates"])
+    cycles = map(1:length(a["cycles"])) do i
+        runs = Dict(k => [sum(Float64(l["cycles"][i]["acres_runs"][k][r]) for l in logs) for r in 1:n] for k in BAU_KINDS)
+        Dict{String,Any}("cycle" => Int(a["cycles"][i]["cycle"]), "acres_runs" => runs,
+                         "acres" => Dict(k => sum(v) / n for (k, v) in runs), "acres_min" => Dict(k => minimum(v) for (k, v) in runs), "acres_max" => Dict(k => maximum(v) for (k, v) in runs),
+                         "units" => Dict(k => sum(Float64(l["cycles"][i]["units"][k]) for l in logs) for k in BAU_KINDS))
+    end
+    Dict{String,Any}("model" => a["model"], "replicates" => n, "period" => Int(a["period"]), "settings" => a["settings"],
+                     "area_acres" => sum(Float64(l["area_acres"]) for l in logs), "units" => sum(Int(l["units"]) for l in logs), "cycles" => cycles)
 end
 
 pan_climate_preview(cns, acres, climate; start_year = 2025, years = 100, sites = nothing) =

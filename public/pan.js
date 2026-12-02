@@ -58,6 +58,7 @@ const PanUI = (() => {
     sel.value = PAN.engine;
     sel.onchange = () => setEngine(sel.value);
     el('addHarvest').onclick = addHarvest;
+    el('addBau').onclick = addBau;
     el('panUpload').onclick = () => el('panFile').click();
     el('panFile').onchange = onFile;
     el('panDefault').onclick = () => loadDefault(plugin(), true);
@@ -88,6 +89,7 @@ const PanUI = (() => {
     el('planpanel').classList.toggle('pan', pan);
     el('panParams').hidden = !pan;
     el('addHarvest').hidden = !pan;
+    el('addBau').hidden = !pan;
     el('climateBtn').hidden = !(pan && e && e.climate);
     if (typeof ClimateUI !== 'undefined') ClimateUI.renderSummary();
     if (el('landscapeGrp')) el('landscapeGrp').hidden = pan || !currentAoiGeom;
@@ -320,14 +322,16 @@ const PanUI = (() => {
     return out;
   }
   function preflight(p) {
-    const hv = p.actions.filter(a => a.kind === 'harvest');
-    if (!isPan()) return hv.length ? 'FVSjl cannot run harvest actions — remove them or switch to a Pan engine' : '';
+    const hv = p.actions.filter(a => a.kind === 'harvest' || a.kind === 'bau_harvest');
+    if (!isPan()) return hv.length ? 'FVSjl cannot run harvest or business-as-usual actions — remove them or switch to a Pan engine' : '';
+    if (p.actions.filter(a => a.kind === 'bau_harvest').length > 1) return 'a plan holds at most one business-as-usual action';
     const e = engineById(PAN.engine);
     if (!e || !e.enabled) return 'Pan engines are unavailable on this backend';
     if (!(p.cycles >= 1 && p.period >= 1)) return 'cycles and years per cycle must be ≥ 1';
     for (let i = 0; i < p.actions.length; i++) {
       const a = p.actions[i];
       if (a.kind === 'harvest') { const pr = harvestProblems(a, p); if (pr.length) return `action ${i + 1} (harvest): ${pr[0].msg}`; }
+      if (a.kind === 'bau_harvest') { const pr = bauProblem(a); if (pr) return `action ${i + 1} (business as usual): ${pr}`; }
       if (a.kind === 'plant' && (!(a.tpa > 0) || !(a.survival >= 0 && a.survival <= 100))) return `action ${i + 1} (plant): TPA must be > 0 and survival 0–100`;
       if (a.kind === 'thin' && (!isFinite(a.target) || a.target < 0 || a.dbh_hi < a.dbh_lo)) return `action ${i + 1} (thin): check target / DBH range`;
     }
@@ -348,6 +352,63 @@ const PanUI = (() => {
       stands: { rank: 'all', area_pct: 100 }, plant_after: null };
   }
   function addHarvest() { plan.actions.push(newHarvest()); renderActions(); }
+
+  /* ---------------- business-as-usual harvest (Pan src/scenario_bau.jl; conv/DECISIONS.md C18) ---------------- */
+  const BAU_OWNERS = [['private', 'private'], ['national forest', 'national forest'], ['other federal', 'other federal'],
+                      ['state and local', 'state and local'], ['recorded', 'as recorded for each inventory plot']];
+  const BAU_LEVELS = [['recent', 'the last five years continue'], ['long_run', 'the long-run level']];
+  const BAU_KINDS = ['clearcut', 'thinning', 'other cutting'];
+  function newBau() { return { kind: 'bau_harvest', label: 'Business as usual', owner: 'private', reserved: false, level: 'recent', multiplier: 1, replicates: 5 }; }
+  function addBau() {
+    if (plan.actions.some(a => a.kind === 'bau_harvest')) return;      // one per plan
+    plan.actions.push(newBau()); renderActions();
+  }
+  function bauProblem(a) {
+    if (!BAU_OWNERS.some(o => o[0] === a.owner)) return 'choose an owner';
+    if (!(a.multiplier > 0 && a.multiplier <= 10)) return 'the rate multiplier must be above 0 and at most 10';
+    if (!(Number.isInteger(a.replicates) && a.replicates >= 1 && a.replicates <= 30)) return 'runs must be a whole number from 1 to 30';
+    return '';
+  }
+  function bauSummary(a) {
+    return `business as usual (harvest model): ${a.owner === 'recorded' ? 'recorded owners' : a.owner}${a.reserved ? ', reserved' : ''}, ` +
+      `${a.level === 'long_run' ? 'long-run level' : 'recent level'}${a.multiplier !== 1 ? ` × ${a.multiplier}` : ''}, ${a.replicates} run${a.replicates === 1 ? '' : 's'}`;
+  }
+  function bauRow(a, i) {
+    const opt = (items, sel) => items.map(([v, t]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${t}</option>`).join('');
+    return `<span class="tag harvest" title="Stands are cut at the yearly rates of the harvest survival model fitted to the forest inventory (FIA, eight southern States)">Business as usual</span>
+      <label>owner</label><select data-b="owner" data-i="${i}" title="who owns the land: private land is cut far more often than public land. 'As recorded' takes each inventory plot's own owner, which is the owner of the plot the vegetation was taken from, not of this place.">${opt(BAU_OWNERS, a.owner)}</select>
+      <label title="reserved land: withdrawn by law from timber production"><input type="checkbox" data-b="reserved" data-i="${i}"${a.reserved ? ' checked' : ''}> reserved</label>
+      <label>years ahead</label><select data-b="level" data-i="${i}" title="the general level of cutting in the simulated years: that of the last five fitted years, or the average of all the fitted years">${opt(BAU_LEVELS, a.level)}</select>
+      <label>× rate</label><input type="number" class="num" min="0.1" max="10" step="0.1" value="${a.multiplier}" data-b="multiplier" data-i="${i}" title="multiply every rate (1 = as fitted; 1.2 = a fifth more cutting)">
+      <label>runs</label><input type="number" class="num" min="1" max="30" step="1" value="${a.replicates}" data-b="replicates" data-i="${i}" title="which stand is cut is drawn at random: the result is the mean of this many runs, and the table shows the least and the most">
+      <button class="rm" data-rm="${i}" title="remove">×</button>
+      <div class="baunote">Experimental. At the start of every cycle each stand is clearcut, thinned or otherwise cut with the probability the model gives for its age, its trees, its owner and its place. A clearcut stand is planted or left to regenerate as the inventory records for such stands. Checked on inventory plots over 15 years: as many clearcuts as recorded (0.99), fewer thinnings (0.77), all cutting 0.90.</div>`;
+  }
+  function bauHTML(b) {
+    const n = b.replicates || 1, area = b.area_acres || 0, P = b.period || 1;
+    const f = x => x >= 100 ? Math.round(x).toLocaleString() : String(Math.round(x * 10) / 10);
+    const cell = (c, k) => f(c.acres[k]) + (n > 1 ? ` <span class="muted">(${f(c.acres_min[k])}–${f(c.acres_max[k])})</span>` : '');
+    const rows = b.cycles.map(c => {
+      const total = BAU_KINDS.reduce((s, k) => s + c.acres[k], 0);
+      return `<tr><td>+${c.cycle * P} to ${(c.cycle + 1) * P} yr</td>${BAU_KINDS.map(k => `<td>${cell(c, k)}</td>`).join('')}<td>${area > 0 ? (100 * total / area / P).toFixed(2) + ' %' : '–'}</td></tr>`;
+    }).join('');
+    const s = b.settings || {}, m = b.model || {};
+    return `<b>Business-as-usual harvest (experimental)</b>: acres cut per cycle${n > 1 ? `, mean of ${n} runs (least–most)` : ', one run'}
+      <table class="bautab"><tr><th>years</th><th>clearcut</th><th>thinning</th><th>other cutting</th><th>area cut per year</th></tr>${rows}</table>
+      <div class="muted">of ${f(area)} simulated acres · owner: ${esc(String(s.owner))}${s.reserved === true ? ', reserved' : ''} · ${s.level === 'long_run' ? 'long-run level' : 'level of the last five fitted years'}${s.multiplier && s.multiplier !== 1 ? ` × ${s.multiplier}` : ''}
+        · model fitted on ${(m.intervals || 0).toLocaleString()} inventory intervals (${esc((m.states || []).join(', '))}), ${esc(String(m.made || ''))}</div>`;
+  }
+  function showBau(d) {
+    const box = el('bauBox'); if (!box) return;
+    const b = d && d.bau;
+    if (d && !b && d.plan_had_bau) {       // asked for, but nothing came back: a server or Pan worker from before this scenario existed runs the plan without cutting
+      box.hidden = false;
+      box.innerHTML = '<b>No business-as-usual result came back.</b> The server or its Pan worker runs an older version, which ignores this action: nothing was cut. Restart the Forest Explorer.';
+      return;
+    }
+    if (!b || !b.cycles || !b.cycles.length) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false; box.innerHTML = bauHTML(b);
+  }
 
   function harvestSummary(a, p) {
     const s = a.selection || {}, r = a.removal || {}, st = a.stands || {};
@@ -426,10 +487,15 @@ const PanUI = (() => {
       if (inp.dataset.t !== 'b' && inp.tagName === 'INPUT') inp.addEventListener('input', handler);
     });
     plan.actions.forEach((a, i) => { if (a.kind === 'harvest') refreshHarvestRow(host, i); });
+    host.querySelectorAll('[data-b]').forEach(inp => inp.addEventListener('change', () => {      // the business-as-usual row
+      const a = plan.actions[+inp.dataset.i], f = inp.dataset.b;
+      a[f] = f === 'reserved' ? inp.checked : (f === 'multiplier' || f === 'replicates') ? +inp.value : inp.value;
+    }));
   }
 
   /* ---------------- warnings / status ---------------- */
   function showWarnings(d) {
+    showBau(d);
     const box = el('simWarn'), w = (d && d.warnings) || [];
     if (!w.length) { box.hidden = true; box.innerHTML = ''; return; }
     box.hidden = false;
@@ -444,7 +510,7 @@ const PanUI = (() => {
   }
 
   return { init, setEngine, engineDetail, isPan, plugin, engineLabel, esc, clone, snapshot, restore, chipTag, scenMeta, approx, refreshLabels,
-           simBody, recoverFromError, preflight, harvestSummary, harvestRow, bindActions, showWarnings, statusWithWarnings,
+           simBody, recoverFromError, preflight, harvestSummary, harvestRow, bauSummary, bauRow, bauHTML, bindActions, showWarnings, statusWithWarnings,
            postYaml, loadSamples, fillSampleSelects, refreshSpecies, isPanId, engineById, curParams, accept, newHarvest, harvestProblems,
            renderPanBar, setFvsSpecies: l => { PAN.fvsSpl = l; refreshSpecies(); } };
 })();
