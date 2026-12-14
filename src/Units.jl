@@ -16,7 +16,7 @@ Files (raw little-endian, written row by row, read here column by column; the mi
 """
 module Units
 
-export UnitStats, load, reading, weights, table, cohorts
+export UnitStats, load, reading, weights, table, cohorts, pool_minor
 
 const BA_FT2 = 0.005454          # ft² of basal area per in² of diameter (as standmap)
 
@@ -31,6 +31,7 @@ struct UnitStats
     stems::Matrix{Float32}; ba::Matrix{Float32}; sh::Matrix{Float32}; sc::Matrix{Float32}       # (slots, bank); sh, sc: stems × height, stems × crown ratio
     sym::Vector{String}; group::Vector{Int}
     age::Dict{Int,Tuple{Float64,Float64}}; to_bh::Float64; keep::Float64; ac_ha::Float64
+    minor::Float64               # a species under this share of a stand's basal area counts under the leading species of its major group (0: none)
 end
 
 _read(path, ::Type{T}, dims) where {T} = open(io -> read!(io, Array{T}(undef, dims)), path)
@@ -52,7 +53,8 @@ function load(dir::AbstractString, info)
     UnitStats(n, k, nb, ns, Int(info.classes), open(f("unit_means.f32"), "r"), ReentrantLock(), _read(f("unit_attrs.f32"), Float32, (length(names), n)), names, _read(f("unit_px.u32"), UInt32, (n,)),
               _read(f("head_centre.f32"), Float32, (k,)), _read(f("head_G.f32"), Float32, (k, nb)), _read(f("head_c.f32"), Float32, (nb,)),
               _read(f("bank_stems.f32"), Float32, (ns, nb)), _read(f("bank_ba.f32"), Float32, (ns, nb)), _read(f("bank_sh.f32"), Float32, (ns, nb)), _read(f("bank_sc.f32"), Float32, (ns, nb)),
-              String.(info.slot_sym), Int.(info.slot_group), age, Float64(info.to_breast_height_years), Float64(info.keep), Float64(get(info, :ac_ha, 2.47105)))
+              String.(info.slot_sym), Int.(info.slot_group), age, Float64(info.to_breast_height_years), Float64(info.keep), Float64(get(info, :ac_ha, 2.47105)),
+              Float64(get(info, :minor, 0.0)))
 end
 
 "The importance weights of the draws given micro-stand `i` (1-based): softmax(G (m − centre) + c), in Float64; they add to 1."
@@ -77,15 +79,35 @@ function table(u::UnitStats, w::AbstractVector{<:Real})
 end
 
 """
+An expected table spreads a stand over a long tail of species, each with a little (the species that MAY be there). A species with less than
+`share` of the stand's basal area counts under the leading species of its major group in this stand (the largest by basal area; of equal ones the
+first by symbol), class by class: the group's stems and basal area by 2-inch class stay whole. -> the symbols pooled, and the leader of every
+major group. standmap `g33_unit_stats.pool_minor`, the same rule.
+"""
+function pool_minor(u::UnitStats, B, share::Float64)
+    minor = Set{String}(); lead = Dict{Int,String}(); share > 0 || return minor, lead
+    by = Dict{String,Float64}(); byg = Dict{Tuple{Int,String},Float64}(); names = String[]       # a catch-all symbol can sit in two major groups: a group's leader is read on its own slots
+    @inbounds for s in 1:u.ns
+        haskey(by, u.sym[s]) || push!(names, u.sym[s]); by[u.sym[s]] = get(by, u.sym[s], 0.0) + B[s]
+        k = (u.group[s], u.sym[s]); byg[k] = get(byg, k, 0.0) + B[s]
+    end
+    total = 0.0; for n in names; total += by[n]; end                # summed in the slots' order, as the reference does
+    for k in sort(collect(keys(byg)); by = k -> (-byg[k], k[2])); get!(lead, k[1], k[2]); end
+    for n in names; by[n] >= share * total || push!(minor, n); end
+    minor, lead
+end
+
+"""
 The table as cohorts for the Pan engines (standmap `g29_fe_source.cohorts_of`, the same rule): slots merged by symbol and 2-inch class, the
-largest by basal area kept until they hold `keep` of the basal area and of the stems, their stems then raised by one factor so that the stand's
+minor species pooled first (`pool_minor`), the largest by basal area kept until they hold `keep` of the basal area and of the stems, their stems then raised by one factor so that the stand's
 basal area is whole. Rows: sym, age (yr), tph (trees per ha), qmd_cm, ht_m, cr (fraction).
 """
-function cohorts(u::UnitStats, S, B, SH, SC)
+function cohorts(u::UnitStats, S, B, SH, SC; minor::Float64 = u.minor)
     acc = Dict{Tuple{String,Int},NTuple{4,Float64}}(); grp = Dict{Tuple{String,Int},Int}(); order = Tuple{String,Int}[]
+    small, lead = pool_minor(u, B, minor)
     @inbounds for s in 1:u.ns
         S[s] > 0 || continue
-        key = (u.sym[s], (s - 1) % u.ncls)
+        key = ((u.sym[s] in small) ? lead[u.group[s]] : u.sym[s], (s - 1) % u.ncls)
         if haskey(acc, key); a = acc[key]; acc[key] = (a[1] + S[s], a[2] + B[s], a[3] + SH[s], a[4] + SC[s])
         else; acc[key] = (S[s], B[s], SH[s], SC[s]); grp[key] = u.group[s]; push!(order, key); end
     end

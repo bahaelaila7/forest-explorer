@@ -265,6 +265,7 @@ A folder with `source.json` of `"kind": "units"` (standmap `scripts/g33_unit_sta
 
 - Display: basal area, trees per acre, QMD and stand height (stored per micro-stand); the other attributes are greyed out.
 - Area summary: micro-stands, acres, basal area and stems by species and 2-inch class; no carbon, biomass or volume.
+- Cohorts: species under `minor` (source.json, 0.05) of a micro-stand's basal area count under the leading species of their major group, class by class (an expected table has a long tail of species); stems and basal area by class stay whole.
 - Simulation: Pan engines only; each micro-stand is one unit with its own cohorts (computed at the request), the 1,000 largest by area in a request (`MAX_SIM_UNITS`). FVSjl is refused: it needs tree lists.
 - Check without a server: `test/units_source.jl` (the reader against `reference.json` written by `g33_unit_stats.py reference`, tiles, the area summary against the stored attributes, cohorts).
 
