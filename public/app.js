@@ -183,6 +183,8 @@ function setDataSource(id){
   if (next === dataSource) return;
   dataSource = next; const info = sourceInfo();
   if (typeof clearScenarios === 'function') clearScenarios();
+  [...el('attr').options].forEach(o => { o.disabled = !!info.attrs && !info.attrs.includes(o.value); });   // a statistics source holds some attributes only
+  if (info.attrs && !info.attrs.includes(curAttr)) { curAttr = info.attrs.includes('balive') ? 'balive' : info.attrs[0]; el('attr').value = curAttr; if (attrs[curAttr]) updateLegend(); }
   if (info.raster && !el('showAttr').checked) el('showAttr').checked = true;       // a new layer is chosen to be seen
   swapTiles();
   if (info.pan_only && typeof PanUI !== 'undefined' && !PanUI.isPan()) {                            // stand tables, not FIA plots: the Pan engines
@@ -415,7 +417,13 @@ function renderResult(d){
   if (map.getSource('aoi')) map.getSource('aoi').setData(aoiFeatureCollection());
   if (d.bbox && !isStandSrc()) map.fitBounds([[d.bbox.west,d.bbox.south],[d.bbox.east,d.bbox.north]],
                             {padding:60,maxZoom:13,duration:600});
-  const cards = [
+  const stats = sourceInfo().kind === 'units';                 // micro-stands with stand statistics: no tree list, so no carbon, biomass or volume
+  const cards = stats ? [
+    ['Micro-stands', fmt(d.nplots), ''],
+    ['Area', fmt(d.acres), 'acres'],
+    ['Basal area', fmt(d.ba_total/Math.max(d.acres,1),1), 'ft²/ac'],
+    ['Stems', fmt(d.tpa_expanded/Math.max(d.acres,1)), '/ac'],
+  ] : [
     ['Plots', fmt(d.nplots), ''],
     ['Area', fmt(d.acres), 'acres'],
     ['Live carbon', fmt(d.carbon_l), 'tons AG'],
@@ -429,7 +437,7 @@ function renderResult(d){
   if(el('cycleBadge')) el('cycleBadge').textContent = 'cycle 0 · current';
   drawChart(d.cells);
   onAoiReady(d.cells);
-  setStatus(`${fmt(d.nplots)} plots · ${fmt(d.acres)} ac · ${fmt(d.npixels)} px`);
+  setStatus(`${fmt(d.nplots)} ${stats ? 'micro-stands' : 'plots'} · ${fmt(d.acres)} ac · ${fmt(d.npixels)} px`);
 }
 
 

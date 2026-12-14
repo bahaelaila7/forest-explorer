@@ -259,6 +259,15 @@ AlphaEarth vectors to the plot's stand embedding (4,382 plots; 187 M forest-land
 Limitations (prototype): the session bundle stores patches only (a stands session re-imports as TreeMap-source patches, un-run); the
 generative (TreeMap-independent) source is not implemented.
 
+### Sources of stand statistics (kind `units`, no tree list)
+
+A folder with `source.json` of `"kind": "units"` (standmap `scripts/g33_unit_stats.py`; searched in `standmap/data/fe_units` beside `fe_raster`, or the folders of `FE_RASTER_SOURCES` joined by `:`). The raster's ids are micro-stands. A micro-stand holds no plot and no tree list: its table is `Σ_j w_j(m) · head(s_j)` over the stand embeddings `s_j` the model was trained on, `head` the model's decoded stand table at an embedding, `w(m) = softmax(G (m − centre) + c)` the weight of each given the micro-stand's reading `m` of its AlphaEarth vectors (`src/Units.jl`). Nothing is decoded at an averaged embedding.
+
+- Display: basal area, trees per acre, QMD and stand height (stored per micro-stand); the other attributes are greyed out.
+- Area summary: micro-stands, acres, basal area and stems by species and 2-inch class; no carbon, biomass or volume.
+- Simulation: Pan engines only; each micro-stand is one unit with its own cohorts (computed at the request), the 1,000 largest by area in a request (`MAX_SIM_UNITS`). FVSjl is refused: it needs tree lists.
+- Check without a server: `test/units_source.jl` (the reader against `reference.json` written by `g33_unit_stats.py reference`, tiles, the area summary against the stored attributes, cohorts).
+
 ## Report
 *Compare → ↓ Report* writes a self-contained HTML: AOI map snapshot, metric charts, species × DBH, endpoints, harvest scheduling (PPE), the
 scenarios (plan, engine, parameter set, vegetation source) and an **Engines** section with the description of every engine used.

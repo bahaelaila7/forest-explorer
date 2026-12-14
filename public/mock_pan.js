@@ -141,13 +141,14 @@
     if (path === '/api/meta') {
       let m;
       try { const r = await realFetch(input, init); m = await r.json(); }
-      catch (_) { m = { default_attr: 'carbon_l', bounds: { west: -127.9, south: 22.7, east: -65.3, north: 51.6 }, nplots_total: 0, sources: [{ id: 'mock', name: 'mock source' }, { id: 'ae-mock', name: 'AlphaEarth-anchored vegetation (mock)', detail: 'mock micro-stands', raster: true, pan_only: true, bounds: { west: -83, south: 30, east: -81, north: 32 }, land: { hectares: { 1: 1000, 2: 80 } } }], engines: [{ id: 'fvsjl', name: 'FVSjl' }] }; }
+      catch (_) { m = { default_attr: 'carbon_l', bounds: { west: -127.9, south: 22.7, east: -65.3, north: 51.6 }, nplots_total: 0, sources: [{ id: 'mock', name: 'mock source' }, { id: 'ae-mock', name: 'AlphaEarth-anchored vegetation (mock)', detail: 'mock micro-stands', raster: true, pan_only: true, bounds: { west: -83, south: 30, east: -81, north: 32 }, land: { hectares: { 1: 1000, 2: 80 } } }, { id: 'aes-mock', name: 'AlphaEarth-anchored vegetation (mock): stand statistics', detail: 'mock micro-stands', raster: true, kind: 'units', attrs: ['balive', 'qmd', 'standht', 'tpa_live'], pan_only: true, bounds: { west: -83, south: 30, east: -81, north: 32 }, land: { hectares: { 1: 1000, 2: 80 } } }], engines: [{ id: 'fvsjl', name: 'FVSjl' }] }; }
       if (!m.pan) m.pan = { available: true, engines: ENGINES, message: '' };
       if (q.get('unavailable') || /[?&]panoff=1/.test(location.search)) m.pan = { available: false, engines: ENGINES, message: 'mock: Pan is not installed on this backend' };
       return json(m);
     }
     if (path === '/api/attrs') {
-      try { return await realFetch(input, init); } catch (_) { return json([{ name: 'carbon_l', label: 'Live carbon', units: 't/ha', lo: 0, hi: 100, cmap: 'greens' }]); }
+      try { return await realFetch(input, init); } catch (_) { return json([{ name: 'carbon_l', label: 'Live carbon', units: 't/ha', lo: 0, hi: 100, cmap: 'greens' }, { name: 'balive', label: 'Live basal area', units: 'ft²/ac', lo: 0, hi: 250, cmap: 'viridis' },
+        { name: 'qmd', label: 'Quadratic mean diameter', units: 'in', lo: 0, hi: 24, cmap: 'magma' }, { name: 'tpa_live', label: 'Live trees per acre', units: '/ac', lo: 0, hi: 1500, cmap: 'viridis' }, { name: 'standht', label: 'Dominant stand height', units: 'ft', lo: 0, hi: 150, cmap: 'viridis' }]); }
     }
     if (path === '/api/aoi' && method === 'POST') {
       try { return await realFetch(input, init); }

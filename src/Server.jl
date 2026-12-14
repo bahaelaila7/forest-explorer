@@ -16,17 +16,27 @@ function with_source(f, id)
 end
 "The Pan plot id of a raster id: the FIA plot behind it (TreeMap), or the id itself for a source of cohort tables."
 _cn(app::App, rec) = app.cohorts === nothing ? string(rec.plt_cn) : "ae:$(rec.tm_id)"
+const MAX_SIM_UNITS = 1000         # micro-stands of a statistics source simulated in one request (each is one cohort table; the largest by area first)
+_max_sim(app::App) = app.units === nothing ? MAX_SIM_PLOTS : MAX_SIM_UNITS
 "The cohort tables of plots of a cohort source (cn => rows as the Pan worker reads them; a bare id: no rows); nothing for TreeMap."
 function _source_cohorts(app::App, cns)
+    if app.units !== nothing                                   # a micro-stand's cohorts: its statistics of the latent (Units.jl), computed here
+        u = app.units; out = Dict{String,Any}(); lk = ReentrantLock()
+        Threads.@threads for cn in collect(cns)
+            local rows = Units.cohorts(u, Units.table(u, Units.weights(u, parse(Int, cn[5:end])))...); lock(() -> (out[cn] = rows), lk)
+        end
+        return out
+    end
     app.cohorts === nothing && return nothing
     Dict{String,Any}(cn => [Dict("sym" => String(r[1]), "age" => Float64(r[2]), "tph" => Float64(r[3]), "qmd_cm" => Float64(r[4]), "ht_m" => Float64(r[5]), "cr" => Float64(r[6]))
                             for r in get(app.cohorts, parse(Int, cn[4:end]), ())] for cn in cns)
 end
 "The engine's note on the initial vegetation, worded for a raster source of cohort tables (the worker words it for the stand layer's cohorts)."
 function _source_notes(app::App, warnings)
-    app.cohorts === nothing && return warnings
+    (app.cohorts === nothing && app.units === nothing) && return warnings
     pre = "initial vegetation: generative stand cohorts (TreeMap-independent)"
-    String[startswith(w, pre) ? "initial vegetation: $(app.info.name) (micro-stands, each the stand table of an FIA plot drawn by its AlphaEarth vectors; TreeMap-independent)" * w[ncodeunits(pre)+1:end] : w for w in warnings]
+    how = app.units === nothing ? "micro-stands, each the stand table of an FIA plot drawn by its AlphaEarth vectors" : "micro-stands, each a stand table read from the stand embedding: the model's decoded tables at the latent's draws, weighted by their fit to the micro-stand's AlphaEarth vectors; no tree list"
+    String[startswith(w, pre) ? "initial vegetation: $(app.info.name) ($how; TreeMap-independent)" * w[ncodeunits(pre)+1:end] : w for w in warnings]
 end
 # Bare land that was forest and was not converted (class 2 of a source's forest-land classes): eligible for planting. One colour, the rest clear.
 const BARE_CLASS = 0x02
@@ -41,7 +51,7 @@ function _land_tile(app::App, z::Int, x::Int, y::Int)
     cls = Raster.warp_classes(app.land, z, x, y); clear = Color.RGBA{Color.N0f8}(0, 0, 0, 0)
     HTTP.Response(200, ["Content-Type" => "image/png", "Cache-Control" => "public, max-age=86400"]; body = _png_bytes(map(c -> c == BARE_CLASS ? BARE_RGBA : clear, cls)))
 end
-_pan_only(app::App, is_pan) = (app.cohorts === nothing || is_pan) || error("the vegetation source \"$(app.id)\" holds stand tables, not FIA plots: it runs on the Pan engines only (select a Pan engine)")
+_pan_only(app::App, is_pan) = ((app.cohorts === nothing && app.units === nothing) || is_pan) || error("the vegetation source \"$(app.id)\" holds stand tables, not FIA plots: it runs on the Pan engines only (select a Pan engine)")
 const PUBLIC = normpath(joinpath(@__DIR__, "..", "public"))
 
 # raster geographic bounds (EPSG:4326) for map fit — CONUS Albers extent corners
@@ -75,9 +85,32 @@ function _tile_handler(attr::String, z::Int, x::Int, y::Int)
                   body = _png_bytes(img))
 end
 
+"The AOI summary of a source of micro-stand statistics: the micro-stands' tables, weighted by their pixels (one pass over the draws)."
+function _aoi_units(app::App, geom5070, counts)
+    u = app.units; ids = [(Int(tm), px) for (tm, px) in counts if 1 <= tm <= u.n]; W = zeros(u.nb); lk = ReentrantLock(); npx = sum(last, ids; init = 0)
+    Threads.@threads for t in ids                             # (no name of this function's own scope inside the loop: it would be shared by the threads)
+        local wt = Units.weights(u, t[1]); lock(() -> (W .+= (t[2] * Aggregate.ACRES_PER_PIXEL) .* wt), lk)       # acres of the AOI on each draw
+    end
+    S, B, _, _ = Units.table(u, W); acc = Dict{Tuple{String,Int},NTuple{2,Float64}}()
+    for s in 1:u.ns
+        S[s] > 0 || continue
+        key = (u.sym[s], 1 + 2 * ((s - 1) % u.ncls)); c, b = get(acc, key, (0.0, 0.0)); acc[key] = (c + S[s], b + B[s])
+    end
+    bysym = Dict{String,Float64}(); for ((sy, _), v) in acc; bysym[sy] = get(bysym, sy, 0.0) + v[2]; end
+    code = Dict(sy => i for (i, sy) in enumerate(sort(collect(keys(bysym)); by = sy -> (-bysym[sy], sy))))     # no FIA species code for a slot's symbol: its rank by basal area
+    keys_ = sort(collect(keys(acc)); by = k -> (code[k[1]], k[2]))
+    cells = [(; spcd = code[k[1]], symbol = k[1], common = k[1], dbh_lo = k[2], count = round(acc[k][1]; digits = 2), ba = round(acc[k][2]; digits = 2)) for k in keys_]
+    west, south, east, north = Aoi.bbox4326(geom5070)
+    (; nplots = length(ids), npixels = npx, bbox = (; west, south, east, north), geometry = JSON3.read(Aoi.geojson4326(geom5070)),
+       acres = round(npx * Aggregate.ACRES_PER_PIXEL; digits = 1), ba_total = round(sum(B); digits = 1), tpa_expanded = round(sum(S); digits = 0),
+       carbon_l = 0.0, carbon_d = 0.0, carbon_dwn = 0.0, drybio_l = 0.0, volcfnet_l = 0.0, cells = cells,
+       note = "statistics of the stand embedding: basal area and stems by species and 2-inch class; no carbon, biomass or volume in this source")
+end
+
 function _aoi_response(geom5070)
     app = _app()
     counts = Raster.aoi_tally(app.rasterctx, geom5070)
+    app.units === nothing || return _aoi_units(app, geom5070, counts)
     agg = Aggregate.aggregate_aoi(counts, app.tt, app.st)
     cells = [(; spcd = c.spcd,
                 symbol = get(agg.species_symbol, c.spcd, ""),
@@ -208,6 +241,10 @@ function _resolve_plots(geom5070)
     acres = Dict{String,Float64}()
     tm2cn = Dict{UInt32,String}()
     for (tm, px) in counts
+        if app.units !== nothing                               # a micro-stand is its own unit of simulation
+            (1 <= tm <= app.units.n) || continue
+            cn = "aes:$(Int(tm))"; tm2cn[tm] = cn; acres[cn] = get(acres, cn, 0.0) + px * Aggregate.ACRES_PER_PIXEL; continue
+        end
         rec = VAT.stand(app.st, tm)
         rec === nothing && continue
         cn = _cn(app, rec)
@@ -568,8 +605,8 @@ function _simulate_response(geom5070, plan; engine::AbstractString = "fvs", raw_
     total_aoi_acres = sum(values(acres); init = 0.0)
     # cap to the largest-area plots for a bounded synchronous run
     cns = sort(collect(keys(acres)); by = cn -> -acres[cn])
-    capped = length(cns) > MAX_SIM_PLOTS
-    sim_cns = capped ? cns[1:MAX_SIM_PLOTS] : cns
+    capped = length(cns) > _max_sim(app)
+    sim_cns = capped ? cns[1:_max_sim(app)] : cns
     cache = get(ENV, "FE_CACHE_DIR", joinpath(app.datadir, "derived", "sim_cache"))   # FE_CACHE_DIR keeps runs out of the data dir
 
     # PPE thinning mode (FVSjl only): see `_ppe_setup`
@@ -668,11 +705,10 @@ end
 
 function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     APP[] = app
-    dir = raster_sources_dir()                               # the raster vegetation sources beside TreeMap (standmap g31_fe_raster.py)
-    for d in (isdir(dir) ? sort(readdir(dir; join = true)) : String[])
+    for dir in raster_source_dirs(), d in (isdir(dir) ? sort(readdir(dir; join = true)) : String[])     # the raster vegetation sources beside TreeMap (standmap g31_fe_raster.py, g33_unit_stats.py)
         isfile(joinpath(d, "source.json")) || continue
         try
-            a = init_raster_source(d); APPS[a.id] = a; @info "raster vegetation source" id = a.id dir = d ids = length(a.st.by_tm)
+            a = init_raster_source(d); APPS[a.id] = a; @info "raster vegetation source" id = a.id dir = d ids = (a.units === nothing ? length(a.st.by_tm) : a.units.n)
         catch e
             @warn "raster vegetation source not loaded" dir = d exception = e
         end
@@ -724,7 +760,8 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     @get "/api/meta" function (req)
         (; default_attr = DEFAULT_ATTR, bounds = CONUS_BOUNDS_4326,
            nplots_total = length(app.st.by_tm),
-           sources = vcat(SOURCES, [(; id = a.id, name = String(a.info.name), detail = String(a.info.detail), active = true, raster = true, pan_only = true,
+           sources = vcat(SOURCES, [(; id = a.id, name = String(a.info.name), detail = String(a.info.detail), active = true, raster = true, pan_only = true, kind = String(get(a.info, :kind, "plots")),
+                                       attrs = a.units === nothing ? nothing : sort([k for (k, v) in ATTRS if uppercase(String(v.field)) in a.units.attr_names]),      # the display attributes a statistics source holds
                                        bounds = a.info.bounds, year = a.info.year, land = a.land === nothing ? nothing : get(a.info, :land, nothing)) for a in sort(collect(values(APPS)); by = a -> a.id)]),
            engines = ENGINES, pan = PanEngine.pan_status())
     end
