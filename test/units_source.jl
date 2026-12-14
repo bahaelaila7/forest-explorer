@@ -35,4 +35,8 @@ println("   the same basal area from the micro-stands' stored attribute: ", roun
 t = @elapsed coh = FE.with_source(() -> FE._source_cohorts(FE._app(), cns), a.id); n = [length(v) for v in values(coh)]
 println("   cohorts for ", length(coh), " micro-stands in ", round(t; digits = 2), " s | cohorts a micro-stand (min, median, max) ", (minimum(n), sort(n)[end ÷ 2 + 1], maximum(n)), " | e.g. ", coh[cns[1]][1])
 try; FE.with_source(() -> FE._pan_only(FE._app(), false), a.id); println("FAIL: FVS not refused"); catch e; println("FVSjl refused: ", sprint(showerror, e)[1:70]); end
+let P = ForestExplorer.PanEngine        # every engine the server can run is in the list the page shows (HBAD4P once sat outside the list's bracket)
+    ids = Set(e.id for e in P.PAN_ENGINES); ids == Set(keys(P.ENGINE_PLUGIN)) || error("the engine list the page shows is not the engines the server runs: $(sort(collect(symdiff(ids, Set(keys(P.ENGINE_PLUGIN))))))")
+    println("engines listed: ", join(sort(collect(ids)), ", "))
+end
 println("UNITS_SMOKE_DONE")
