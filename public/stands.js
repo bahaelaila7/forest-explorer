@@ -40,7 +40,8 @@ const InfoUI = (() => {
 const StandsUI = (() => {
   const SRC = 'stands', L_FILL = 'stands-fill', L_LINE = 'stands-line', L_SEL = 'stands-sel';
   const AREAS = [{ id: 'baker_fl', label: 'Baker County, FL (prototype)', url: '/stands/baker_fl.geojson' }];   // + every stand run of /proto/manifest.json (init)
-  const STATUS = { 1: ['forest', '#2e7d32'], 2: ['harvested (loss since 2017)', '#e65100'], 3: ['regenerating', '#f9a825'], 4: ['forest (not in TreeMap)', '#6a1b9a'] };
+  const STATUS = { 1: ['forest', '#2e7d32'], 2: ['harvested (loss since 2017)', '#e65100'], 3: ['regenerating', '#f9a825'], 4: ['forest (not in TreeMap)', '#6a1b9a'],
+                   5: ['bare, was forest, not converted (stand added — new)', '#1565c0'] };   // 5: standmap g32, on bare former forest that no stand covered
   const S = { on: false, data: null, area: AREAS[0], popup: null, color: 'status', sel: new Set(), byId: new Map(), cent: null, timer: null, simOn: false, simPopup: null };
   const MAX_SEL = 100;                                           // server limit (MAX_STANDS)
   const L_PICK = 'stands-pick', L_PICKL = 'stands-pickline', SIM_SRC = 'simstands', L_SIMF = 'simstands-fill', L_SIML = 'simstands-line';
@@ -53,15 +54,17 @@ const StandsUI = (() => {
   const say = t => { const e = $('stStatus'); if (e) e.textContent = t; };
 
   function colorExpr() {
-    if (S.color === 'status') return ['match', ['get', 'status'], 1, STATUS[1][1], 2, STATUS[2][1], 3, STATUS[3][1], 4, STATUS[4][1], '#888'];
-    const ramps = { BALIVE: [0, 150], STANDHT: [0, 100], QMD: [0, 16], CANOPYPCT: [0, 100], GEN_BA: [0, 150], GEN_TPA: [0, 600], GEN_QMD: [0, 16], GEN_BA_SD: [0, 100], AE_BA: [0, 150], AE_TPA: [0, 600], AE_QMD: [0, 16], AE_SOFT: [0, 1] };
-    const [lo, hi] = ramps[S.color];
+    if (S.color === 'status') return ['match', ['get', 'status'], 1, STATUS[1][1], 2, STATUS[2][1], 3, STATUS[3][1], 4, STATUS[4][1], 5, STATUS[5][1], '#888'];
+    const ramps = { BALIVE: [0, 150], STANDHT: [0, 100], QMD: [0, 16], CANOPYPCT: [0, 100], GEN_BA: [0, 150], GEN_TPA: [0, 600], GEN_QMD: [0, 16], GEN_BA_SD: [0, 100], AE_BA: [0, 150], AE_TPA: [0, 600], AE_QMD: [0, 16], AE_SOFT: [0, 1], BARE22: [0, 1] };
+    const [lo, hi] = ramps[S.color], pal = S.color === 'BARE22' ? BARE_RAMP : ['#f7fcb9', '#41ab5d', '#004529'];
     return ['case', ['==', ['typeof', ['get', S.color]], 'number'],
-      ['interpolate', ['linear'], ['get', S.color], lo, '#f7fcb9', (lo + hi) / 2, '#41ab5d', hi, '#004529'], '#bbbbbb'];
+      ['interpolate', ['linear'], ['get', S.color], lo, pal[0], (lo + hi) / 2, pal[1], hi, pal[2]], '#bbbbbb'];
   }
+  const BARE_RAMP = ['#f2f0eb', '#f4a259', '#9c3a06'];          // share of a stand that is bare former forest: pale to burnt orange
   function legend() {
     const el = $('stLegend'); if (!el) return;
     if (S.color === 'status') { el.innerHTML = Object.values(STATUS).map(([l, c]) => `<span class="stkey"><i style="background:${c}"></i>${esc(l)}</span>`).join(''); return; }
+    if (S.color === 'BARE22') { el.innerHTML = `<span class="stramp" style="background:linear-gradient(90deg,${BARE_RAMP.join(',')})"></span> share of the stand that is bare land which was forest and was not converted (2022): 0 to 1; grey = not read`; return; }
     const u = { BALIVE: 'ft²/ac', STANDHT: 'ft', QMD: 'in', CANOPYPCT: '%', GEN_BA: 'ft²/ac', GEN_TPA: 'trees/ac', GEN_QMD: 'in', GEN_BA_SD: 'ft²/ac', AE_BA: 'ft²/ac', AE_TPA: 'trees/ac', AE_QMD: 'in', AE_SOFT: 'share' }[S.color];
     el.innerHTML = `<span class="stramp"></span> ${esc(S.color)} (${u}); grey = no TreeMap pixels (e.g. harvested)`;
   }
@@ -91,6 +94,7 @@ const StandsUI = (() => {
       ['basal area', f1(p.BALIVE) + ' ft²/ac'], ['stand height', f1(p.STANDHT) + ' ft'], ['QMD', f1(p.QMD) + ' in'], ['live TPA', f1(p.TPA_LIVE)],
       ['canopy cover', f1(p.CANOPYPCT) + ' %'], ['softwood share (BA)', f1(100 * (p.SOFTWOOD_FRAC ?? NaN)) + ' %'],
       ['TreeMap pixels', f1(100 * (p.tm_frac ?? 0)) + ' % of the stand'],
+      p.BARE22 != null ? ['bare, was forest, not converted (2022)', f1(100 * p.BARE22) + ' % of the stand'] : null,
       p.AE_BA != null ? ['AlphaEarth-anchored map', `BA ${f1(p.AE_BA)} ft²/ac · ${f1(p.AE_TPA)} TPA · QMD ${f1(p.AE_QMD)} in · softwood ${f1(100 * p.AE_SOFT)} % · most basal area: ${p.AE_DOM}`] : null,
       p.GEN_BA != null ? ['generative (prototype)', `BA ${f1(p.GEN_BA)} ± ${f1(p.GEN_BA_SD)} ft²/ac · ${f1(p.GEN_TPA)} TPA · QMD ${f1(p.GEN_QMD)} in`] : null, ['TreeMap plots', `${p.tm_n ?? 0} (main ${f1(100 * (p.tm_share ?? 0))} %)`],
       ['available water 0–30 cm', p.awc030 == null ? '–' : `${f1(300 * p.awc030)} mm (${(+p.awc030).toFixed(3)} cm/cm)`], ['clay / sand 0–30 cm', `${f1(p.clay030)} / ${f1(p.sand030)} %`]].filter(Boolean);
@@ -251,7 +255,8 @@ const StandsUI = (() => {
       <optgroup label="Generative vegetation (prototype, TreeMap-independent)"><option value="GEN_BA">basal area — generative</option><option value="GEN_TPA">trees per acre — generative</option>
       <option value="GEN_QMD">QMD — generative</option><option value="GEN_BA_SD">basal area — sample spread</option></optgroup>
       <optgroup label="AlphaEarth-anchored vegetation map (TreeMap-independent) — new"><option value="AE_BA">basal area — AlphaEarth map</option><option value="AE_TPA">trees per acre — AlphaEarth map</option>
-      <option value="AE_QMD">QMD — AlphaEarth map</option><option value="AE_SOFT">softwood share — AlphaEarth map</option></optgroup></select>
+      <option value="AE_QMD">QMD — AlphaEarth map</option><option value="AE_SOFT">softwood share — AlphaEarth map</option></optgroup>
+      <optgroup label="Bare land that was forest, not converted — new"><option value="BARE22">bare former forest — share of the stand (2022)</option></optgroup></select>
       <div id="stLegend" class="hint" style="margin-top:6px"></div><div class="hint" id="stStatus" role="status" aria-live="polite"></div></div>`;
     host.parentNode.insertBefore(g, host);
     $('stOn').addEventListener('change', e => toggle(e.target.checked));

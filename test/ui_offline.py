@@ -44,7 +44,7 @@ def serve(route):
     path = url[len(BASE):].split('?')[0]
     if path.startswith('/simimage/'):                              # the server's projected pixel image: a plain colour that changes with the cycle
         cycle = int(path.rsplit('/', 1)[1].split('.')[0]); return route.fulfill(status=200, content_type='image/png', body=png(8, 8, lambda x, y: (250, 20 + 20 * cycle, 20)))
-    if path.startswith('/api/') or path.startswith('/tiles/'): return route.abort()   # no server: mock_pan.js falls back
+    if path.startswith('/api/') or path.startswith('/tiles/') or path.startswith('/landtiles/'): return route.abort()   # no server: mock_pan.js falls back
     file = os.path.join(PUBLIC, 'index.html' if path in ('', '/') else path.lstrip('/'))
     if not os.path.isfile(file): return route.fulfill(status=404, body='not found')
     route.fulfill(status=200, content_type=mimetypes.guess_type(file)[0] or 'application/octet-stream', body=open(file, 'rb').read())
@@ -213,7 +213,12 @@ with sync_playwright() as p:
     rq.screenshot(path=f'{OUT}/7_pixel_report.png')
 
     # ---- 6. the data source: a raster source beside TreeMap (the AlphaEarth-anchored vegetation map)
-    asked = []; pg.on('request', lambda r: asked.append((r.url, r.post_data or '')) if ('/tiles/' in r.url or r.url.endswith('/api/aoi')) else None)
+    asked = []; pg.on('request', lambda r: asked.append((r.url, r.post_data or '')) if ('/tiles/' in r.url or '/landtiles/' in r.url or r.url.endswith('/api/aoi')) else None)
+    bare = pg.evaluate("[document.getElementById('bareRow').hidden, document.getElementById('bareHint').textContent, !!map.getLayer('bareland')]")
+    check('bare former forest land: the layer is offered where a source holds the classes, with its area; off at first', bare[0] is False and '80 ha' in bare[1] and bare[2] is False, str(bare))
+    pg.evaluate("document.getElementById('dispSub').open = true"); pg.check('#showBare'); time.sleep(1.0); on = pg.evaluate("[!!map.getLayer('bareland'), (map.getSource('bareland') || {tiles: ['']}).tiles[0]]")
+    check('bare former forest land: switched on -> its tiles are asked of that source', on[0] and 'source=ae-mock' in on[1] and any('/landtiles/bare/' in u and 'source=ae-mock' in u for u, _ in asked), str(on))
+    pg.uncheck('#showBare'); time.sleep(0.3); check('bare former forest land: switched off -> the layer is gone', pg.evaluate("!map.getLayer('bareland') && !map.getSource('bareland')"))
     opts = pg.evaluate("[...document.getElementById('source').options].map(o => [o.value, o.textContent])")
     check('data source: the raster source is listed and tagged as new', len(opts) == 2 and opts[1][0] == 'ae-mock' and 'new' in opts[1][1] and 'new' not in opts[0][1], str(opts))
     pg.evaluate("vegSource = 'treemap'; currentAoiGeom = aoiGeometry(); PanUI.setEngine('fvs', true)"); pg.select_option('#source', 'ae-mock'); time.sleep(1.5)

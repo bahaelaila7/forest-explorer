@@ -50,6 +50,12 @@ async function boot() {
   SOURCES = meta.sources||[];
   [...el('source').options].forEach((o,i)=>{ if(SOURCES[i]&&SOURCES[i].raster) o.textContent += ' — wall to wall (new)'; });
   el('source').addEventListener('change', e => setDataSource(e.target.value));
+  const landSrc = SOURCES.find(s => s.land);                    // a source that holds the forest-land classes of its ground
+  if (landSrc) {
+    el('bareRow').hidden = false; el('bareHint').hidden = false; const ha = landSrc.land.hectares || {};
+    el('bareHint').textContent = `Ground without trees in 2022 that was forest before and was not turned into developed or farm land: eligible for planting. ${landSrc.name}: ${Math.round(ha['2'] || 0).toLocaleString()} ha (trees now: ${Math.round(ha['1'] || 0).toLocaleString()} ha). Zoom in to see small patches.`;
+    el('showBare').onchange = e => setBareVisible(e.target.checked, landSrc.id);
+  }
   const src0=(meta.sources||[])[0], eng0=(meta.engines||[])[0];
   el('subline').textContent = [src0&&src0.detail, eng0&&('engine: '+eng0.name)].filter(Boolean).join(' · ');
 
@@ -186,6 +192,13 @@ function setDataSource(id){
   if (info.bounds && !currentAoiGeom) map.fitBounds([[info.bounds.west,info.bounds.south],[info.bounds.east,info.bounds.north]], {padding:30, duration:600});
   setStatus('data source: ' + (info.name || id) + (info.pan_only ? ' (Pan engines only)' : ''));
   if (currentAoiGeom && !isStandSrc()) submitAoiUnion();                             // the AOI's summary is of the source
+}
+function setBareVisible(on, id){                               // the layer of bare former forest land, above the attribute layer
+  if (map.getLayer('bareland')) map.removeLayer('bareland');
+  if (map.getSource('bareland')) map.removeSource('bareland');
+  if (!on) return;
+  map.addSource('bareland', {type:'raster', tileSize:256, tiles:[`/landtiles/bare/{z}/{x}/{y}.png?source=${encodeURIComponent(id)}`]});
+  map.addLayer({id:'bareland', type:'raster', source:'bareland', paint:{'raster-opacity':0.85}}, aoiBeforeId());
 }
 const attrVisible = () => el('showAttr').checked;
 function swapTiles(){

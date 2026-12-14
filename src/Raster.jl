@@ -76,6 +76,22 @@ function warp_extent(ctx::RasterCtx, xmin, ymin, xmax, ymax, w::Integer, h::Inte
 end
 
 """
+    warp_classes(ctx, z, x, y; size=256, nodata=255) -> Matrix{UInt8}   [row, col]
+
+One XYZ tile of a raster of classes (uint8; e.g. a source's forest-land classes), nearest resampling; `nodata` outside the raster.
+"""
+function warp_classes(ctx::RasterCtx, z::Integer, x::Integer, y::Integer; size::Int=256, nodata::Integer=255)
+    xmin, ymin, xmax, ymax = tile_bounds_3857(z, x, y)
+    opts = ["-of", "MEM", "-t_srs", "EPSG:3857", "-te", string(xmin), string(ymin), string(xmax), string(ymax), "-ts", string(size), string(size),
+            "-r", "near", "-dstnodata", string(nodata), "-ot", "Byte"]
+    AG.read(ctx.path) do src
+        AG.gdalwarp([src], opts) do dst
+            permutedims(AG.read(AG.getband(dst, 1)), (2, 1))
+        end
+    end
+end
+
+"""
     extent_mask(geom3857, xmin, ymin, xmax, ymax, w, h) -> Matrix{UInt8}   [row, col]
 
 Rasterize the AOI polygon (EPSG:3857) over the same `w×h` 3857 window as

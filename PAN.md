@@ -233,6 +233,11 @@ AlphaEarth vectors to the plot's stand embedding (4,382 plots; 187 M forest-land
   is bare forest land: it starts empty. The cap of 200 plots a request holds here too, and bites sooner: an area of 1,600 acres holds about
   400 ids.
 - The engine takes the cohorts as the state of 2025; the vectors are of 2022 and the plots' visits of 2017 to 2024.
+- **Bare land that was forest and was not converted** (eligible for planting): a source may hold `land.tif`, the forest-land classes of its
+  ground (1 trees now, 2 bare, was forest, not converted, 3 converted). *Display attribute & basemap* then offers the layer; its tiles are
+  `/landtiles/bare/{z}/{x}/{y}.png?source=` (class 2 in one colour, the rest clear). In the stand layer the same land shows as status 5
+  (stands added on bare former forest that no stand covered; standmap `g32_bare_stands.py`) and as *Color by: bare former forest — share
+  of the stand* (`BARE22`, on every stand).
 - Checked without a server (2026-12-14): the readers, tiles at three zooms, an AOI (basal area from the tree lists = from the plot table), a
   30-year run through HBAD4P and Biomass Succession, FVSjl refused; `test/ui_offline.py` section 6 (the page's source switch).
 

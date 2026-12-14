@@ -28,6 +28,19 @@ function _source_notes(app::App, warnings)
     pre = "initial vegetation: generative stand cohorts (TreeMap-independent)"
     String[startswith(w, pre) ? "initial vegetation: $(app.info.name) (micro-stands, each the stand table of an FIA plot drawn by its AlphaEarth vectors; TreeMap-independent)" * w[ncodeunits(pre)+1:end] : w for w in warnings]
 end
+# Bare land that was forest and was not converted (class 2 of a source's forest-land classes): eligible for planting. One colour, the rest clear.
+const BARE_CLASS = 0x02
+const BARE_RGBA = Color.RGBA{Color.N0f8}(Color.N0f8(0xf5 / 255), Color.N0f8(0x7c / 255), Color.N0f8(0x00 / 255), Color.N0f8(1))
+"The source whose forest-land classes a land tile is read from: the one named, else the first (by id) that has them; nothing where none has."
+function _land_app(id)
+    isempty(id) || return (a = get(APPS, id, nothing); a === nothing || a.land === nothing ? nothing : a)
+    for k in sort(collect(keys(APPS))); APPS[k].land === nothing || return APPS[k]; end
+    nothing
+end
+function _land_tile(app::App, z::Int, x::Int, y::Int)
+    cls = Raster.warp_classes(app.land, z, x, y); clear = Color.RGBA{Color.N0f8}(0, 0, 0, 0)
+    HTTP.Response(200, ["Content-Type" => "image/png", "Cache-Control" => "public, max-age=86400"]; body = _png_bytes(map(c -> c == BARE_CLASS ? BARE_RGBA : clear, cls)))
+end
 _pan_only(app::App, is_pan) = (app.cohorts === nothing || is_pan) || error("the vegetation source \"$(app.id)\" holds stand tables, not FIA plots: it runs on the Pan engines only (select a Pan engine)")
 const PUBLIC = normpath(joinpath(@__DIR__, "..", "public"))
 
@@ -676,6 +689,17 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
         end
     end
 
+    # bare land that was forest and was not converted, of a raster source's forest-land classes (?source=; none named: the first source that has them)
+    @get "/landtiles/bare/{z}/{x}/{y}" function (req, z::String, x::String, y::String)
+        try
+            app = _land_app(get(HTTP.queryparams(HTTP.URI(req.target)), "source", "")); app === nothing && return HTTP.Response(204)
+            return _land_tile(app, parse(Int, z), parse(Int, x), parse(Int, first(split(first(split(y, '?')), '.'))))
+        catch e
+            @warn "land tile error" z x y exception = e
+            return HTTP.Response(204)
+        end
+    end
+
     # cached AOI raster overlay: /simimage/{token}/{metric}/{cycle}.png . The token
     # (bumped per simulation/scenario) selects which scenario's cached raster set to serve.
     @get "/simimage/{token}/{metric}/{cycle}" function (req, token::String, metric::String, cycle::String)
@@ -701,7 +725,7 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
         (; default_attr = DEFAULT_ATTR, bounds = CONUS_BOUNDS_4326,
            nplots_total = length(app.st.by_tm),
            sources = vcat(SOURCES, [(; id = a.id, name = String(a.info.name), detail = String(a.info.detail), active = true, raster = true, pan_only = true,
-                                       bounds = a.info.bounds, year = a.info.year) for a in sort(collect(values(APPS)); by = a -> a.id)]),
+                                       bounds = a.info.bounds, year = a.info.year, land = a.land === nothing ? nothing : get(a.info, :land, nothing)) for a in sort(collect(values(APPS)); by = a -> a.id)]),
            engines = ENGINES, pan = PanEngine.pan_status())
     end
 

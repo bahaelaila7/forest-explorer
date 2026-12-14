@@ -141,7 +141,7 @@
     if (path === '/api/meta') {
       let m;
       try { const r = await realFetch(input, init); m = await r.json(); }
-      catch (_) { m = { default_attr: 'carbon_l', bounds: { west: -127.9, south: 22.7, east: -65.3, north: 51.6 }, nplots_total: 0, sources: [{ id: 'mock', name: 'mock source' }, { id: 'ae-mock', name: 'AlphaEarth-anchored vegetation (mock)', detail: 'mock micro-stands', raster: true, pan_only: true, bounds: { west: -83, south: 30, east: -81, north: 32 } }], engines: [{ id: 'fvsjl', name: 'FVSjl' }] }; }
+      catch (_) { m = { default_attr: 'carbon_l', bounds: { west: -127.9, south: 22.7, east: -65.3, north: 51.6 }, nplots_total: 0, sources: [{ id: 'mock', name: 'mock source' }, { id: 'ae-mock', name: 'AlphaEarth-anchored vegetation (mock)', detail: 'mock micro-stands', raster: true, pan_only: true, bounds: { west: -83, south: 30, east: -81, north: 32 }, land: { hectares: { 1: 1000, 2: 80 } } }], engines: [{ id: 'fvsjl', name: 'FVSjl' }] }; }
       if (!m.pan) m.pan = { available: true, engines: ENGINES, message: '' };
       if (q.get('unavailable') || /[?&]panoff=1/.test(location.search)) m.pan = { available: false, engines: ENGINES, message: 'mock: Pan is not installed on this backend' };
       return json(m);

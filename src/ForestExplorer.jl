@@ -58,22 +58,25 @@ struct App
     id::String                               # the source's id (SOURCES / the request's `source`)
     cohorts::Union{Nothing,Dict{Int,Any}}    # a source whose ids are cohort tables and not FIA plots: id => rows (sym, age, tph, qmd_cm, ht_m, cr)
     info::Any                                # its source.json (nothing for TreeMap)
+    land::Union{Nothing,Raster.RasterCtx}    # the forest-land classes of its ground (land.tif: 1 trees now, 2 bare, was forest, not converted, 3 converted), where it has them
 end
-App(datadir, rasterctx, st, tt) = App(datadir, rasterctx, st, tt, "treemap2022", nothing, nothing)
+App(datadir, rasterctx, st, tt) = App(datadir, rasterctx, st, tt, "treemap2022", nothing, nothing, nothing)
 
 """
     init_raster_source(dir) -> App
 
 A raster vegetation source in TreeMap's own layout, written by standmap's `g31_fe_raster.py` (the AlphaEarth-anchored vegetation map):
 `ids.tif` (uint32 ids), `ids.tif.vat.dbf` (TreeMap's plot-table columns), `tree_table.csv` + `treetable_index.bin`, `cohorts.json`
-(an id's stand table as cohorts: what the Pan engines start from; an id without a row is bare forest land) and `source.json`.
+(an id's stand table as cohorts: what the Pan engines start from; an id without a row is bare forest land) and `source.json`;
+`land.tif` where the source has it (the forest-land classes of its ground).
 No FIA plot stands behind an id (PLT_CN is 0): the engines run on the cohorts.
 """
 function init_raster_source(dir::AbstractString)
     info = JSON3.read(read(joinpath(dir, "source.json"), String)); j = JSON3.read(read(joinpath(dir, "cohorts.json"), String))
     coh = Dict{Int,Any}(parse(Int, String(k)) => v for (k, v) in pairs(j.stands))
     App(String(dir), Raster.RasterCtx(joinpath(dir, "ids.tif")), VAT.load_vat(joinpath(dir, "ids.tif.vat.dbf")),
-        TreeList.TreeTable(joinpath(dir, "tree_table.csv"), joinpath(dir, "treetable_index.bin")), String(info.id), coh, info)
+        TreeList.TreeTable(joinpath(dir, "tree_table.csv"), joinpath(dir, "treetable_index.bin")), String(info.id), coh, info,
+        isfile(joinpath(dir, "land.tif")) ? Raster.RasterCtx(joinpath(dir, "land.tif")) : nothing)
 end
 
 "The folder of raster vegetation sources: `FE_RASTER_SOURCES`, else `<workspace root>/standmap/data/fe_raster` (one sub-folder a source)."
