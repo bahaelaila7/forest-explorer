@@ -250,7 +250,7 @@ const StandsUI = (() => {
       <option value="STANDHT">stand height</option><option value="QMD">QMD</option><option value="CANOPYPCT">canopy cover</option>
       <optgroup label="Generative vegetation (prototype, TreeMap-independent)"><option value="GEN_BA">basal area — generative</option><option value="GEN_TPA">trees per acre — generative</option>
       <option value="GEN_QMD">QMD — generative</option><option value="GEN_BA_SD">basal area — sample spread</option></optgroup>
-      <optgroup label="AlphaEarth-anchored vegetation map (TreeMap-independent)"><option value="AE_BA">basal area — AlphaEarth map</option><option value="AE_TPA">trees per acre — AlphaEarth map</option>
+      <optgroup label="AlphaEarth-anchored vegetation map (TreeMap-independent) — new"><option value="AE_BA">basal area — AlphaEarth map</option><option value="AE_TPA">trees per acre — AlphaEarth map</option>
       <option value="AE_QMD">QMD — AlphaEarth map</option><option value="AE_SOFT">softwood share — AlphaEarth map</option></optgroup></select>
       <div id="stLegend" class="hint" style="margin-top:6px"></div><div class="hint" id="stStatus" role="status" aria-live="polite"></div></div>`;
     host.parentNode.insertBefore(g, host);

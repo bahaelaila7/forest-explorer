@@ -221,7 +221,7 @@ const ClimateUI = (() => {
     const years = Math.min(200, Math.max(30, (+el('pCycles').value || 10) * (+el('pPeriod').value || 10)));
     try {
       const r = await fetch('/api/pan/climate_preview', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ geometry: currentAoiGeom, climate: work, start_year: thisYear(), years }) });
+        body: JSON.stringify({ geometry: currentAoiGeom, climate: work, start_year: thisYear(), years, ...((typeof dataSource !== 'undefined' && dataSource) ? { source: dataSource } : {}) }) });
       const d = await r.json().catch(() => ({ error: 'bad response (' + r.status + ')' }));
       if (seq !== prev.seq) return;                       // superseded
       if (!r.ok || d.error) { prev.data = null; st.textContent = 'Preview error: ' + (d.error || r.status); drawAll(); return; }

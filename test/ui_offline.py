@@ -211,6 +211,19 @@ with sync_playwright() as p:
     check('pixel result: the cycle image sits on the AOI, imagery around it, and changes with the cycle',
           red(centre[0]) and red(centre[2]) and not red(centre[1]) and centre[2][1] - centre[0][1] > 40, str(centre))
     rq.screenshot(path=f'{OUT}/7_pixel_report.png')
+
+    # ---- 6. the data source: a raster source beside TreeMap (the AlphaEarth-anchored vegetation map)
+    asked = []; pg.on('request', lambda r: asked.append((r.url, r.post_data or '')) if ('/tiles/' in r.url or r.url.endswith('/api/aoi')) else None)
+    opts = pg.evaluate("[...document.getElementById('source').options].map(o => [o.value, o.textContent])")
+    check('data source: the raster source is listed and tagged as new', len(opts) == 2 and opts[1][0] == 'ae-mock' and 'new' in opts[1][1] and 'new' not in opts[0][1], str(opts))
+    pg.evaluate("vegSource = 'treemap'; currentAoiGeom = aoiGeometry(); PanUI.setEngine('fvs', true)"); pg.select_option('#source', 'ae-mock'); time.sleep(1.5)
+    state = pg.evaluate("[dataSource, document.getElementById('showAttr').checked, PanUI.isPan(), simRequest().source, map.getSource('treemap-src') ? map.getSource('treemap-src').tiles[0] : (map.getStyle().sources[Object.keys(map.getStyle().sources).find(k => /tree|raster/i.test(k) && k !== 'base')] || {tiles: ['']}).tiles[0]]")
+    check('data source: chosen -> the layer is shown, the engine is a Pan engine, the simulation names the source', state[:4] == ['ae-mock', True, True, 'ae-mock'], str(state))
+    check('data source: the tiles are asked of the source', 'source=ae-mock' in state[4] and any('/tiles/' in u and 'source=ae-mock' in u for u, _ in asked), state[4])
+    check('data source: the AOI is read again from the source', any(u.endswith('/api/aoi') and '"source":"ae-mock"' in d for u, d in asked), str([d[-60:] for u, d in asked if u.endswith('/api/aoi')]))
+    time.sleep(1.0); pg.select_option('#source', 'mock'); time.sleep(1.0); asked.clear(); pg.evaluate("map.panBy([400, 0], {duration: 0})"); time.sleep(1.5)
+    back = pg.evaluate("[dataSource, simRequest().source === undefined, map.getStyle().sources['treemap'].tiles[0]]"); tiles = [u for u, _ in asked if '/tiles/' in u]
+    check('data source: back to the first source -> no source named, tiles without it', back[:2] == ['', True] and 'source=' not in back[2] and tiles and not any('source=' in u for u in tiles), f'{back}; {len(tiles)} tiles, {sum("source=" in u for u in tiles)} with a source')
     b.close()
 print('OFFLINE UI CHECK:', 'PASS' if ok else 'FAIL')
 sys.exit(0 if ok else 1)

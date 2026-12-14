@@ -5,6 +5,30 @@ import PNGFiles
 import ArchGDAL
 
 const APP = Ref{App}()
+# Raster vegetation sources beside TreeMap (ForestExplorer.init_raster_source), by id. A request names its source (`source`); the handlers below
+# read the app of the request through `_app()`, which the route sets for its task with `with_source`.
+const APPS = Dict{String,App}()
+_app() = (id = get(task_local_storage(), :fe_source, ""); isempty(id) ? APP[] : APPS[id])
+function with_source(f, id)
+    id = id === nothing ? "" : String(id); (isempty(id) || id == APP[].id) && return f()
+    haskey(APPS, id) || error("unknown vegetation source \"$id\"")
+    task_local_storage(f, :fe_source, id)
+end
+"The Pan plot id of a raster id: the FIA plot behind it (TreeMap), or the id itself for a source of cohort tables."
+_cn(app::App, rec) = app.cohorts === nothing ? string(rec.plt_cn) : "ae:$(rec.tm_id)"
+"The cohort tables of plots of a cohort source (cn => rows as the Pan worker reads them; a bare id: no rows); nothing for TreeMap."
+function _source_cohorts(app::App, cns)
+    app.cohorts === nothing && return nothing
+    Dict{String,Any}(cn => [Dict("sym" => String(r[1]), "age" => Float64(r[2]), "tph" => Float64(r[3]), "qmd_cm" => Float64(r[4]), "ht_m" => Float64(r[5]), "cr" => Float64(r[6]))
+                            for r in get(app.cohorts, parse(Int, cn[4:end]), ())] for cn in cns)
+end
+"The engine's note on the initial vegetation, worded for a raster source of cohort tables (the worker words it for the stand layer's cohorts)."
+function _source_notes(app::App, warnings)
+    app.cohorts === nothing && return warnings
+    pre = "initial vegetation: generative stand cohorts (TreeMap-independent)"
+    String[startswith(w, pre) ? "initial vegetation: $(app.info.name) (micro-stands, each the stand table of an FIA plot drawn by its AlphaEarth vectors; TreeMap-independent)" * w[ncodeunits(pre)+1:end] : w for w in warnings]
+end
+_pan_only(app::App, is_pan) = (app.cohorts === nothing || is_pan) || error("the vegetation source \"$(app.id)\" holds stand tables, not FIA plots: it runs on the Pan engines only (select a Pan engine)")
 const PUBLIC = normpath(joinpath(@__DIR__, "..", "public"))
 
 # raster geographic bounds (EPSG:4326) for map fit — CONUS Albers extent corners
@@ -28,7 +52,7 @@ function _cmap_name(cm)
 end
 
 function _tile_handler(attr::String, z::Int, x::Int, y::Int)
-    app = APP[]
+    app = _app()
     spec = get(ATTRS, attr, ATTRS[DEFAULT_ATTR])
     tmids = Raster.warp_tile(app.rasterctx, z, x, y; size = 256)
     valfn = attr_valfn(app, attr)
@@ -39,7 +63,7 @@ function _tile_handler(attr::String, z::Int, x::Int, y::Int)
 end
 
 function _aoi_response(geom5070)
-    app = APP[]
+    app = _app()
     counts = Raster.aoi_tally(app.rasterctx, geom5070)
     agg = Aggregate.aggregate_aoi(counts, app.tt, app.st)
     cells = [(; spcd = c.spcd,
@@ -131,7 +155,7 @@ function _render_sim_images(geom3857, layer, doms, ncyc)
     L = clamp(round(Int, longer / 30), 128, SIM_IMG_MAXPX)
     w = max(1, round(Int, wm / longer * L)); h = max(1, round(Int, hm / longer * L))
 
-    tmids = Raster.warp_extent(APP[].rasterctx, xmin, ymin, xmax, ymax, w, h)   # [row,col]
+    tmids = Raster.warp_extent(_app().rasterctx, xmin, ymin, xmax, ymax, w, h)   # [row,col]
     mask = Raster.extent_mask(geom3857, xmin, ymin, xmax, ymax, w, h)
     @inbounds for i in eachindex(tmids)
         mask[i] == 0x00 && (tmids[i] = Raster.NODATA)
@@ -166,14 +190,14 @@ end
 
 "AOI geometry (5070) -> (Dict{PLT_CN=>acres}, Dict{tm_id=>PLT_CN}), capped to largest plots."
 function _resolve_plots(geom5070)
-    app = APP[]
+    app = _app()
     counts = Raster.aoi_tally(app.rasterctx, geom5070)      # tm_id => pixels
     acres = Dict{String,Float64}()
     tm2cn = Dict{UInt32,String}()
     for (tm, px) in counts
         rec = VAT.stand(app.st, tm)
         rec === nothing && continue
-        cn = string(rec.plt_cn)
+        cn = _cn(app, rec)
         tm2cn[tm] = cn
         acres[cn] = get(acres, cn, 0.0) + px * Aggregate.ACRES_PER_PIXEL
     end
@@ -254,7 +278,7 @@ end
 
 "Location of each plot inside the AOI (majority EPA L4 of its pixels + their centroid, lon/lat) — Pan's site, see Raster.aoi_sites."
 function _plot_sites(geom5070, tm2cn)
-    app = APP[]
+    app = _app()
     sites = try
         Raster.aoi_sites(app.rasterctx, geom5070, ECO_L4_SHP[])
     catch e
@@ -317,7 +341,7 @@ end
 
 "PPE cross-stand harvest budget over the AOI's plots (dominant variant)."
 function _landscape_response(geom5070, pol)
-    app = APP[]
+    app = _app()
     acres, _ = _resolve_plots(geom5070)
     cns = collect(keys(acres))
     isempty(cns) && return (; error = "no plots resolved in the AOI")
@@ -346,9 +370,9 @@ Each stand is capped to its `MAX_SIM_PLOTS` largest plots.
 """
 function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs", raw_plan = nothing,
                                    params_id = nothing, climate = nothing, vegetation::AbstractString = "treemap")
-    app = APP[]
+    app = _app()
     cache = get(ENV, "FE_CACHE_DIR", joinpath(app.datadir, "derived", "sim_cache"))
-    is_pan = startswith(engine, "pan-"); gen = haskey(_GEN_SUFFIX, vegetation)
+    is_pan = startswith(engine, "pan-"); gen = haskey(_GEN_SUFFIX, vegetation); gen || _pan_only(app, is_pan)
     gen && !is_pan && error("generative stand vegetation runs on the Pan engines only (select a Pan engine)")
     gen_of = Dict{String,Any}()
     info = map(stands) do (id, g)
@@ -374,7 +398,7 @@ function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs",
                                        sites = Dict(cn => gen_of[cn].site for cn in st.sim_cns),
                                        cohorts = Dict(cn => something(gen_of[cn].cohorts, Any[]) for cn in st.sim_cns)) :
                 PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, stand = string(st.id),
-                                       climate = climate, sites = _plot_sites(st.geom, st.tm2cn))
+                                       climate = climate, sites = _plot_sites(st.geom, st.tm2cn), cohorts = _source_cohorts(app, st.sim_cns))
             push!(res_for, r); engine_info = ei; push!(bau_logs, bl)
             for x in w                                  # engine-wide notes once, per-stand notes collected and summarised below
                 if startswith(x, "Pan volumes"); x in warnings || push!(warnings, x)
@@ -526,7 +550,7 @@ end
 
 function _simulate_response(geom5070, plan; engine::AbstractString = "fvs", raw_plan = nothing,
                             params_id = nothing, climate = nothing)
-    app = APP[]
+    app = _app()
     acres, tm2cn = _resolve_plots(geom5070)
     total_aoi_acres = sum(values(acres); init = 0.0)
     # cap to the largest-area plots for a bounded synchronous run
@@ -536,14 +560,15 @@ function _simulate_response(geom5070, plan; engine::AbstractString = "fvs", raw_
     cache = get(ENV, "FE_CACHE_DIR", joinpath(app.datadir, "derived", "sim_cache"))   # FE_CACHE_DIR keeps runs out of the data dir
 
     # PPE thinning mode (FVSjl only): see `_ppe_setup`
-    is_pan = startswith(engine, "pan-")
+    is_pan = startswith(engine, "pan-"); _pan_only(app, is_pan)
     plan_for, ppe_out = is_pan ? (nothing, nothing) : _ppe_setup(plan, sim_cns, acres, cache)
     warnings = String[]; engine_info = nothing; bau_log = nothing
     res = if is_pan
         # Pan engines take the frontend plan JSON as-is (grow/thin/plant + the LANDIS-style `harvest` kind + `bau_harvest`)
         r, warnings, engine_info, _, bau_log = PanEngine.pan_simulate(sim_cns, acres, raw_plan, engine;
                                                              params_id = params_id, climate = climate,
-                                                             sites = _plot_sites(geom5070, tm2cn))
+                                                             sites = _plot_sites(geom5070, tm2cn), cohorts = _source_cohorts(app, sim_cns))
+        warnings = _source_notes(app, warnings)
         r
     else
         FiaSim.simulate_plots(sim_cns, plan; cache_dir = cache, plan_for = plan_for)
@@ -630,11 +655,21 @@ end
 
 function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     APP[] = app
+    dir = raster_sources_dir()                               # the raster vegetation sources beside TreeMap (standmap g31_fe_raster.py)
+    for d in (isdir(dir) ? sort(readdir(dir; join = true)) : String[])
+        isfile(joinpath(d, "source.json")) || continue
+        try
+            a = init_raster_source(d); APPS[a.id] = a; @info "raster vegetation source" id = a.id dir = d ids = length(a.st.by_tm)
+        catch e
+            @warn "raster vegetation source not loaded" dir = d exception = e
+        end
+    end
 
     @get "/tiles/{attr}/{z}/{x}/{y}" function (req, attr::String, z::String, x::String, y::String)
         try
-            yi = parse(Int, first(split(y, '.')))   # strip ".png"
-            return _tile_handler(attr, parse(Int, z), parse(Int, x), yi)
+            yi = parse(Int, first(split(first(split(y, '?')), '.')))   # strip ".png" (and a query that the router left on the segment)
+            src = get(HTTP.queryparams(HTTP.URI(req.target)), "source", "")
+            return with_source(() -> _tile_handler(attr, parse(Int, z), parse(Int, x), yi), src)
         catch e
             @warn "tile error" attr z x y exception = e
             return HTTP.Response(204)   # empty tile
@@ -665,7 +700,9 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     @get "/api/meta" function (req)
         (; default_attr = DEFAULT_ATTR, bounds = CONUS_BOUNDS_4326,
            nplots_total = length(app.st.by_tm),
-           sources = SOURCES, engines = ENGINES, pan = PanEngine.pan_status())
+           sources = vcat(SOURCES, [(; id = a.id, name = String(a.info.name), detail = String(a.info.detail), active = true, raster = true, pan_only = true,
+                                       bounds = a.info.bounds, year = a.info.year) for a in sort(collect(values(APPS)); by = a -> a.id)]),
+           engines = ENGINES, pan = PanEngine.pan_status())
     end
 
     # AOI: JSON body {"geometry": <geojson geometry>} (drawn), or raw file upload
@@ -675,11 +712,11 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
             if occursin("application/json", ct)
                 body = JSON3.read(String(req.body))
                 geom = Aoi.geom_from_geojson(JSON3.write(body.geometry))
-                return _aoi_response(geom)
+                return with_source(() -> _aoi_response(geom), get(body, :source, nothing))
             else
                 fname = HTTP.header(req, "X-Filename", "aoi.geojson")
                 geom = Aoi.geom_from_upload(Vector{UInt8}(req.body), fname)
-                return _aoi_response(geom)
+                return with_source(() -> _aoi_response(geom), HTTP.header(req, "X-Source", ""))
             end
         catch e
             @warn "aoi error" exception = (e, catch_backtrace())
@@ -688,26 +725,30 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     end
 
     # Phase 2: run a management plan on the AOI's plots -> per-cycle aggregate
+    _simulate_route = function (body)
+        engine = String(get(body, :engine, "fvs"))
+        engine == "fvsjl" && (engine = "fvs")
+        plan = engine == "fvs" ? _parse_plan(body.plan) :
+               _parse_plan(_strip_harvest(body.plan))    # Pan: parsed only for name/cycles/period
+        pid = get(body, :params_id, nothing)
+        if haskey(body, :stands) && body.stands !== nothing
+            length(body.stands) in 1:MAX_STANDS || error("select 1–$(MAX_STANDS) stands (got $(length(body.stands)))")
+            stands = [(Int(st.id), Aoi.geom_from_geojson(JSON3.write(st.geometry))) for st in body.stands]
+            return _simulate_stands_response(stands, plan; engine = engine, raw_plan = _plain(body.plan),
+                                             params_id = pid === nothing ? nothing : String(pid),
+                                             climate = _plain(get(body, :climate, nothing)),
+                                             vegetation = String(something(get(body, :vegetation, nothing), "treemap")))
+        end
+        geom = Aoi.geom_from_geojson(JSON3.write(body.geometry))
+        return _simulate_response(geom, plan; engine = engine, raw_plan = _plain(body.plan),
+                                  params_id = pid === nothing ? nothing : String(pid),
+                                  climate = _plain(get(body, :climate, nothing)))
+    end
+
     @post "/api/simulate" function (req)
         try
             body = JSON3.read(String(req.body))
-            engine = String(get(body, :engine, "fvs"))
-            engine == "fvsjl" && (engine = "fvs")
-            plan = engine == "fvs" ? _parse_plan(body.plan) :
-                   _parse_plan(_strip_harvest(body.plan))    # Pan: parsed only for name/cycles/period
-            pid = get(body, :params_id, nothing)
-            if haskey(body, :stands) && body.stands !== nothing
-                length(body.stands) in 1:MAX_STANDS || error("select 1–$(MAX_STANDS) stands (got $(length(body.stands)))")
-                stands = [(Int(st.id), Aoi.geom_from_geojson(JSON3.write(st.geometry))) for st in body.stands]
-                return _simulate_stands_response(stands, plan; engine = engine, raw_plan = _plain(body.plan),
-                                                 params_id = pid === nothing ? nothing : String(pid),
-                                                 climate = _plain(get(body, :climate, nothing)),
-                                                 vegetation = String(something(get(body, :vegetation, nothing), "treemap")))
-            end
-            geom = Aoi.geom_from_geojson(JSON3.write(body.geometry))
-            return _simulate_response(geom, plan; engine = engine, raw_plan = _plain(body.plan),
-                                      params_id = pid === nothing ? nothing : String(pid),
-                                      climate = _plain(get(body, :climate, nothing)))
+            return with_source(() -> _simulate_route(body), get(body, :source, nothing))
         catch e
             @warn "simulate error" exception = (e, catch_backtrace())
             return HTTP.Response(400, JSON3.write((; error = string(e))))
@@ -754,8 +795,8 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
         try
             body = JSON3.read(String(req.body))
             geom = Aoi.geom_from_geojson(JSON3.write(body.geometry))
-            return _climate_preview_response(geom, _plain(get(body, :climate, nothing)),
-                                             Int(get(body, :start_year, 2025)), Int(get(body, :years, 100)))
+            return with_source(() -> _climate_preview_response(geom, _plain(get(body, :climate, nothing)),
+                                             Int(get(body, :start_year, 2025)), Int(get(body, :years, 100))), get(body, :source, nothing))
         catch e
             @warn "climate preview error" exception = (e, catch_backtrace())
             return HTTP.Response(400, JSON3.write((; error = sprint(showerror, e))))

@@ -54,7 +54,7 @@ const PanUI = (() => {
     PAN.engines = list;
     const sel = el('engine');
     sel.innerHTML = list.map(e => `<option value="${esc(e.id)}"${e.enabled ? '' : ' disabled'}
-      title="${esc(e.coming ? 'Not available yet: not in Pan' : e.enabled ? e.label : (PAN.meta.message || 'Pan engines are unavailable on this backend'))}">${esc(e.label)}${e.enabled || e.coming ? '' : ' (unavailable)'}</option>`).join('');
+      title="${esc(e.coming ? 'Not available yet: not in Pan' : e.enabled ? e.label : (PAN.meta.message || 'Pan engines are unavailable on this backend'))}">${esc(e.label)}${e.id === 'pan-hbad4p' ? ' — new' : ''}${e.enabled || e.coming ? '' : ' (unavailable)'}</option>`).join('');
     sel.value = PAN.engine;
     sel.onchange = () => setEngine(sel.value);
     el('addHarvest').onclick = addHarvest;

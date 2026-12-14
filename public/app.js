@@ -47,6 +47,9 @@ async function boot() {
   // source & engine selectors (extension points; one option each for now)
   const fill=(id,items)=>{ const s=el(id); (items||[]).forEach(it=>{ const o=document.createElement('option'); o.value=it.id; o.textContent=it.name; o.title=it.detail||''; s.appendChild(o); }); };
   fill('source', meta.sources);
+  SOURCES = meta.sources||[];
+  [...el('source').options].forEach((o,i)=>{ if(SOURCES[i]&&SOURCES[i].raster) o.textContent += ' — wall to wall (new)'; });
+  el('source').addEventListener('change', e => setDataSource(e.target.value));
   const src0=(meta.sources||[])[0], eng0=(meta.engines||[])[0];
   el('subline').textContent = [src0&&src0.detail, eng0&&('engine: '+eng0.name)].filter(Boolean).join(' · ');
 
@@ -164,7 +167,26 @@ function setBasemap(key){
   map.addLayer({id:'base',type:'raster',source:'base'}, first ? first.id : undefined);
 }
 
-const tileUrl = a => `/tiles/${a}/{z}/{x}/{y}.png`;
+/* The raster vegetation source of the tiles, the AOI summary and the simulation: '' = the first one (TreeMap); else the id of a source of
+   /api/meta `sources` with raster:true (the AlphaEarth-anchored vegetation map: micro-stands that each hold a stand table; Pan engines only). */
+let dataSource = '', SOURCES = [];
+const sourceInfo = () => SOURCES.find(s => s.id === dataSource) || SOURCES[0] || {};
+const tileUrl = a => `/tiles/${a}/{z}/{x}/{y}.png` + (dataSource ? '?source=' + encodeURIComponent(dataSource) : '');
+function setDataSource(id){
+  const next = (SOURCES[0] && id === SOURCES[0].id) ? '' : id;
+  if (next === dataSource) return;
+  dataSource = next; const info = sourceInfo();
+  if (typeof clearScenarios === 'function') clearScenarios();
+  if (info.raster && !el('showAttr').checked) el('showAttr').checked = true;       // a new layer is chosen to be seen
+  swapTiles();
+  if (info.pan_only && typeof PanUI !== 'undefined' && !PanUI.isPan()) {                            // stand tables, not FIA plots: the Pan engines
+    const o = [...el('engine').options].find(x => x.value.startsWith('pan-') && !x.disabled); if (o) PanUI.setEngine(o.value, true);
+  }
+  el('subline').textContent = [info.detail, 'engine: ' + (el('engine').selectedOptions[0] ? el('engine').selectedOptions[0].textContent : '')].filter(Boolean).join(' · ');
+  if (info.bounds && !currentAoiGeom) map.fitBounds([[info.bounds.west,info.bounds.south],[info.bounds.east,info.bounds.north]], {padding:30, duration:600});
+  setStatus('data source: ' + (info.name || id) + (info.pan_only ? ' (Pan engines only)' : ''));
+  if (currentAoiGeom && !isStandSrc()) submitAoiUnion();                             // the AOI's summary is of the source
+}
 const attrVisible = () => el('showAttr').checked;
 function swapTiles(){
   if (map.getLayer('treemap')) map.removeLayer('treemap');
@@ -347,7 +369,7 @@ async function onUpload(e){
     const buf = await f.arrayBuffer();
     // parse the file server-side into a geometry, then add its polygons as patches
     const res = await fetch('/api/aoi',{method:'POST',
-      body:buf, headers:{'Content-Type':'application/octet-stream','X-Filename':f.name}});
+      body:buf, headers:{'Content-Type':'application/octet-stream','X-Filename':f.name, ...(dataSource ? {'X-Source':dataSource} : {})}});
     const d = await res.json();
     if(!res.ok||d.error){ setStatus('upload error: '+(d.error||res.status)); e.target.value=''; return; }
     polysOf(d.geometry).forEach(coords => aoiParts.push({type:'Polygon', coordinates:coords}));
@@ -368,7 +390,7 @@ async function submitAoiUnion(){
   setStatus('resolving AOI…');
   try {
     const res = await fetch('/api/aoi',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({geometry:currentAoiGeom})});
+      body:JSON.stringify({geometry:currentAoiGeom, ...(dataSource ? {source:dataSource} : {})})});
     const data = await res.json();
     if (!res.ok || data.error){ setStatus('AOI error: '+(data.error||res.status)); return; }
     renderResult(data);
@@ -567,6 +589,7 @@ function simRequest(){
   const b = PanUI.simBody(currentAoiGeom, plan);
   if(isStandSrc() && aoiStandIds.length===aoiParts.length)
     b.stands = aoiStandIds.map((id,i)=>({id, geometry:aoiParts[i]}));      // simulation unit = stand
+  if(dataSource) b.source = dataSource;                                    // the raster source the plots are resolved on
   if(isStandSrc()) b.vegetation = vegSource==='stands-gen' ? 'generative' : vegSource==='stands-ae' ? 'generative-ae' : 'treemap';   // generative = the stand's own cohorts (no TreeMap)
   return b;
 }

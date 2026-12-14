@@ -32,8 +32,8 @@ struct TreeRecord
     ht::Float64           # ft
     actualht::Float64     # ft
     cr::Float64           # compacted crown ratio, percent
-    subp::Int16
-    tree::Int16
+    subp::Int32
+    tree::Int32           # FIA tree numbers pass 32,767 in some states
     agentcd::Int16        # cause of death (dead only), -1 if NA
 end
 
@@ -118,8 +118,8 @@ function _parse_row(line::AbstractString)::TreeRecord
         _pflt(f[10]),
         _pflt(f[11]),
         _pflt(f[12]),
-        Int16(_pint(f[13])),
-        Int16(_pint(f[14])),
+        Int32(_pint(f[13])),
+        Int32(_pint(f[14])),
         Int16(_pint(f[15])),
     )
 end

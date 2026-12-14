@@ -216,6 +216,26 @@ Nothing is preallocated for empty content; groups appear when they have somethin
 **TreeMap 2022 pixels** (default, unchanged): AOI polygons → `/api/aoi` (union MultiPolygon → TreeMap pixels → FIA plots) → `/api/simulate`
 (`geometry`) simulates the plots once per AOI; the result is rendered as a pixel raster per (metric, cycle) (`/simimage/...`).
 
+**Raster sources beside TreeMap (2026-12-14): the AlphaEarth-anchored vegetation map, wall to wall.** *Data source* (top of the first panel)
+lists TreeMap and every folder of `FE_RASTER_SOURCES` (default `<workspace root>/standmap/data/fe_raster`) that holds a `source.json`. Such a
+folder is written by standmap's `scripts/g31_fe_raster.py` in TreeMap's own layout: `ids.tif` (uint32 ids, overviews), `ids.tif.vat.dbf`
+(TreeMap's plot-table columns), `tree_table.csv` + `treetable_index.bin`, `cohorts.json`. The first one is `ae-gafl-2022`: Georgia and Florida,
+30 m, micro-stands of about 1 ha that each hold the measured tree list of one FIA plot, drawn by the similarity of the micro-stand's
+AlphaEarth vectors to the plot's stand embedding (4,382 plots; 187 M forest-land pixels). No plot identifier is in it (`PLT_CN` 0).
+- The server keeps one `App` a source (`APPS`, by id). A request names its source: `?source=` on `/tiles/...`, `source` in the JSON body of
+  `/api/aoi`, `/api/simulate`, `/api/pan/climate_preview`, the header `X-Source` on an upload. No source named = TreeMap, as before. The
+  handlers read the request's app through `_app()` (set for the request's task by `with_source`).
+- Tiles, the display attributes and the AOI summary (species by diameter class, basal area, carbon, biomass) work as for TreeMap. Dead trees
+  and down wood are not in the map (0); there is no canopy cover.
+- Simulation: an id is not an FIA plot, so the plots of a request are `ae:<id>` and their cohort tables (`cohorts.json`) are sent to the Pan
+  worker (the path of the generative stand cohorts). **Pan engines only**: FVSjl is refused with a message, and choosing the source switches
+  the engine to a Pan engine. HBAD4P runs here (it starts from stand tables; it does not run on TreeMap's plots). An id without a cohort table
+  is bare forest land: it starts empty. The cap of 200 plots a request holds here too, and bites sooner: an area of 1,600 acres holds about
+  400 ids.
+- The engine takes the cohorts as the state of 2025; the vectors are of 2022 and the plots' visits of 2017 to 2024.
+- Checked without a server (2026-12-14): the readers, tiles at three zooms, an AOI (basal area from the tree lists = from the plot table), a
+  30-year run through HBAD4P and Biomass Succession, FVSjl refused; `test/ui_offline.py` section 6 (the page's source switch).
+
 **Delineated stands — TreeMap-derived (prototype)**: the simulation unit is the **stand** (`public/stands/<area>.geojson`, Baker County FL).
 1. The AOI is a *selection*: click a stand on the map to toggle it (cyan outline), or *Select stands in polygon* (draw a polygon; every stand
    whose centroid lies inside is added). At most 100 stands. The selection is the AOI (patch list shows `Stand <id>`); `/api/aoi` summarises
