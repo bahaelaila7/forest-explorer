@@ -227,7 +227,8 @@ const ReportUI = (() => {
     }).filter(Boolean).join('');
   }
   function scenariosHTML(scenarios) {
-    const vegetation = s => (s.veg === 'stands-gen') ? 'vegetation: delineated stands, generative cohorts, simulated per stand'
+    const vegetation = s => (s.veg === 'stands-ae') ? 'vegetation: delineated stands, cohorts of the AlphaEarth-anchored vegetation map, simulated per stand'
+      : (s.veg === 'stands-gen') ? 'vegetation: delineated stands, generative cohorts, simulated per stand'
       : (s.veg === 'stands' || (s.result && s.result.stands)) ? 'vegetation: delineated stands (TreeMap-derived), simulated per stand' : 'vegetation: TreeMap 2022 pixels';
     return `<h2>${scenarios.length === 1 ? 'Scenario' : 'Scenarios'}</h2><ol class="scenarios">` + scenarios.map((s, i) => {
       const warnings = (s.result && s.result.warnings && s.result.warnings.length) ? `<div class="muted">warnings: ${s.result.warnings.map(esc).join('; ')}</div>` : '';

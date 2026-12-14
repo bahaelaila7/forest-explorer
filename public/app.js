@@ -259,7 +259,7 @@ function finishDraw(){
 // --- multi-patch AOI: the holding is the union of `aoiParts` polygons -------------------
 let aoiParts = [];                         // array of GeoJSON Polygon geometries (patches)
 let vegSource = 'treemap';                 // 'treemap' (pixels) | 'stands' (delineated stands; each aoiParts[i] is stand aoiStandIds[i]) | 'stands-gen' (stands, generative vegetation)
-const isStandSrc = () => vegSource==='stands' || vegSource==='stands-gen';
+const isStandSrc = () => vegSource==='stands' || vegSource==='stands-gen' || vegSource==='stands-ae';   // stands-ae: the AlphaEarth-anchored map's stand cohorts
 let aoiStandIds = [];                      // parallel to aoiParts in the stands source
 // StandsUI → AOI: the selected stands become the AOI patches
 function setStandAoi(ids, geoms){
@@ -567,7 +567,7 @@ function simRequest(){
   const b = PanUI.simBody(currentAoiGeom, plan);
   if(isStandSrc() && aoiStandIds.length===aoiParts.length)
     b.stands = aoiStandIds.map((id,i)=>({id, geometry:aoiParts[i]}));      // simulation unit = stand
-  if(isStandSrc()) b.vegetation = vegSource==='stands-gen' ? 'generative' : 'treemap';   // generative = the stand's own cohorts (no TreeMap)
+  if(isStandSrc()) b.vegetation = vegSource==='stands-gen' ? 'generative' : vegSource==='stands-ae' ? 'generative-ae' : 'treemap';   // generative = the stand's own cohorts (no TreeMap)
   return b;
 }
 async function runSim(){

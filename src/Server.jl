@@ -222,28 +222,31 @@ function _l4_at(x::Float64, y::Float64)
     end
 end
 
-# generative stand cohorts (standmap g07_fe_attach.py: public/stands/<area>_cohorts.json), all areas merged, re-read when a file changes
-const _GEN_COHORTS = Ref{Any}((Dict{String,Float64}(), Dict{Int,Any}()))
-function _gen_cohorts()
-    dir = joinpath(PUBLIC, "stands"); fs = isdir(dir) ? filter(f -> endswith(f, "_cohorts.json"), readdir(dir; join = true)) : String[]
-    stamp = Dict(f => mtime(f) for f in fs)
-    stamp == _GEN_COHORTS[][1] && return _GEN_COHORTS[][2]
+# generative stand cohorts, all areas merged, re-read when a file changes. Two sources, one layout:
+#   "generative"     public/stands/<area>_cohorts.json      (standmap g07_fe_attach.py)
+#   "generative-ae"  public/stands/<area>_cohorts.ae.json   (standmap g29_fe_source.py: the AlphaEarth-anchored vegetation map)
+const _GEN_SUFFIX = Dict("generative" => "_cohorts.json", "generative-ae" => "_cohorts.ae.json")
+const _GEN_COHORTS = Dict{String,Any}()
+function _gen_cohorts(kind::AbstractString = "generative")
+    dir = joinpath(PUBLIC, "stands"); fs = isdir(dir) ? filter(f -> endswith(f, _GEN_SUFFIX[kind]), readdir(dir; join = true)) : String[]
+    stamp = Dict(f => mtime(f) for f in fs); have = get(_GEN_COHORTS, kind, nothing)
+    have !== nothing && stamp == have[1] && return have[2]
     d = Dict{Int,Any}()
     for f in fs
         j = JSON3.read(read(f, String))
         for (k, v) in pairs(j.stands); d[parse(Int, String(k))] = v; end
     end
-    _GEN_COHORTS[] = (stamp, d); d
+    _GEN_COHORTS[kind] = (stamp, d); d
 end
 
 """A generative stand as one Pan plot: cn "stand:<id>", acres of the polygon, location = EPA L4 + lon/lat of its centroid, cohorts = the stand's
 generative cohorts (sym, age, trees per forested ha, QMD cm, height m, crown ratio; 2025). No TreeMap lookup."""
-function _gen_stand(id::Int, geom5070)
+function _gen_stand(id::Int, geom5070, kind::AbstractString = "generative")
     cn = "stand:$(id)"; c = ArchGDAL.centroid(geom5070); x, y = ArchGDAL.getx(c, 0), ArchGDAL.gety(c, 0)
     src = ArchGDAL.importEPSG(5070); dst = ArchGDAL.importEPSG(4326)
     ArchGDAL.GDAL.osrsetaxismappingstrategy(dst.ptr, ArchGDAL.GDAL.OAMS_TRADITIONAL_GIS_ORDER)
     p = ArchGDAL.createpoint(x, y); ArchGDAL.createcoordtrans(ct -> ArchGDAL.transform!(p, ct), src, dst)
-    rows = get(_gen_cohorts(), id, nothing)
+    rows = get(_gen_cohorts(kind), id, nothing)
     coh = rows === nothing ? nothing : [Dict("sym" => String(r[1]), "age" => Float64(r[2]), "tph" => Float64(r[3]), "qmd_cm" => Float64(r[4]),
                                              "ht_m" => Float64(r[5]), "cr" => Float64(r[6])) for r in rows]
     (; cn, acres = ArchGDAL.geomarea(geom5070) / 4046.8564224, site = (l4 = _l4_at(x, y), lon = ArchGDAL.getx(p, 0), lat = ArchGDAL.gety(p, 0)), cohorts = coh)
@@ -345,12 +348,12 @@ function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs",
                                    params_id = nothing, climate = nothing, vegetation::AbstractString = "treemap")
     app = APP[]
     cache = get(ENV, "FE_CACHE_DIR", joinpath(app.datadir, "derived", "sim_cache"))
-    is_pan = startswith(engine, "pan-"); gen = vegetation == "generative"
+    is_pan = startswith(engine, "pan-"); gen = haskey(_GEN_SUFFIX, vegetation)
     gen && !is_pan && error("generative stand vegetation runs on the Pan engines only (select a Pan engine)")
     gen_of = Dict{String,Any}()
     info = map(stands) do (id, g)
         if gen                                       # the stand's own generative cohorts: one plot per stand, no TreeMap
-            s = _gen_stand(id, g); gen_of[s.cn] = s
+            s = _gen_stand(id, g, vegetation); gen_of[s.cn] = s
             return (; id, geom = g, acres = Dict(s.cn => s.acres), tm2cn = Dict{Int,String}(), sim_cns = (isempty(s.site.l4) ? String[] : [s.cn]))
         end
         acres, tm2cn = _resolve_plots(g)
