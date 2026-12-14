@@ -20,7 +20,7 @@ export pan_status, pan_call, pan_simulate, pan_load_params, pan_default_params, 
 pan_repo() = get(ENV, "PAN_REPO", joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "landis_fe"))   # default: <workspace root>/landis_fe (root = the folder holding fe_pan, or WORKSPACE)
 worker_log() = get(ENV, "PAN_WORKER_LOG", joinpath(tempdir(), "pan_worker.log"))
 
-const ENGINE_PLUGIN = Dict("pan-biomass" => "biomass", "pan-pnet" => "pnet", "pan-hbad" => "hbad", "pan-hbad2" => "hbad2", "pan-hbad3p" => "hbad3p")
+const ENGINE_PLUGIN = Dict("pan-biomass" => "biomass", "pan-pnet" => "pnet", "pan-hbad" => "hbad", "pan-hbad2" => "hbad2", "pan-hbad3p" => "hbad3p", "pan-hbad4p" => "hbad4p")
 # `coming = true`: listed in the engine selector but disabled (no Pan plugin yet); the frontend shows the label as is.
 const PAN_ENGINES = [
     (; id = "pan-biomass", label = "Pan · Biomass Succession", plugin = "biomass", climate = false, coming = false,
@@ -33,6 +33,8 @@ const PAN_ENGINES = [
        detail = "Biomass-free process cohort model: state N (trees/ha), QMD, mean height, age; height-structured light competition (overtopping) + crowding; species growth curves for diameter and height; growth-stress, background and age mortality; recruitment from seed source and light; calibrated jointly on FIA remeasured trees (Sim A) and stand trajectories (Sim B). Default parameter set: v2j."),
     (; id = "pan-hbad3p", label = "Pan · HBAD3P (process-based)", plugin = "hbad3p", climate = true, coming = false,
        detail = "Process-grounded successor of HBAD v2 (Pan plugin hbad3p, parameters fitted on GA+FL remeasurements: P3_GAFL). Cohort state N, QMD, height, age, crown ratio with 5 vigour sub-cohorts; stem-volume growth with pipe-model leaf area (crown ratio), light from height-structured overtopping, hydraulic height limitation, water supply (period AET/PET); height from a trait H-D curve with shade elongation; carbon-starvation, background and age mortality (+ drought anomaly against the plot's 1991–2020 normal); Reineke self-thinning; recruitment = fecundity x light window x seed source. Per species only growth efficiency and fecundity are fitted; everything else is global or a species trait (max height, shade tolerance, longevity). Starts from the TREES of the plot visit (4 subplot sites, densities per forested area). Climate scenario: acts through the water index only (growing-season AET/PET of a monthly soil bucket: precipitation, Thornthwaite PET from temperature, soil AWC), on growth (W^ω) and drought mortality; no direct temperature or CO₂ effect.")]
+    (; id = "pan-hbad4p", label = "Pan · HBAD4P (stand table; experimental)", plugin = "hbad4p", climate = true, coming = false,
+       detail = "Stand-level process cohort model (Pan scenario path hbad4p). State: a stand table by species key, FIA 2-inch diameter class and three vigour lanes (trees per ha, basal area, mean height, mean age). Growth from light (height-structured overtopping), water (period AET/PET), temperature and CO2; upgrowth between classes; stress, background and age mortality; self-thinning; recruitment from seed source and light. Starts from stand cohort tables only (the 'Delineated stands' vegetation sources). Experimental: the default parameter set says whether it is a calibration or a warm start from HBAD3P; business-as-usual harvest is not available."),
 
 mutable struct Worker
     proc::Base.Process
@@ -167,7 +169,7 @@ function pan_simulate(cns::Vector{String}, acres::AbstractDict, plan, engine::Ab
     r = try
         _with_params(params_id) do
             pan_call("simulate"; on_progress = prog, plugin = plugin, params_id = params_id, plots = plots, plan = plan,
-                     climate = (plugin in ("pnet", "hbad3p") ? climate : nothing))
+                     climate = (plugin in ("pnet", "hbad3p", "hbad4p") ? climate : nothing))
         end
     finally
         FiaSim._PROG.running[] = false
