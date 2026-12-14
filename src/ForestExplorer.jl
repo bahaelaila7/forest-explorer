@@ -60,7 +60,7 @@ struct App
     id::String                               # the source's id (SOURCES / the request's `source`)
     cohorts::Union{Nothing,Dict{Int,Any}}    # a source whose ids are cohort tables and not FIA plots: id => rows (sym, age, tph, qmd_cm, ht_m, cr)
     info::Any                                # its source.json (nothing for TreeMap)
-    land::Union{Nothing,Raster.RasterCtx}    # the forest-land classes of its ground (land.tif: 1 trees now, 2 bare, was forest, not converted, 3 converted), where it has them
+    land::Union{Nothing,Raster.RasterCtx}    # the forest-land classes of its ground (land.tif: 1 forest land with trees, 2 bare: cleared in the last years, not converted, 3 converted), where it has them
     units::Union{Nothing,Units.UnitStats}    # a source whose ids are micro-stands with statistics read from the stand embedding's latent (Units.jl)
 end
 App(datadir, rasterctx, st, tt) = App(datadir, rasterctx, st, tt, "treemap2022", nothing, nothing, nothing, nothing)

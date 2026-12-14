@@ -28,11 +28,16 @@ d = 0.02; gj = """{"type":"Polygon","coordinates":[[[$(lon-d),$(lat-d)],[$(lon+d
 t = @elapsed o = FE.with_source(() -> FE._aoi_response(geom), a.id)
 println("AOI: micro-stands ", o.nplots, " pixels ", o.npixels, " acres ", o.acres, " | basal area total ", o.ba_total, " = ", round(o.ba_total / o.acres; digits = 1), " ft2/ac | stems/ac ", round(o.tpa_expanded / o.acres; digits = 0), " | cells ", length(o.cells), " | ", round(t; digits = 2), " s")
 println("   first cells ", [(c.symbol, c.dbh_lo, c.ba) for c in o.cells[1:min(end, 4)]])
-acres, tm2cn = FE.with_source(() -> FE._resolve_plots(geom), a.id); cns = sort(collect(keys(acres)); by = c -> -acres[c]); viaattr = sum(acres["aes:$(Int(tm))"] * u.attrs[1, tm] for tm in keys(tm2cn))
+acres, tm2cn = FE.with_source(() -> FE._resolve_plots(geom), a.id); cns = sort(collect(keys(acres)); by = c -> -acres[c]); viaattr = sum(acres["aes:$(Int(tm))"] * u.attrs[1, tm] for tm in keys(tm2cn) if tm != 0)
 abs(viaattr - o.ba_total) <= 1e-5 * viaattr || error("the area summary's basal area is not the micro-stands' own: $(o.ba_total) vs $viaattr")
 for _ in 1:5; o2 = FE.with_source(() -> FE._aoi_response(geom), a.id); o2.ba_total == o.ba_total || error("the area summary differs between calls"); end
 println("   the same basal area from the micro-stands' stored attribute: ", round(viaattr; digits = 1), " | units ", length(cns), " first ", first(cns, 2))
-t = @elapsed coh = FE.with_source(() -> FE._source_cohorts(FE._app(), cns), a.id); n = [length(v) for v in values(coh)]
+# bare forest land (number 0 of the ids): counted in the area, one unit without trees
+bare = get(acres, "aes:0", 0.0); abs(bare - o.bare_acres) <= 0.06 || error("the bare acres of the summary are not the bare unit's: $(o.bare_acres) vs $bare")
+abs(sum(values(acres)) - o.acres) <= 0.06 || error("the units' acres are not the summary's: $(sum(values(acres))) vs $(o.acres)")
+println("   bare forest land: ", o.bare_acres, " acres of ", o.acres, " | a unit of its own: ", haskey(acres, "aes:0"))
+t = @elapsed coh = FE.with_source(() -> FE._source_cohorts(FE._app(), cns), a.id); n = [length(v) for (c, v) in coh if c != "aes:0"]
+haskey(coh, "aes:0") && (isempty(coh["aes:0"]) || error("the bare unit holds cohorts")); cns = filter(!=("aes:0"), cns)
 println("   cohorts for ", length(coh), " micro-stands in ", round(t; digits = 2), " s | cohorts a micro-stand (min, median, max) ", (minimum(n), sort(n)[end ÷ 2 + 1], maximum(n)), " | e.g. ", coh[cns[1]][1])
 try; FE.with_source(() -> FE._pan_only(FE._app(), false), a.id); println("FAIL: FVS not refused"); catch e; println("FVSjl refused: ", sprint(showerror, e)[1:70]); end
 let P = ForestExplorer.PanEngine        # every engine the server can run is in the list the page shows (HBAD4P once sat outside the list's bracket)

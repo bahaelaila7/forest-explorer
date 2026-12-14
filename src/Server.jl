@@ -23,7 +23,8 @@ function _source_cohorts(app::App, cns)
     if app.units !== nothing                                   # a micro-stand's cohorts: its statistics of the latent (Units.jl), computed here
         u = app.units; out = Dict{String,Any}(); lk = ReentrantLock()
         Threads.@threads for cn in collect(cns)
-            local rows = Units.cohorts(u, Units.table(u, Units.weights(u, parse(Int, cn[5:end])))...); lock(() -> (out[cn] = rows), lk)
+            local i = parse(Int, cn[5:end])                    # 0: bare forest land (no trees; the engines start it empty)
+            local rows = i == 0 ? Dict{String,Any}[] : Units.cohorts(u, Units.table(u, Units.weights(u, i))...); lock(() -> (out[cn] = rows), lk)
         end
         return out
     end
@@ -87,7 +88,8 @@ end
 
 "The AOI summary of a source of micro-stand statistics: the micro-stands' tables, weighted by their pixels (one pass over the draws)."
 function _aoi_units(app::App, geom5070, counts)
-    u = app.units; ids = [(Int(tm), px) for (tm, px) in counts if 1 <= tm <= u.n]; W = zeros(u.nb); lk = ReentrantLock(); npx = sum(last, ids; init = 0)
+    u = app.units; ids = [(Int(tm), px) for (tm, px) in counts if 1 <= tm <= u.n]; W = zeros(u.nb); lk = ReentrantLock()
+    nbare = get(counts, UInt32(0), 0); npx = sum(last, ids; init = 0) + nbare        # number 0: bare forest land, counted in the area, no trees
     Threads.@threads for t in ids                             # (no name of this function's own scope inside the loop: it would be shared by the threads)
         local wt = Units.weights(u, t[1]); lock(() -> (W .+= (t[2] * Aggregate.ACRES_PER_PIXEL) .* wt), lk)       # acres of the AOI on each draw
     end
@@ -102,9 +104,10 @@ function _aoi_units(app::App, geom5070, counts)
     cells = [(; spcd = code[k[1]], symbol = k[1], common = k[1], dbh_lo = k[2], count = round(acc[k][1]; digits = 2), ba = round(acc[k][2]; digits = 2)) for k in keys_]
     west, south, east, north = Aoi.bbox4326(geom5070)
     (; nplots = length(ids), npixels = npx, bbox = (; west, south, east, north), geometry = JSON3.read(Aoi.geojson4326(geom5070)),
-       acres = round(npx * Aggregate.ACRES_PER_PIXEL; digits = 1), ba_total = round(sum(B); digits = 1), tpa_expanded = round(sum(S); digits = 0),
+       acres = round(npx * Aggregate.ACRES_PER_PIXEL; digits = 1), bare_acres = round(nbare * Aggregate.ACRES_PER_PIXEL; digits = 1), ba_total = round(sum(B); digits = 1), tpa_expanded = round(sum(S); digits = 0),
        carbon_l = 0.0, carbon_d = 0.0, carbon_dwn = 0.0, drybio_l = 0.0, volcfnet_l = 0.0, cells = cells,
-       note = "statistics of the stand embedding: basal area and stems by species and 2-inch class; no carbon, biomass or volume in this source")
+       note = "statistics of the stand embedding: basal area and stems by species and 2-inch class; no carbon, biomass or volume in this source" *
+              (nbare > 0 ? "; bare forest land (cleared in the last years) holds no trees and counts in the area" : ""))
 end
 
 function _aoi_response(geom5070)
@@ -242,7 +245,7 @@ function _resolve_plots(geom5070)
     tm2cn = Dict{UInt32,String}()
     for (tm, px) in counts
         if app.units !== nothing                               # a micro-stand is its own unit of simulation
-            (1 <= tm <= app.units.n) || continue
+            (0 <= tm <= app.units.n) || continue                # 0: bare forest land, one unit without trees
             cn = "aes:$(Int(tm))"; tm2cn[tm] = cn; acres[cn] = get(acres, cn, 0.0) + px * Aggregate.ACRES_PER_PIXEL; continue
         end
         rec = VAT.stand(app.st, tm)

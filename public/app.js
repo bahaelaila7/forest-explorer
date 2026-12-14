@@ -53,7 +53,7 @@ async function boot() {
   const landSrc = SOURCES.find(s => s.land);                    // a source that holds the forest-land classes of its ground
   if (landSrc) {
     el('bareRow').hidden = false; el('bareHint').hidden = false; const ha = landSrc.land.hectares || {};
-    el('bareHint').textContent = `Ground without trees in 2022 that was forest before and was not turned into developed or farm land: eligible for planting. ${landSrc.name}: ${Math.round(ha['2'] || 0).toLocaleString()} ha (trees now: ${Math.round(ha['1'] || 0).toLocaleString()} ha). Zoom in to see small patches.`;
+    el('bareHint').textContent = `Forest land cleared in the last four years on record and not turned into developed or farm land: no trees yet, eligible for planting. ${landSrc.name}: ${Math.round(ha['2'] || 0).toLocaleString()} ha (forest land with trees: ${Math.round(ha['1'] || 0).toLocaleString()} ha). Zoom in to see small patches.`;
     el('showBare').onchange = e => setBareVisible(e.target.checked, landSrc.id);
   }
   const src0=(meta.sources||[])[0], eng0=(meta.engines||[])[0];
@@ -421,6 +421,7 @@ function renderResult(d){
   const cards = stats ? [
     ['Micro-stands', fmt(d.nplots), ''],
     ['Area', fmt(d.acres), 'acres'],
+    ...(d.bare_acres > 0 ? [['Bare forest land', fmt(d.bare_acres), 'acres']] : []),
     ['Basal area', fmt(d.ba_total/Math.max(d.acres,1),1), 'ft²/ac'],
     ['Stems', fmt(d.tpa_expanded/Math.max(d.acres,1)), '/ac'],
   ] : [
