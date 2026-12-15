@@ -497,7 +497,7 @@ const PanUI = (() => {
       if (f === 'method') {                                          // the survival model or the prescriptions: the settings they share are kept
         if (inp.value === a.kind) return;
         plan.actions[+inp.dataset.i] = inp.value === 'rx_harvest' ? RxUI.fresh(a)
-          : Object.assign(newBau(), { reserved: !!a.reserved, multiplier: a.multiplier, replicates: a.replicates, owner: ['family', 'corporate', 'map'].includes(a.owner) ? 'private' : a.owner });
+          : Object.assign(newBau(), { reserved: !!a.reserved, multiplier: a.multiplier, replicates: a.replicates, owner: ['family', 'corporate', 'timber investment', 'map'].includes(a.owner) ? 'private' : a.owner });
         renderActions(); return;
       }
       a[f] = f === 'reserved' ? inp.checked : (f === 'multiplier' || f === 'replicates') ? +inp.value : inp.value;

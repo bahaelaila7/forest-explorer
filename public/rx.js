@@ -3,10 +3,10 @@
    plan (action.rules); the file on the server is never written. A stand takes the FIRST rule of its owner class whose conditions it meets. */
 const RxUI = (() => {
   const KINDS = ['clearcut', 'thinning', 'partial', 'other cut'];
-  const OWNERS = [['family', 'private: family'], ['corporate', 'private: corporate'], ['state and local', 'state and local'], ['national forest', 'national forest'],
+  const OWNERS = [['family', 'private: family'], ['corporate', 'private: corporate'], ['timber investment', 'private: timber investment (TIMO / REIT)'], ['state and local', 'state and local'], ['national forest', 'national forest'],
                   ['other federal', 'other federal'],
                   ['map', "from the ownership map (each stand's own)"], ['recorded', 'as recorded for each inventory plot']];
-  const CLASSES = OWNERS.slice(0, 5).map(o => o[0]);
+  const CLASSES = OWNERS.slice(0, 6).map(o => o[0]);
   const COLS = ['stand_age', 'ba', 'qmd', 'height', 'softwood_share', 'dstrb_years', 'cut_years'];
   const SHORT = { stand_age: ['stand age', 'yr'], ba: ['basal area', 'ft²/ac'], qmd: ['mean diameter', 'in'], height: ['height', 'ft'], softwood_share: ['softwood share', ''],
                   dstrb_years: ['years since a disturbance', 'yr'], cut_years: ['years since a cutting', 'yr'] };
@@ -151,7 +151,7 @@ const RxUI = (() => {
       (p && p.species ? ` <span class="muted">(${Object.keys(p.species).sort((x, y) => p.species[y] - p.species[x]).slice(0, 3).map(s => `${({ 131: 'loblolly', 111: 'slash', 121: 'longleaf', 110: 'shortleaf', 107: 'sand pine' })[s] || 'FIA ' + s} ${Math.round(100 * p.species[s])} %`).join(', ')})</span>` : ''); };
     const last = rs.length && Object.keys(rs[rs.length - 1].if || {}).length ? '<div class="rxwarn">The last rule has conditions: a stand that meets no rule is not cut.</div>' : '';
     return `<div class="rxbox">
-      <div class="rxhead"><b>Rules of ${esc(c)}</b>${many(a) ? ` <select data-rx="view" data-i="${i}" title="the owner class whose rules are shown">${opt(OWNERS.slice(0, 5), c)}</select>` : ''}
+      <div class="rxhead"><b>Rules of ${esc(c)}</b>${many(a) ? ` <select data-rx="view" data-i="${i}" title="the owner class whose rules are shown">${opt(OWNERS.slice(0, 6), c)}</select>` : ''}
         <span class="muted">a stand takes the <b>first</b> rule it meets · per kind: the yearly chance of a cutting (%), and what the cutting takes${mine ? ' · <b>changed for this run</b>' : ' · as fitted'}</span>
         <span class="sp"></span><button class="mini" data-rx="add" data-i="${i}">+ rule</button>${mine ? `<button class="mini" data-rx="reset" data-i="${i}" title="drop this run's changes to this owner class">back to the fitted rules</button>` : ''}</div>
       <table class="rxtab"><tr><th>#</th><th>rule</th><th>if the stand is</th>${KINDS.map(k => `<th>${k}<br><span class="muted">chance a year, %</span></th>`).join('')}<th>fitted on</th><th></th></tr>${rows}</table>${last}
@@ -162,8 +162,8 @@ const RxUI = (() => {
     load(() => window.renderActions && window.renderActions());
     return `<span class="tag harvest" title="Stands are cut by rules read from the forest inventory: per owner class an ordered list, a stand takes the first rule it meets">Prescriptions</span>
       ${methodSelect(a, i)}
-      <label>owner</label><select data-b="owner" data-i="${i}" title="the owner class whose rules apply. 'From the ownership map' reads each selected stand's class (family, corporate, federal, state and local) from the Forest Service's map of about 2022; a drawn area takes the class of most of its forest. 'As recorded' takes each inventory plot's own owner (private land as the class beside it), which is the owner of the plot the vegetation was taken from, not of this place.">${opt(OWNERS, a.owner)}</select>
-      ${a.owner === 'recorded' ? `<label>private is</label><select data-b="private_class" data-i="${i}">${opt(OWNERS.slice(0, 2), a.private_class || 'family')}</select>` : ''}
+      <label>owner</label><select data-b="owner" data-i="${i}" title="the owner class whose rules apply. 'From the ownership map' reads each selected stand's class (family, corporate, timber investment, federal, state and local) from the Forest Service's ownership maps (about 2022; timber investment: corporate land that was a TIMO's or a REIT's about 2017); a drawn area takes the class of most of its forest. 'As recorded' takes each inventory plot's own owner (private land as the class beside it), which is the owner of the plot the vegetation was taken from, not of this place.">${opt(OWNERS, a.owner)}</select>
+      ${a.owner === 'recorded' ? `<label>private is</label><select data-b="private_class" data-i="${i}">${opt(OWNERS.slice(0, 3), a.private_class || 'family')}</select>` : ''}
       ${a.owner === 'map' ? `<label>federal is</label><select data-b="federal_class" data-i="${i}" title="the map knows federal land as one class: which federal rules apply">${opt([['national forest', 'national forest'], ['other federal', 'other federal']], a.federal_class || 'national forest')}</select>` : ''}
       <label title="reserved land: withdrawn by law from timber production; not cut"><input type="checkbox" data-b="reserved" data-i="${i}"${a.reserved ? ' checked' : ''}> reserved</label>
       <label>× rate</label><input type="number" class="num" min="0.1" max="10" step="0.1" value="${esc(String(a.multiplier))}" data-b="multiplier" data-i="${i}" title="multiply every rate (1 = as in the rules)">

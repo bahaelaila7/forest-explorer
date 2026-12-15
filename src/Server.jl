@@ -284,9 +284,15 @@ function _summarise_stand_notes!(warnings, details, notes, nstands, total_acres)
     nothing
 end
 
-# ---- the owner class of a piece of ground, from the Forest Service's ownership map of about 2022 on the vegetation map's grid (standmap g36_ownership.py) ----
-const OWNER_TIF = Ref(get(ENV, "FE_OWNER_TIF", joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "derived", "owner_2022.tif")))
-const OWNER_CLASS = Dict{UInt32,String}(0 => "unknown forest", 3 => "family", 4 => "corporate", 5 => "tribal", 6 => "federal", 7 => "state and local", 8 => "state and local")   # 1 non-forest, 2 water, 255 no data: not counted
+# ---- the owner class of a piece of ground, from the Forest Service's ownership maps on the vegetation map's grid (standmap g36_ownership.py):
+# owner_class.tif = the map of about 2022 with 9 timber investment (corporate there, a TIMO's or a REIT's on the map of about 2017); without that
+# file the map of 2022 alone is read (no timber-investment class) ----
+const OWNER_TIF = Ref(get(ENV, "FE_OWNER_TIF") do
+    d = joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "derived")
+    isfile(joinpath(d, "owner_class.tif")) ? joinpath(d, "owner_class.tif") : joinpath(d, "owner_2022.tif")
+end)
+const OWNER_CLASS = Dict{UInt32,String}(0 => "unknown forest", 3 => "family", 4 => "corporate", 5 => "tribal", 6 => "federal", 7 => "state and local", 8 => "state and local",
+                                        9 => "timber investment")   # 1 non-forest, 2 water, 255 no data: not counted
 
 "The plan asks for the owner class of the ground itself: a harvest-prescriptions action with owner \"map\"."
 _wants_owner_map(raw_plan) = raw_plan !== nothing && any(a -> get(a, "kind", "") == "rx_harvest" && get(a, "owner", "") == "map", get(raw_plan, "actions", Any[]))
