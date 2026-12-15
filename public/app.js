@@ -146,6 +146,7 @@ async function boot() {
   el('draw').onclick = () => startDraw();
   el('clear').onclick = clearAoi;
   el('download').onclick = downloadAoi;
+  el('zoomAoi').onclick = () => zoomToAoi();
   el('upload').onclick = () => el('file').click();
   el('file').onchange = onUpload;
   window.addEventListener('keydown', e => {
@@ -329,15 +330,44 @@ function renderPatchList(){
   const unit = isStandSrc() ? 'stand' : 'patch';
   el('patchBadge').textContent = aoiParts.length + ' ' + unit + (aoiParts.length===1?'':(unit==='stand'?'s':'es'));
   host.innerHTML = aoiParts.map((g,i)=>
-    `<div class="row" style="justify-content:space-between;align-items:center;font-size:12px;padding:2px 0">
-       <span style="color:var(--muted)">▪ ${isStandSrc() && aoiStandIds[i]!=null ? 'Stand '+aoiStandIds[i] : 'Patch '+(i+1)}</span>
-       <button class="rm" data-patch="${i}" title="remove patch">×</button></div>`).join('');
+    `<div class="row patchrow" data-row="${i}" tabindex="0" title="hover: highlighted on the map · click: the map goes to it" style="justify-content:space-between;align-items:center;font-size:12px;padding:2px 4px;border-radius:5px">
+       <span style="color:var(--muted);cursor:pointer">▪ ${isStandSrc() && aoiStandIds[i]!=null ? 'Stand '+aoiStandIds[i] : 'Patch '+(i+1)}</span>
+       <button class="rm" data-patch="${i}" title="remove this ${unit} (highlighted on the map)">×</button></div>`).join('');
+  el('zoomAoi').disabled = aoiParts.length===0;
+  highlightPatch(-1);                                              // the list is new: nothing is under the pointer yet
+  host.querySelectorAll('[data-row]').forEach(r=>{                 // the row under the pointer (or in focus) is the polygon highlighted on the map
+    const k=+r.dataset.row, on=()=>{ highlightPatch(k); r.style.background='rgba(255,213,79,.16)'; }, off=()=>{ highlightPatch(-1); r.style.background=''; };
+    r.addEventListener('mouseenter',on); r.addEventListener('mouseleave',off); r.addEventListener('focusin',on); r.addEventListener('focusout',off);
+    r.addEventListener('click', e => { if(!e.target.closest('.rm')) zoomToAoi(k); });           // a click on the row (not its ×): the map goes to that polygon
+    r.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.target.closest('.rm')) zoomToAoi(k); });
+  });
   host.querySelectorAll('[data-patch]').forEach(b=>b.onclick=e=>{
     const k=+e.currentTarget.dataset.patch;
     aoiParts.splice(k,1);
     if(isStandSrc()){ aoiStandIds.splice(k,1); StandsUI.setSelection(aoiStandIds); }
     aoiParts.length ? submitAoiUnion() : clearAoi();
   });
+}
+/* the polygon of the AOI list's row k drawn over the others (k = -1: none), so that it is clear which one a × removes */
+function highlightPatch(k){
+  try {
+    if(!map || !map.getSource('aoi')) return;
+    const f = ['==', ['get','i'], k], have = !!map.getLayer('aoi-hover-fill');
+    if(!have && k < 0) return;                                     // nothing to take away
+    if(!have){
+      map.addLayer({id:'aoi-hover-fill', type:'fill', source:'aoi', filter:f, paint:{'fill-color':'#ffd54f','fill-opacity':0.45}});
+      map.addLayer({id:'aoi-hover-line', type:'line', source:'aoi', filter:f, paint:{'line-color':'#ffd54f','line-width':4}});
+    } else { map.setFilter('aoi-hover-fill', f); map.setFilter('aoi-hover-line', f); }
+    if(k >= 0){ map.moveLayer('aoi-hover-fill'); map.moveLayer('aoi-hover-line'); }      // above whatever was added since (stand layers, results)
+  } catch(err){ /* the map is not ready: nothing to highlight */ }
+}
+/* the map moved and zoomed so that the polygons of the AOI (k: that one alone) are in view, centred */
+function zoomToAoi(k){
+  const parts = k == null ? aoiParts : aoiParts.slice(k, k + 1); if(!parts.length) return;
+  let w = 180, s = 90, e = -180, n = -90;
+  const walk = c => { if(typeof c[0] === 'number'){ w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]); } else c.forEach(walk); };
+  parts.forEach(g => walk(g.coordinates));
+  map.fitBounds([[w, s], [e, n]], {padding:80, maxZoom:16, duration:600});
 }
 function downloadAoi(){
   if (!aoiParts.length) return;

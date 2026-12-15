@@ -217,7 +217,7 @@ with sync_playwright() as p:
     bare = pg.evaluate("[document.getElementById('bareRow').hidden, document.getElementById('bareHint').textContent, !!map.getLayer('bareland')]")
     check('bare former forest land: the layer is offered where a source holds the classes, with its area; off at first', bare[0] is False and '80 ha' in bare[1] and bare[2] is False, str(bare))
     pg.evaluate("document.getElementById('dispSub').open = true"); pg.check('#showBare'); time.sleep(1.0); on = pg.evaluate("[!!map.getLayer('bareland'), (map.getSource('bareland') || {tiles: ['']}).tiles[0]]")
-    check('bare former forest land: switched on -> its tiles are asked of that source', on[0] and 'source=ae-mock' in on[1] and any('/landtiles/bare/' in u and 'source=ae-mock' in u for u, _ in asked), str(on))
+    check('bare former forest land: switched on -> its tiles are asked of that source', on[0] and 'source=aes-mock' in on[1] and any('/landtiles/bare/' in u and 'source=aes-mock' in u for u, _ in asked), str(on))   # (TreeMap holds no classes: a statistics source's, app.js landSource)
     pg.uncheck('#showBare'); time.sleep(0.3); check('bare former forest land: switched off -> the layer is gone', pg.evaluate("!map.getLayer('bareland') && !map.getSource('bareland')"))
     opts = pg.evaluate("[...document.getElementById('source').options].map(o => [o.value, o.textContent])")
     check('data source: the raster sources are listed and tagged as new', len(opts) == 3 and [o[0] for o in opts[1:]] == ['ae-mock', 'aes-mock'] and all('new' in o[1] for o in opts[1:]) and 'new' not in opts[0][1], str(opts))
