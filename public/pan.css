@@ -78,3 +78,5 @@
 .rxlist { width: 220px; }
 .rxplant { margin: 6px 0 2px; }
 .rxwarn { margin: 4px 0; color: #b45309; }
+.rxtypes { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; }
+.rxtypes label { font-weight: normal; white-space: nowrap; }

@@ -14,12 +14,12 @@ const RxUI = (() => {
   const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const clone = x => JSON.parse(JSON.stringify(x));
   const g = x => String(Math.round(x * 1000) / 1000);
-  let FILE = null, FILE_ERR = '', loading = null;
+  let FILE = null, FILE_ERR = '', loading = null, OWNER_MAP = true;      // OWNER_MAP: the server has the ownership map (its answer's X-Owner-Map)
   const ui = { open: {}, cond: {} };          // per action index: the rules panel is open; the rule whose conditions are being changed
 
   function load(then) {
     if (FILE || FILE_ERR) return;
-    if (!loading) loading = fetch('/api/rx_rules').then(r => r.ok ? r.json() : r.json().then(j => { throw new Error(j.error || r.statusText); }, () => { throw new Error(r.statusText); }))
+    if (!loading) loading = fetch('/api/rx_rules').then(r => { OWNER_MAP = r.headers.get('X-Owner-Map') !== 'no'; return r; }).then(r => r.ok ? r.json() : r.json().then(j => { throw new Error(j.error || r.statusText); }, () => { throw new Error(r.statusText); }))
       .then(j => { if (j.format !== 'conv-harvest-rx/2') throw new Error('the rules file is not of the format conv-harvest-rx/2'); FILE = j; })
       .catch(e => { FILE_ERR = String(e.message || e); }).then(() => { loading = null; then && then(); });
   }
@@ -36,11 +36,21 @@ const RxUI = (() => {
     if (!a.rules[c]) a.rules[c] = clone(FILE.owner_classes[c]);
     return a.rules[c];
   }
-  const part = r => ({ if: r.if || {}, rates: KINDS.map(k => +((r.cut_a_year_pct || {})[k] || 0)), rem: KINDS.map(k => { const m = (r.removal || {})[k]; return m ? [m.share_of_basal_area, m.from || 'across'] : null; }) });
+  const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(q => [q, v[q]]))
+    : Array.isArray(v) && v.length && v.every(s => typeof s === 'string') ? [...v].sort() : v);
+  const part = r => ({ if: r.if || {}, rates: KINDS.map(k => +((r.cut_a_year_pct || {})[k] || 0)), rem: KINDS.map(k => { const m = (r.removal || {})[k]; return m && k !== 'clearcut' ? [m.share_of_basal_area, m.from || 'across'] : null; }) });      // (a clearcut clears the stand: nothing to change in what it takes)
   function edited(r) {                                    // a rule differs from its fitted copy (a rule without one is new)
     if (!r.fitted) return 'new';
     const a = part(r), b = part({ if: r.fitted.if, cut_a_year_pct: r.fitted.cut_a_year_pct, removal: r.fitted.removal });
-    return JSON.stringify(a) === JSON.stringify(b) ? '' : 'edited';
+    return canon(a) === canon(b) ? '' : 'edited';
+  }
+  const plantPart = p => canon(Object.fromEntries(Object.keys(p || {}).filter(b => b !== 'all').map(b => [b, p[b] ? [p[b].share_planted, p[b].species || {}] : null])));
+  function changes(a, c) {                                // what a run's class changes beside its rules' own numbers: the list itself, the planting step
+    const mine = a.rules && a.rules[c], f = FILE && FILE.owner_classes[c], out = [];
+    if (!mine || !f) return out;
+    if (canon((mine.rules || []).map(r => r.name)) !== canon((f.rules || []).map(r => r.name)) || (mine.rules || []).some((r, j) => r.name !== (f.rules[j] || {}).name)) out.push('the order or the number of the rules');
+    if (plantPart(mine.planting) !== plantPart(f.planting)) out.push('the planting step');
+    return out;
   }
   function condText(c) {
     const out = [];
@@ -61,27 +71,37 @@ const RxUI = (() => {
   }
   function problem(a) {
     if (!OWNERS.some(o => o[0] === a.owner)) return 'choose an owner class';
+    if (a.owner === 'map' && !OWNER_MAP) return 'the ownership map is not on this server: choose an owner class';
     if (!(a.multiplier > 0 && a.multiplier <= 10)) return 'the rate multiplier must be above 0 and at most 10';
     if (!(Number.isInteger(a.replicates) && a.replicates >= 1 && a.replicates <= 30)) return 'runs must be a whole number from 1 to 30';
     for (const c of Object.keys(a.rules || {})) {
-      const rs = a.rules[c].rules || [];
+      const rs = a.rules[c].rules || [], names = rs.map(r => r.name || ''), types = FILE && FILE.forest_types;
+      const twice = names.find((x, j) => names.indexOf(x) !== j);
+      if (twice !== undefined) return `${c}: two rules have the name "${twice}"`;
       for (let j = 0; j < rs.length; j++) {
         const r = rs[j], where = `${c}, rule ${j + 1} (${r.name || ''})`;
         for (const k of KINDS) {
           const x = +((r.cut_a_year_pct || {})[k] || 0), m = (r.removal || {})[k];
           if (!(x >= 0 && x <= 100)) return `${where}: the yearly rate of ${k} must be from 0 to 100 %`;
-          if (x > 0 && !(m && m.share_of_basal_area >= 0 && m.share_of_basal_area <= 1)) return `${where}: ${k} has a rate and needs a share to remove (0 to 100 %)`;
+          if (k !== 'clearcut' && m && !(m.share_of_basal_area >= 0 && m.share_of_basal_area <= 1)) return `${where}: the share a ${k} removes must be from 0 to 100 %`;
+          if (k !== 'clearcut' && x > 0 && !m) return `${where}: ${k} has a rate and needs a share to remove (0 to 100 %)`;
         }
         for (const f of COLS) { const v = (r.if || {})[f]; if (v && v.over != null && v.up_to != null && !(v.over < v.up_to)) return `${where}: the bounds on ${SHORT[f][0]} leave no stand`; }
+        for (const f of ['forest_type', 'state']) {
+          const v = (r.if || {})[f]; if (!v) continue;
+          const list = v.in || v.not_in || [];
+          if (!list.length) return `${where}: the condition on ${f === 'state' ? 'the State' : 'the forest type'} names nothing`;
+          if (f === 'forest_type' && types) { const bad = list.find(x => !types.includes(x) && x !== 'unknown'); if (bad !== undefined) return `${where}: "${bad}" is not a forest-type group of the rules`; }
+        }
       }
       for (const b of Object.keys(a.rules[c].planting || {})) { const p = a.rules[c].planting[b]; if (p && !(p.share_planted >= 0 && p.share_planted <= 1)) return `${c}: the share planted (${b}) must be from 0 to 100 %`; }
     }
     return '';
   }
   function summary(a) {
-    const n = Object.keys(a.rules || {}).reduce((s, c) => s + (a.rules[c].rules || []).filter(r => edited(r)).length, 0);
-    return `prescriptions (rules): ${a.owner === 'recorded' ? 'recorded owners' : a.owner === 'map' ? 'owners from the map' : a.owner}${a.reserved ? ', reserved' : ''}${a.multiplier !== 1 ? ` × ${a.multiplier}` : ''}` +
-      `${n ? `, ${n} rule${n === 1 ? '' : 's'} changed` : ''}, ${a.replicates} run${a.replicates === 1 ? '' : 's'}`;
+    const n = Object.keys(a.rules || {}).reduce((s, c) => s + (a.rules[c].rules || []).filter(r => edited(r)).length + changes(a, c).length, 0);
+    return `prescriptions (rules): ${a.owner === 'recorded' ? 'recorded owners' : a.owner === 'map' ? 'owners from the map' : a.owner}${a.reserved ? ', reserved' : ''}${a.multiplier !== 1 ? ` × ${esc(String(a.multiplier))}` : ''}` +
+      `${n ? `, ${n} change${n === 1 ? '' : 's'} to the rules` : ''}, ${esc(String(a.replicates))} run${a.replicates === 1 ? '' : 's'}`;
   }
   const opt = (items, sel) => items.map(([v, t]) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(t)}</option>`).join('');
   function methodSelect(a, i) {
@@ -93,10 +113,13 @@ const RxUI = (() => {
     const ft = c.forest_type || {}, mode = o => o.in ? 'in' : o.not_in ? 'not_in' : '';
     const list = (name, o) => `<label>${name}</label><select data-rx="cm" data-f="${name === 'forest type' ? 'forest_type' : 'state'}" data-i="${i}" data-r="${j}">${opt([['', 'any'], ['in', 'is one of'], ['not_in', 'is none of']], mode(o))}</select>` +
       `<input type="text" class="rxlist" data-rx="cl" data-f="${name === 'forest type' ? 'forest_type' : 'state'}" data-i="${i}" data-r="${j}" value="${esc((o.in || o.not_in || []).join('; '))}" placeholder="names, separated by ;"${mode(o) ? '' : ' disabled'}>`;
+    const types = FILE && FILE.forest_types, on = ft.in || ft.not_in || [];
+    const ftBox = types ? `<label>forest type</label><select data-rx="cm" data-f="forest_type" data-i="${i}" data-r="${j}">${opt([['', 'any'], ['in', 'is one of'], ['not_in', 'is none of']], mode(ft))}</select>` +
+      (mode(ft) ? `<span class="rxtypes">` + types.concat(on.filter(x => !types.includes(x))).map(t => `<label><input type="checkbox" data-rx="ct" data-n="${esc(t)}" data-i="${i}" data-r="${j}"${on.includes(t) ? ' checked' : ''}> ${esc(t)}</label>`).join('') + `</span>` : '') : list('forest type', ft);
     return `<div class="rxcond">` + COLS.map(f => `<span class="rxc"><label>${SHORT[f][0]}${SHORT[f][1] ? ' (' + SHORT[f][1] + ')' : ''}</label> over <input type="number" class="num" step="any" data-rx="co" data-f="${f}" data-i="${i}" data-r="${j}" value="${num(v(f).over)}">` +
         ` up to <input type="number" class="num" step="any" data-rx="cu" data-f="${f}" data-i="${i}" data-r="${j}" value="${num(v(f).up_to)}"></span>`).join('') +
       `<span class="rxc"><label>origin</label><select data-rx="cp" data-i="${i}" data-r="${j}">${opt([['', 'any'], ['1', 'planted'], ['0', 'not planted']], c.planted === true ? '1' : c.planted === false ? '0' : '')}</select></span>` +
-      `<span class="rxc">${list('forest type', ft)}</span>` +          // (a State condition is not offered here: the server does not yet tell the engine a stand's State)
+      `<span class="rxc">${ftBox}</span>` +          // (a State condition is not offered here: the server does not yet tell the engine a stand's State)
       `<div class="muted">An empty bound is no bound. "Over" leaves the value itself out, "up to" takes it in. Years since a cutting or a disturbance: 99 where none is on record.</div></div>`;
   }
   function table(a, i) {
@@ -105,7 +128,9 @@ const RxUI = (() => {
     const c = shown(a), cl = classOf(a, c), rs = cl.rules || [], mine = !!(a.rules && a.rules[c]);
     const kindCell = (r, j, k) => {
       const x = +((r.cut_a_year_pct || {})[k] || 0), m = (r.removal || {})[k] || {};
-      return `<td><input type="number" class="num rxn" min="0" max="100" step="0.1" value="${g(x)}" data-rx="rate" data-k="${k}" data-i="${i}" data-r="${j}" title="${k}: per cent of such stands cut in a year">` +
+      const rate = `<td><input type="number" class="num rxn" min="0" max="100" step="0.1" value="${g(x)}" data-rx="rate" data-k="${k}" data-i="${i}" data-r="${j}" title="${k}: the yearly chance of such a cutting, per cent (a stand is cut within t years with probability 1 − exp(−rate × t))">`;
+      if (k === 'clearcut') return rate + `<div class="rxtake muted" title="every tree is taken; the stand starts again, planted or left to seed in (below)">clears the stand</div></td>`;
+      return rate +
         `<div class="rxtake">takes <input type="number" class="num rxn" min="0" max="100" step="1" value="${m.share_of_basal_area == null ? '' : g(100 * m.share_of_basal_area)}" data-rx="share" data-k="${k}" data-i="${i}" data-r="${j}" title="${k}: per cent of the basal area of the trees of 5 in and more that is removed">%` +
         ` <select data-rx="from" data-k="${k}" data-i="${i}" data-r="${j}" title="which trees go first">${opt([['below', 'from below'], ['across', 'across'], ['above', 'from above']], m.from || 'across')}</select></div></td>`;
     };
@@ -127,11 +152,11 @@ const RxUI = (() => {
     const last = rs.length && Object.keys(rs[rs.length - 1].if || {}).length ? '<div class="rxwarn">The last rule has conditions: a stand that meets no rule is not cut.</div>' : '';
     return `<div class="rxbox">
       <div class="rxhead"><b>Rules of ${esc(c)}</b>${many(a) ? ` <select data-rx="view" data-i="${i}" title="the owner class whose rules are shown">${opt(OWNERS.slice(0, 5), c)}</select>` : ''}
-        <span class="muted">a stand takes the <b>first</b> rule it meets · per kind: % of such stands cut in a year, and what the cutting takes${mine ? ' · <b>changed for this run</b>' : ' · as fitted'}</span>
+        <span class="muted">a stand takes the <b>first</b> rule it meets · per kind: the yearly chance of a cutting (%), and what the cutting takes${mine ? ' · <b>changed for this run</b>' : ' · as fitted'}</span>
         <span class="sp"></span><button class="mini" data-rx="add" data-i="${i}">+ rule</button>${mine ? `<button class="mini" data-rx="reset" data-i="${i}" title="drop this run's changes to this owner class">back to the fitted rules</button>` : ''}</div>
-      <table class="rxtab"><tr><th>#</th><th>rule</th><th>if the stand is</th>${KINDS.map(k => `<th>${k}<br><span class="muted">% a year</span></th>`).join('')}<th>fitted on</th><th></th></tr>${rows}</table>${last}
+      <table class="rxtab"><tr><th>#</th><th>rule</th><th>if the stand is</th>${KINDS.map(k => `<th>${k}<br><span class="muted">chance a year, %</span></th>`).join('')}<th>fitted on</th><th></th></tr>${rows}</table>${last}
       <div class="rxplant"><b>After a clearcut, planted:</b> ${pin('softwood before')} ${pin('hardwood before')} <span class="muted">· ${FILE.planting_defaults.trees_per_acre} trees an acre at ${FILE.planting_defaults.survival_percent} % survival (assumed)</span></div>
-      <div class="muted">Fitted to FIA remeasurements (${esc(REGION[FILE.region] || FILE.region)}). Owner classes of private land from the Forest Service's ownership map (circa ${esc(String(FILE.owner_raster))}). A run of the fitted rules removes about 0.8 of the volume FIA reports as cut in Florida and 0.75 in Georgia; "× rate" scales every rate.</div></div>`;
+      <div class="muted">Fitted to FIA remeasurements (${esc(REGION[FILE.region] || FILE.region)}). Owner classes of private land from the Forest Service's ownership map (circa ${esc(String(FILE.owner_raster))}). A run of the fitted rules removes about 0.78 of the volume FIA reports as cut in Florida and 0.76 in Georgia; "× rate" scales every rate.</div></div>`;
   }
   function row(a, i) {
     load(() => window.renderActions && window.renderActions());
@@ -141,11 +166,12 @@ const RxUI = (() => {
       ${a.owner === 'recorded' ? `<label>private is</label><select data-b="private_class" data-i="${i}">${opt(OWNERS.slice(0, 2), a.private_class || 'family')}</select>` : ''}
       ${a.owner === 'map' ? `<label>federal is</label><select data-b="federal_class" data-i="${i}" title="the map knows federal land as one class: which federal rules apply">${opt([['national forest', 'national forest'], ['other federal', 'other federal']], a.federal_class || 'national forest')}</select>` : ''}
       <label title="reserved land: withdrawn by law from timber production; not cut"><input type="checkbox" data-b="reserved" data-i="${i}"${a.reserved ? ' checked' : ''}> reserved</label>
-      <label>× rate</label><input type="number" class="num" min="0.1" max="10" step="0.1" value="${a.multiplier}" data-b="multiplier" data-i="${i}" title="multiply every rate (1 = as in the rules)">
-      <label>runs</label><input type="number" class="num" min="1" max="30" step="1" value="${a.replicates}" data-b="replicates" data-i="${i}" title="which stand is cut is drawn at random: the result is the mean of this many runs">
+      <label>× rate</label><input type="number" class="num" min="0.1" max="10" step="0.1" value="${esc(String(a.multiplier))}" data-b="multiplier" data-i="${i}" title="multiply every rate (1 = as in the rules)">
+      <label>runs</label><input type="number" class="num" min="1" max="30" step="1" value="${esc(String(a.replicates))}" data-b="replicates" data-i="${i}" title="which stand is cut is drawn at random: the result is the mean of this many runs">
       <button class="mini" data-rx="toggle" data-i="${i}">${ui.open[i] ? 'hide the rules' : 'show / change the rules'}</button>
       <button class="rm" data-rm="${i}" title="remove">×</button>
       <div class="baunote">Experimental. At the start of every cycle each stand takes the first rule of its owner class that it meets and is cut, or not, at that rule's yearly rates; a clearcut stand is planted or left to seed in as the inventory records for such stands.</div>
+      ${a.owner === 'map' && !OWNER_MAP ? '<div class="rxwarn">The ownership map is not on this server: choose an owner class.</div>' : ''}
       ${ui.open[i] ? table(a, i) : ''}`;
   }
   function bind(host, plan, render) {
@@ -156,7 +182,7 @@ const RxUI = (() => {
       const act = {
         toggle: () => { ui.open[i] = !ui.open[i]; }, view: () => { a.view_class = inp.value; delete ui.cond[i]; },
         cond: () => { ui.cond[i] = ui.cond[i] === j ? undefined : j; },
-        add: () => { const rs = own(a, c).rules; rs.splice(Math.max(rs.length - 1, 0), 0, { name: 'new ' + (rs.length + 1), if: { stand_age: { over: 0 } }, cut_a_year_pct: Object.fromEntries(KINDS.map(k => [k, 0])), removal: Object.fromEntries(KINDS.map(k => [k, { share_of_basal_area: k === 'clearcut' ? 1 : 0.4, from: k === 'clearcut' ? 'across' : 'below' }])), source: 'edited' }); ui.cond[i] = rs.length - 2; },
+        add: () => { const rs = own(a, c).rules; rs.splice(Math.max(rs.length - 1, 0), 0, { name: (() => { let n = rs.length + 1; while (rs.some(r => r.name === 'new ' + n)) n++; return 'new ' + n; })(), if: { stand_age: { over: 0 } }, cut_a_year_pct: Object.fromEntries(KINDS.map(k => [k, 0])), removal: Object.fromEntries(KINDS.map(k => [k, { share_of_basal_area: k === 'clearcut' ? 1 : 0.4, from: k === 'clearcut' ? 'across' : 'below' }])), source: 'edited' }); ui.cond[i] = rs.length - 2; },
         reset: () => { delete a.rules[c]; if (!Object.keys(a.rules).length) delete a.rules; delete ui.cond[i]; },
         up: () => { const rs = own(a, c).rules; [rs[j - 1], rs[j]] = [rs[j], rs[j - 1]]; delete ui.cond[i]; }, down: () => { const rs = own(a, c).rules; [rs[j + 1], rs[j]] = [rs[j], rs[j + 1]]; delete ui.cond[i]; },
         del: () => { own(a, c).rules.splice(j, 1); delete ui.cond[i]; },
@@ -167,6 +193,7 @@ const RxUI = (() => {
         co: () => bound(rule(), inp.dataset.f, 'over', inp.value), cu: () => bound(rule(), inp.dataset.f, 'up_to', inp.value),
         cp: () => { const r = rule(); r.if = r.if || {}; if (inp.value === '') delete r.if.planted; else r.if.planted = inp.value === '1'; },
         cm: () => { const r = rule(), f = inp.dataset.f; r.if = r.if || {}; const old = r.if[f] || {}, names = old.in || old.not_in || []; if (inp.value === '') delete r.if[f]; else r.if[f] = { [inp.value]: names }; },
+        ct: () => { const r = rule(), o = r.if.forest_type || { in: [] }, m = o.in ? 'in' : 'not_in', n = inp.dataset.n; r.if.forest_type = { [m]: inp.checked ? (o[m] || []).filter(x => x !== n).concat([n]) : (o[m] || []).filter(x => x !== n) }; r.source = edited(r) ? 'edited' : 'fitted'; },
         cl: () => { const r = rule(), f = inp.dataset.f, o = r.if[f] || {}, m = o.in ? 'in' : 'not_in'; r.if[f] = { [m]: inp.value.split(';').map(s => s.trim()).filter(Boolean) }; },
         plant: () => { const p = own(a, c); p.planting = p.planting || {}; const b = inp.dataset.f; if (inp.value === '') p.planting[b] = null; else p.planting[b] = Object.assign({ species: (FILE.owner_classes[c].planting[b] || FILE.owner_classes[c].planting.all || { species: { 131: 1 } }).species }, p.planting[b] || {}, { share_planted: +inp.value / 100 }); },
       }[what];
@@ -191,14 +218,15 @@ const RxUI = (() => {
     }).join('');
     const s = b.settings || {}, m = b.model || {}, at = b.acres_by_rule_at_start || {}, cut = b.cut_by_rule || {}, yrs = b.cycles.length * P;
     const names = Object.keys(at).sort((x, y) => at[y] - at[x]);
-    const byRule = names.length ? `<table class="bautab"><tr><th>rule at the start</th><th>acres</th><th>acres cut over ${yrs} yr${n > 1 ? ' (mean)' : ''}</th><th>cut a year</th></tr>` +
-      names.map(r => `<tr><td>${esc(r)}</td><td>${f(at[r])}</td><td>${cut[r] ? f(cut[r].acres) : '0'}</td><td>${cut[r] && at[r] > 0 ? (100 * cut[r].acres / at[r] / yrs).toFixed(2) + ' %' : '–'}</td></tr>`).join('') +
-      Object.keys(cut).filter(r => !(r in at)).map(r => `<tr><td>${esc(r)} <span class="muted">(stands that came to it later)</span></td><td>–</td><td>${f(cut[r].acres)}</td><td>–</td></tr>`).join('') + '</table>' : '';
-    const ed = Object.keys(m.edited || {}).map(c => `${c}: ${(m.edited[c] || []).join(', ')}`).join('; ');
+    const byRule = names.length ? `<table class="bautab"><tr><th>rule</th><th title="the acres whose stands met this rule when the run began">acres in it at the start</th><th title="the acres this rule cut, whatever rule the stand met at the start: stands move between rules as they grow, are cut and are planted">acres it cut over ${yrs} yr${n > 1 ? ' (mean)' : ''}</th></tr>` +
+      names.map(r => `<tr><td>${esc(r)}</td><td>${f(at[r])}</td><td>${cut[r] ? f(cut[r].acres) : '0'}</td></tr>`).join('') +
+      Object.keys(cut).filter(r => !(r in at)).map(r => `<tr><td>${esc(r)} <span class="muted">(no stand in it at the start)</span></td><td>–</td><td>${f(cut[r].acres)}</td></tr>`).join('') + '</table>' : '';
+    const ch = m.changed || {};
+    const ed = [...new Set(Object.keys(m.edited || {}).concat(Object.keys(ch)))].map(c => `${c}: ${(m.edited && m.edited[c] || []).concat(ch[c] || []).join(', ')}`).join('; ');
     return `<b>Harvest prescriptions (experimental)</b>: acres cut per cycle${n > 1 ? `, mean of ${n} runs (least–most)` : ', one run'}
       <table class="bautab"><tr><th>years</th>${ks.map(k => `<th>${esc(k)}</th>`).join('')}<th>area cut per year</th></tr>${rows}</table>${byRule}
       <div class="muted">of ${f(area)} simulated acres · owner: ${s.owner === 'map' ? 'from the ownership map' + (Object.keys(b.acres_by_owner || {}).length ? ' (' + Object.keys(b.acres_by_owner).sort((x, y) => b.acres_by_owner[y] - b.acres_by_owner[x]).map(o => `${esc(o)} ${f(b.acres_by_owner[o])} ac`).join(', ') + ')' : '') : esc(String(s.owner))}${s.owner === 'recorded' ? ` (private as ${esc(String(s.private_class))})` : ''}${s.reserved === true ? ', reserved' : ''}${s.multiplier && s.multiplier !== 1 ? ` × ${s.multiplier}` : ''}
         · rules of ${esc(String(REGION[m.region] || m.region || ''))}${ed ? ` · <b>changed for this run</b>: ${esc(ed)}` : ' · as fitted'}</div>`;
   }
-  return { fresh, row, bind, problem, summary, resultHTML, methodSelect, condText, edited, _state: () => ({ FILE, FILE_ERR }) };
+  return { fresh, row, bind, problem, summary, resultHTML, methodSelect, condText, edited, changes, _state: () => ({ FILE, FILE_ERR, OWNER_MAP }) };
 })();
