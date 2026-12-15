@@ -20,6 +20,10 @@ check("plot records carry the owner class, and none without one", all(r -> r["ow
 box(lon, lat, d) = FE.Aoi.geom_from_geojson("""{"type":"Polygon","coordinates":[[[$(lon-d),$(lat-d)],[$(lon+d),$(lat-d)],[$(lon+d),$(lat+d)],[$(lon-d),$(lat+d)],[$(lon-d),$(lat-d)]]]}""")
 recs2 = FE.PanEngine._plot_records(["a", "b"], Dict("a" => 1.0, "b" => 2.0), Dict("a" => (l4 = "8.3.5.65g", lon = -83.0, lat = 31.0, site_class = 5), "b" => (l4 = "8.3.5.65g", lon = -83.0, lat = 31.0, site_class = nothing)))
 check("plot records carry the ground's site class where the map gives one, and none where it does not", recs2[1]["site_class"] == 5 && recs2[1]["l4"] == "8.3.5.65g" && !haskey(recs2[2], "site_class") && !haskey(recs[1], "site_class"))
+let k = "test-twice", apps = Dict{String,Any}()
+    r1 = FE._add_source!((id = k, n = 1), "first", apps); r2 = FE._add_source!((id = k, n = 2), "second", apps)
+    check("a second source folder with an id already loaded is left out; the first stays", r1 && !r2 && apps[k].n == 1 && length(apps) == 1, (r1, r2))
+end
 if isfile(FE.SITE_TIF[])
     sc = FE._map_site(box(-83.25, 31.45, 0.02)); check("the site class of a box of south Georgia forest is a class 1 to 7", sc isa Int && 1 <= sc <= 7, sc)
     check("far outside the map: no site class", FE._map_site(box(-100.0, 45.0, 0.01)) === nothing)

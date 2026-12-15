@@ -887,12 +887,23 @@ function _climate_preview_response(geom5070, climate, start_year, years)
     PanEngine.pan_climate_preview(cns, acres, climate; start_year = start_year, years = years, sites = _plot_sites(geom5070, tm2cn))
 end
 
+"""A source enters under its id once: a second folder with an id already there is left out with a warning (the first by name stays). Two
+folders of one id once let a kept copy stand in for the product without a word."""
+function _add_source!(a, dir, apps = APPS)
+    if haskey(apps, a.id)
+        @warn "raster vegetation source left out: its id is already loaded from another folder" id = a.id dir = dir
+        return false
+    end
+    apps[a.id] = a; true
+end
+
 function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     APP[] = app
     for dir in raster_source_dirs(), d in (isdir(dir) ? sort(readdir(dir; join = true)) : String[])     # the raster vegetation sources beside TreeMap (standmap g31_fe_raster.py, g33_unit_stats.py)
         isfile(joinpath(d, "source.json")) || continue
         try
-            a = init_raster_source(d); APPS[a.id] = a; @info "raster vegetation source" id = a.id dir = d ids = (a.units === nothing ? length(a.st.by_tm) : a.units.n)
+            a = init_raster_source(d)
+            _add_source!(a, d) && @info "raster vegetation source" id = a.id dir = d ids = (a.units === nothing ? length(a.st.by_tm) : a.units.n)
         catch e
             @warn "raster vegetation source not loaded" dir = d exception = e
         end
