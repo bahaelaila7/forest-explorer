@@ -125,7 +125,8 @@ function attr_valfn(app::App, attr::AbstractString)
     f = spec.field
     if app.units !== nothing                                   # a micro-stand's attribute: a column of its statistics (an attribute it does not hold: none)
         u = app.units; col = findfirst(==(uppercase(String(f))), u.attr_names); col === nothing && return tm -> NaN
-        return tm -> (1 <= tm <= u.n ? Float64(@inbounds u.attrs[col, tm]) : NaN)
+        zero0 = uppercase(String(f)) in ("BALIVE", "TPA_LIVE")             # bare forest land (number 0): no basal area and no stems; a diameter or a height it has none
+        return tm -> (1 <= tm <= u.n ? Float64(@inbounds u.attrs[col, tm]) : (tm == 0 && zero0) ? 0.0 : NaN)
     end
     st = app.st
     return tm -> begin

@@ -50,12 +50,7 @@ async function boot() {
   SOURCES = meta.sources||[];
   [...el('source').options].forEach((o,i)=>{ if(SOURCES[i]&&SOURCES[i].raster) o.textContent += ' — wall to wall (new)'; });
   el('source').addEventListener('change', e => setDataSource(e.target.value));
-  const landSrc = SOURCES.find(s => s.land);                    // a source that holds the forest-land classes of its ground
-  if (landSrc) {
-    el('bareRow').hidden = false; el('bareHint').hidden = false; const ha = landSrc.land.hectares || {};
-    el('bareHint').textContent = `Forest land cleared in the last four years on record and not turned into developed or farm land: no trees yet, eligible for planting. ${landSrc.name}: ${Math.round(ha['2'] || 0).toLocaleString()} ha (forest land with trees: ${Math.round(ha['1'] || 0).toLocaleString()} ha). Zoom in to see small patches.`;
-    el('showBare').onchange = e => setBareVisible(e.target.checked, landSrc.id);
-  }
+  if (SOURCES.some(s => s.land)) { el('bareRow').hidden = false; el('bareHint').hidden = false; el('showBare').onchange = () => updateBare(); updateBare(false); }
   const src0=(meta.sources||[])[0], eng0=(meta.engines||[])[0];
   el('subline').textContent = [src0&&src0.detail, eng0&&('engine: '+eng0.name)].filter(Boolean).join(' · ');
 
@@ -178,6 +173,13 @@ function setBasemap(key){
 let dataSource = '', SOURCES = [];
 const sourceInfo = () => SOURCES.find(s => s.id === dataSource) || SOURCES[0] || {};
 const tileUrl = a => `/tiles/${a}/{z}/{x}/{y}.png` + (dataSource ? '?source=' + encodeURIComponent(dataSource) : '');
+// The bare layer is the SELECTED source's forest-land classes (its own year and rule); a source without them shows a statistics source's, else any source's.
+function landSource(){ const cur = sourceInfo(); return (cur && cur.land) ? cur : (SOURCES.find(s => s.land && s.kind === 'units') || SOURCES.find(s => s.land)); }
+function updateBare(layer = true){                              // layer false: the caption alone (before the map is there)
+  const landSrc = landSource(); if (!landSrc) return; const ha = landSrc.land.hectares || {};
+  el('bareHint').textContent = `Forest land cleared in the last four years on record and not turned into developed or farm land: no trees yet, eligible for planting. ${landSrc.name}: ${Math.round(ha['2'] || 0).toLocaleString()} ha (forest land with trees: ${Math.round(ha['1'] || 0).toLocaleString()} ha). Zoom in to see small patches.` + (landSrc.land.rule ? ' Rule: ' + landSrc.land.rule + '.' : '');
+  if (layer) setBareVisible(el('showBare').checked, landSrc.id);
+}
 function setDataSource(id){
   const next = (SOURCES[0] && id === SOURCES[0].id) ? '' : id;
   if (next === dataSource) return;
@@ -186,7 +188,7 @@ function setDataSource(id){
   [...el('attr').options].forEach(o => { o.disabled = !!info.attrs && !info.attrs.includes(o.value); });   // a statistics source holds some attributes only
   if (info.attrs && !info.attrs.includes(curAttr)) { curAttr = info.attrs.includes('balive') ? 'balive' : info.attrs[0]; el('attr').value = curAttr; if (attrs[curAttr]) updateLegend(); }
   if (info.raster && !el('showAttr').checked) el('showAttr').checked = true;       // a new layer is chosen to be seen
-  swapTiles();
+  swapTiles(); if (!el('bareRow').hidden) updateBare();
   if (info.pan_only && typeof PanUI !== 'undefined' && !PanUI.isPan()) {                            // stand tables, not FIA plots: the Pan engines
     const o = [...el('engine').options].find(x => x.value.startsWith('pan-') && !x.disabled); if (o) PanUI.setEngine(o.value, true);
   }
