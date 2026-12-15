@@ -33,7 +33,7 @@ COUNTIES = [dict(geoid='12003', name='Baker', state='FL', bounds=[-82.46, 30.14,
 
 def layer(c):
     w, s, e, n = c['bounds']; mx, my = (w + e) / 2, (s + n) / 2; sq = lambda x0, y0, x1, y1: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]
-    feat = lambda k, ring: dict(type='Feature', geometry=dict(type='Polygon', coordinates=ring), properties=dict(stand_id=int(c['geoid']) * 1_000_000 + k, county=c['geoid'], status=1, area_ha=12.5 * k, AE_BA=80.0, AE_TPA=300.0, AE_QMD=7.0, AE_SOFT=0.6, AE_DOM='PITA', AE_AGE=31.5, AE_PLANTED=0.42, AE_TYPE='Loblolly / shortleaf pine group', lon=mx, lat=my))
+    feat = lambda k, ring: dict(type='Feature', geometry=dict(type='Polygon', coordinates=ring), properties=dict(stand_id=int(c['geoid']) * 1_000_000 + k, county=c['geoid'], status=1, area_ha=12.5 * k, AE_BA=80.0, AE_TPA=300.0, AE_QMD=7.0, AE_SOFT=0.6, AE_DOM='PITA', AE_AGE=31.5, AE_AGE_FROM=('cleared' if k == 2 else 'bank'), AE_PLANTED=0.42, AE_TYPE='Loblolly / shortleaf pine group', lon=mx, lat=my))
     return dict(type='FeatureCollection', features=[feat(1, sq(mx - 0.05, my - 0.05, mx, my)), feat(2, sq(mx, my, mx + 0.05, my + 0.05))])
 
 
@@ -84,7 +84,7 @@ with sync_playwright() as p:
     check('the stands are drawn and found on the map by their region ids', r == [12003000001], r)
     pg.mouse.click(pt[0] + pg.evaluate("map.getCanvas().getBoundingClientRect().left"), pt[1] + pg.evaluate("map.getCanvas().getBoundingClientRect().top")); time.sleep(1.0)
     pop = pg.inner_text('.stpop') if pg.query_selector('.stpop') else ''
-    check('a stand\'s popup shows its age, its chance of being planted and, to look at, its forest type', 'Stand 12003000001' in pop and '31.5 yr' in pop and '42 %' in pop and 'a harvest run draws the origin' in pop and 'Loblolly' in pop and 'not given to the engines' in pop, pop[-330:].replace('\n', ' | '))
+    check('a stand\'s popup shows its age, its chance of being planted and, to look at, its forest type', 'Stand 12003000001' in pop and '31.5 yr' in pop and 'bank-weighted' in pop and '42 %' in pop and 'a harvest run draws the origin' in pop and 'Loblolly' in pop and 'not given to the engines' in pop, pop[-330:].replace('\n', ' | '))
     pg.select_option('#stArea', 'county:12999'); pg.wait_for_function("document.getElementById('stStatus').textContent.includes('error')", timeout=30000)
     check('a county of the index without a layer: an error is shown, the page goes on', 'error' in status() and not pg.evaluate("document.getElementById('stOn').checked"), status())
     INDEX = False
