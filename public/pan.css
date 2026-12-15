@@ -77,6 +77,13 @@
 .rxc .num { width: 56px; }
 .rxlist { width: 220px; }
 .rxplant { margin: 6px 0 2px; }
+.rxset.on { font-weight: 700; border-color: currentColor; }
+.rxfacbox { margin: 6px 0 2px; }
+.rxfac { margin-top: 4px; }
+.rxfacs { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; }
+.rxf { white-space: nowrap; }
+.rxf.rxed { background: rgba(245, 158, 11, 0.18); border-radius: 3px; }
+.rxf input { width: 58px; }
 .rxwarn { margin: 4px 0; color: #b45309; }
 .rxtypes { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; }
 .rxtypes label { font-weight: normal; white-space: nowrap; }
