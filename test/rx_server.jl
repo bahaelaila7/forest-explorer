@@ -11,7 +11,8 @@ check(name, ok, detail = "") = (println(ok ? "PASS " : "FAIL ", name, detail == 
 p = FE.PanEngine.rx_rules_path(); j = isfile(p) ? JSON3.read(read(p, String)) : nothing
 check("the rules file of the Pan checkout", j !== nothing && j.format == "conv-harvest-rx/2" && length(j.owner_classes) == 6 && haskey(j.owner_classes, Symbol("timber investment")), p)
 plan(owner, kind = "rx_harvest") = Dict{String,Any}("cycles" => 2, "period" => 5, "actions" => Any[Dict{String,Any}("kind" => kind, "owner" => owner)])
-check("a plan asks for the ownership map only with prescriptions and owner map", FE._wants_owner_map(plan("map")) && !FE._wants_owner_map(plan("family")) && !FE._wants_owner_map(plan("map", "bau_harvest")) &&
+check("a plan asks for the ownership map only with a harvest generator and owner map", FE._wants_owner_map(plan("map")) && !FE._wants_owner_map(plan("family")) && FE._wants_owner_map(plan("map", "bau_harvest")) &&
+      !FE._wants_owner_map(plan("private", "bau_harvest")) && !FE._wants_owner_map(plan("map", "harvest")) &&
       !FE._wants_owner_map(nothing) && !FE._wants_owner_map(Dict{String,Any}("actions" => Any[])))
 recs = FE.PanEngine._plot_records(["a", "b"], Dict("a" => 1.0, "b" => 2.0), nothing; stand = "7", owner = "corporate")
 check("plot records carry the owner class, and none without one", all(r -> r["owner"] == "corporate" && r["stand"] == "7", recs) && !haskey(FE.PanEngine._plot_records(["a"], Dict("a" => 1.0), nothing)[1], "owner"))

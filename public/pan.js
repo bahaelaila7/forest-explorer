@@ -356,7 +356,8 @@ const PanUI = (() => {
 
   /* ---------------- business-as-usual harvest (Pan src/scenario_bau.jl; conv/DECISIONS.md C18) ---------------- */
   const BAU_OWNERS = [['private', 'private'], ['national forest', 'national forest'], ['other federal', 'other federal'],
-                      ['state and local', 'state and local'], ['recorded', 'as recorded for each inventory plot']];
+                      ['state and local', 'state and local'], ['recorded', 'as recorded for each inventory plot'],
+                      ['map', 'from the ownership map (each stand its own)']];
   const BAU_LEVELS = [['recent', 'the last five years continue'], ['long_run', 'the long-run level']];
   const BAU_KINDS = ['clearcut', 'thinning', 'other cutting'];
   function newBau() { return { kind: 'bau_harvest', label: 'Business as usual', owner: 'private', reserved: false, level: 'recent', multiplier: 1, replicates: 5 }; }
@@ -366,13 +367,14 @@ const PanUI = (() => {
   }
   function bauProblem(a) {
     if (!BAU_OWNERS.some(o => o[0] === a.owner)) return 'choose an owner';
+    if (a.owner === 'map' && !RxUI._state().OWNER_MAP) return 'the ownership map is not on this server: choose an owner';
     if (!(a.multiplier > 0 && a.multiplier <= 10)) return 'the rate multiplier must be above 0 and at most 10';
     if (!(Number.isInteger(a.replicates) && a.replicates >= 1 && a.replicates <= 30)) return 'runs must be a whole number from 1 to 30';
     return '';
   }
   function bauSummary(a) {
     if (a.kind === 'rx_harvest') return RxUI.summary(a);
-    return `business as usual (harvest model): ${a.owner === 'recorded' ? 'recorded owners' : a.owner}${a.reserved ? ', reserved' : ''}, ` +
+    return `business as usual (harvest model): ${a.owner === 'recorded' ? 'recorded owners' : a.owner === 'map' ? 'owners from the map' : a.owner}${a.reserved ? ', reserved' : ''}, ` +
       `${a.level === 'long_run' ? 'long-run level' : 'recent level'}${a.multiplier !== 1 ? ` × ${a.multiplier}` : ''}, ${a.replicates} run${a.replicates === 1 ? '' : 's'}`;
   }
   function bauRow(a, i) {
@@ -380,7 +382,8 @@ const PanUI = (() => {
     const opt = (items, sel) => items.map(([v, t]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${t}</option>`).join('');
     return `<span class="tag harvest" title="Stands are cut at the yearly rates of the harvest survival model fitted to the forest inventory (FIA, eight southern States)">Business as usual</span>
       ${RxUI.methodSelect(a, i)}
-      <label>owner</label><select data-b="owner" data-i="${i}" title="who owns the land: private land is cut far more often than public land. 'As recorded' takes each inventory plot's own owner, which is the owner of the plot the vegetation was taken from, not of this place.">${opt(BAU_OWNERS, a.owner)}</select>
+      <label>owner</label><select data-b="owner" data-i="${i}" title="who owns the land: private land is cut far more often than public land. 'As recorded' takes each inventory plot's own owner, which is the owner of the plot the vegetation was taken from, not of this place. 'From the ownership map' reads the owner of each stand's own ground (family, corporate and timber-investment land are all private to this model).">${opt(BAU_OWNERS, a.owner)}</select>
+      ${a.owner === 'map' ? `<label>federal is</label><select data-b="federal_class" data-i="${i}" title="the map knows federal land as one class: which federal owner this model takes it for">${opt([['national forest', 'national forest'], ['other federal', 'other federal']], a.federal_class || 'national forest')}</select>` : ''}
       <label title="reserved land: withdrawn by law from timber production"><input type="checkbox" data-b="reserved" data-i="${i}"${a.reserved ? ' checked' : ''}> reserved</label>
       <label>years ahead</label><select data-b="level" data-i="${i}" title="the general level of cutting in the simulated years: that of the last five fitted years, or the average of all the fitted years">${opt(BAU_LEVELS, a.level)}</select>
       <label>× rate</label><input type="number" class="num" min="0.1" max="10" step="0.1" value="${a.multiplier}" data-b="multiplier" data-i="${i}" title="multiply every rate (1 = as fitted; 1.2 = a fifth more cutting)">
@@ -400,7 +403,7 @@ const PanUI = (() => {
     const s = b.settings || {}, m = b.model || {};
     return `<b>Business-as-usual harvest (experimental)</b>: acres cut per cycle${n > 1 ? `, mean of ${n} runs (least–most)` : ', one run'}
       <table class="bautab"><tr><th>years</th><th>clearcut</th><th>thinning</th><th>other cutting</th><th>area cut per year</th></tr>${rows}</table>
-      <div class="muted">of ${f(area)} simulated acres · owner: ${esc(String(s.owner))}${s.reserved === true ? ', reserved' : ''} · ${s.level === 'long_run' ? 'long-run level' : 'level of the last five fitted years'}${s.multiplier && s.multiplier !== 1 ? ` × ${s.multiplier}` : ''}
+      <div class="muted">of ${f(area)} simulated acres · owner: ${s.owner === 'map' ? 'from the ownership map' : esc(String(s.owner))}${s.reserved === true ? ', reserved' : ''} · ${s.level === 'long_run' ? 'long-run level' : 'level of the last five fitted years'}${s.multiplier && s.multiplier !== 1 ? ` × ${s.multiplier}` : ''}
         · model fitted on ${(m.intervals || 0).toLocaleString()} inventory intervals (${esc((m.states || []).join(', '))}), ${esc(String(m.made || ''))}</div>`;
   }
   function showBau(d) {
@@ -497,11 +500,13 @@ const PanUI = (() => {
       if (f === 'method') {                                          // the survival model or the prescriptions: the settings they share are kept
         if (inp.value === a.kind) return;
         plan.actions[+inp.dataset.i] = inp.value === 'rx_harvest' ? RxUI.fresh(a)
-          : Object.assign(newBau(), { reserved: !!a.reserved, multiplier: a.multiplier, replicates: a.replicates, owner: ['family', 'corporate', 'timber investment', 'map'].includes(a.owner) ? 'private' : a.owner });
+          : Object.assign(newBau(), { reserved: !!a.reserved, multiplier: a.multiplier, replicates: a.replicates, owner: ['family', 'corporate', 'timber investment'].includes(a.owner) ? 'private' : a.owner },
+                          a.owner === 'map' ? { federal_class: a.federal_class || 'national forest' } : {});
         renderActions(); return;
       }
       a[f] = f === 'reserved' ? inp.checked : (f === 'multiplier' || f === 'replicates') ? +inp.value : inp.value;
       if (a.kind === 'rx_harvest' && f === 'owner') { delete a.view_class; renderActions(); }          // another owner class: its rules
+      if (a.kind === 'bau_harvest' && f === 'owner') { if (a.owner === 'map') a.federal_class = a.federal_class || 'national forest'; else delete a.federal_class; renderActions(); }
     }));
     RxUI.bind(host, plan, renderActions);
   }

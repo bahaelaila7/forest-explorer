@@ -294,12 +294,12 @@ end)
 const OWNER_CLASS = Dict{UInt32,String}(0 => "unknown forest", 3 => "family", 4 => "corporate", 5 => "tribal", 6 => "federal", 7 => "state and local", 8 => "state and local",
                                         9 => "timber investment")   # 1 non-forest, 2 water, 255 no data: not counted
 
-"The plan asks for the owner class of the ground itself: a harvest-prescriptions action with owner \"map\"."
-_wants_owner_map(raw_plan) = raw_plan !== nothing && any(a -> get(a, "kind", "") == "rx_harvest" && get(a, "owner", "") == "map", get(raw_plan, "actions", Any[]))
+"The plan asks for the owner class of the ground itself: a harvest generator (the prescriptions or the survival model) with owner \"map\"."
+_wants_owner_map(raw_plan) = raw_plan !== nothing && any(a -> get(a, "kind", "") in ("rx_harvest", "bau_harvest") && get(a, "owner", "") == "map", get(raw_plan, "actions", Any[]))
 
 "A polygon's owner class: the class of most of its forest pixels on the ownership map (a tie: the first by name); \"unknown\" where the map has no forest."
 function _map_owner(geom5070)
-    isfile(OWNER_TIF[]) || error("the ownership map is not on this server ($(OWNER_TIF[]); FE_OWNER_TIF names another). Choose an owner class in the prescriptions instead.")
+    isfile(OWNER_TIF[]) || error("the ownership map is not on this server ($(OWNER_TIF[]); FE_OWNER_TIF names another). Choose an owner in the harvest generator instead.")
     n = Dict{String,Int}()
     for (v, c) in Raster.aoi_tally(Raster.RasterCtx(OWNER_TIF[]), geom5070)
         k = get(OWNER_CLASS, v, nothing); k === nothing && continue

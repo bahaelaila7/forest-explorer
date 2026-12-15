@@ -128,6 +128,17 @@ with sync_playwright() as p:
     check('back to the fitted rules: the plan carries none', 'rules' not in A() and not any(x['ed'] for x in rows()) and len(rows()) == len(fam))
     pg.select_option('[data-b=method]', 'bau_harvest'); time.sleep(0.3)
     check('back to the survival model: recorded owners kept', A()['kind'] == 'bau_harvest' and A()['owner'] == 'recorded')
+    # the survival model with the owner from the ownership map
+    pg.select_option('[data-b=owner]', 'map'); time.sleep(0.3); a = A()
+    check('the survival model takes the owner from the ownership map: federal land is named, the summary says so, the plan is sound',
+          a['owner'] == 'map' and a['federal_class'] == 'national forest' and pg.evaluate("!!document.querySelector('[data-b=federal_class]')") and 'owners from the map' in pg.evaluate('PanUI.bauSummary(plan.actions[0])')
+          and pg.evaluate('PanUI.bauProblem ? PanUI.bauProblem(plan.actions[0]) : ""') == '', a)
+    pg.select_option('[data-b=federal_class]', 'other federal'); time.sleep(0.2); pg.select_option('[data-b=method]', 'rx_harvest'); time.sleep(0.3); a = A()
+    check('to the prescriptions: the map stays the owner', a['kind'] == 'rx_harvest' and a['owner'] == 'map')
+    pg.select_option('[data-b=method]', 'bau_harvest'); time.sleep(0.3); a = A()
+    check('back again: the survival model keeps the map', a['kind'] == 'bau_harvest' and a['owner'] == 'map' and a.get('federal_class') in ('national forest', 'other federal'), a)
+    pg.select_option('[data-b=owner]', 'recorded'); time.sleep(0.3)
+    check('another owner: no federal class travels with the plan', 'federal_class' not in A() and not pg.evaluate("!!document.querySelector('[data-b=federal_class]')"))
     # a result
     log = {'generator': 'prescriptions', 'kinds': ['clearcut', 'thinning', 'partial', 'other cut'], 'replicates': 2, 'period': 5, 'area_acres': 1000.0, 'units': 40,
            'cycles': [{'cycle': 0, 'acres': {'clearcut': 50, 'thinning': 30, 'partial': 5, 'other cut': 0}, 'acres_min': {'clearcut': 40, 'thinning': 20, 'partial': 0, 'other cut': 0}, 'acres_max': {'clearcut': 60, 'thinning': 40, 'partial': 10, 'other cut': 0}}],
