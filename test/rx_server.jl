@@ -1,0 +1,43 @@
+# The server's side of the harvest prescriptions, checked without a server: the rules file is found, a plan's wish for the ownership map is seen,
+# a polygon's owner class is read from the ownership raster (against counts given in OWNER_EXPECT, from Python), the plot records carry it, and
+# the stands' logs merge. Exit code 0 and RX_SERVER_DONE: passed.
+#   julia --project=apps/forest-explorer --threads=1 apps/forest-explorer/test/rx_server.jl
+#   OWNER_EXPECT = "lon,lat,half-width in degrees,class;..." (optional: boxes and the class Python's count gives them)
+using ForestExplorer
+const FE = ForestExplorer
+import JSON3
+fails = 0
+check(name, ok, detail = "") = (println(ok ? "PASS " : "FAIL ", name, detail == "" ? "" : " — $detail"); ok || (global fails += 1))
+p = FE.PanEngine.rx_rules_path(); j = isfile(p) ? JSON3.read(read(p, String)) : nothing
+check("the rules file of the Pan checkout", j !== nothing && j.format == "conv-harvest-rx/2" && length(j.owner_classes) == 5, p)
+plan(owner, kind = "rx_harvest") = Dict{String,Any}("cycles" => 2, "period" => 5, "actions" => Any[Dict{String,Any}("kind" => kind, "owner" => owner)])
+check("a plan asks for the ownership map only with prescriptions and owner map", FE._wants_owner_map(plan("map")) && !FE._wants_owner_map(plan("family")) && !FE._wants_owner_map(plan("map", "bau_harvest")) &&
+      !FE._wants_owner_map(nothing) && !FE._wants_owner_map(Dict{String,Any}("actions" => Any[])))
+recs = FE.PanEngine._plot_records(["a", "b"], Dict("a" => 1.0, "b" => 2.0), nothing; stand = "7", owner = "corporate")
+check("plot records carry the owner class, and none without one", all(r -> r["owner"] == "corporate" && r["stand"] == "7", recs) && !haskey(FE.PanEngine._plot_records(["a"], Dict("a" => 1.0), nothing)[1], "owner"))
+box(lon, lat, d) = FE.Aoi.geom_from_geojson("""{"type":"Polygon","coordinates":[[[$(lon-d),$(lat-d)],[$(lon+d),$(lat-d)],[$(lon+d),$(lat+d)],[$(lon-d),$(lat+d)],[$(lon-d),$(lat-d)]]]}""")
+if isfile(FE.OWNER_TIF[])
+    for s in split(get(ENV, "OWNER_EXPECT", ""), ';'; keepempty = false)
+        lon, lat, d, want = split(s, ','); got = FE._map_owner(box(parse(Float64, lon), parse(Float64, lat), parse(Float64, d)))
+        check("owner class of the box at $lon, $lat", got == want, "$got (Python: $want)")
+    end
+    check("far outside the map: unknown", FE._map_owner(box(-100.0, 45.0, 0.01)) == "unknown")
+else
+    println("NOTE the ownership map is not here (", FE.OWNER_TIF[], "): the lookup is not checked")
+    check("without the map the lookup says so", try FE._map_owner(box(-82.3, 30.3, 0.01)); false catch e; occursin("ownership map", sprint(showerror, e)) end)
+end
+lg(sc) = JSON3.read(JSON3.write(Dict("generator" => "prescriptions", "kinds" => ["clearcut", "thinning", "partial", "other cut"], "replicates" => 2, "period" => 5, "area_acres" => 100.0 * sc, "units" => 4,
+    "model" => Dict("region" => "GAFL"), "settings" => Dict("owner" => "map"), "acres_by_owner" => Dict("family" => 60.0 * sc, "corporate" => 40.0 * sc),
+    "cycles" => [Dict("cycle" => 0, "acres_runs" => Dict("clearcut" => [10.0 * sc, 20.0 * sc], "thinning" => [0.0, 5.0], "partial" => [0.0, 0.0], "other cut" => [1.0, 1.0]),
+                      "units" => Dict("clearcut" => 1.5, "thinning" => 0.5, "partial" => 0.0, "other cut" => 1.0))],
+    "cut_by_rule" => Dict("F1" => Dict("acres" => 15.0 * sc, "units" => 1.5), "F9" => Dict("acres" => 1.0, "units" => 1.0)), "acres_by_rule_at_start" => Dict("F1" => 60.0 * sc, "F9" => 40.0 * sc))))
+m = FE.PanEngine.bau_merge(Any[lg(1), lg(2), nothing]); c = m["cycles"][1]
+check("the stands' prescription logs as one", m["generator"] == "prescriptions" && m["kinds"] == ["clearcut", "thinning", "partial", "other cut"] && m["area_acres"] == 300.0 && c["acres"]["clearcut"] == 45.0 &&
+      c["acres_min"]["clearcut"] == 30.0 && c["acres_max"]["clearcut"] == 60.0 && c["acres"]["other cut"] == 2.0 && m["cut_by_rule"]["F1"]["acres"] == 45.0 && m["cut_by_rule"]["F9"]["units"] == 2.0 &&
+      m["acres_by_rule_at_start"]["F1"] == 180.0 && m["acres_by_owner"] == Dict("family" => 180.0, "corporate" => 120.0))
+old = JSON3.read(JSON3.write(Dict("replicates" => 1, "period" => 5, "area_acres" => 10.0, "units" => 1, "model" => Dict(), "settings" => Dict(),
+    "cycles" => [Dict("cycle" => 0, "acres_runs" => Dict("clearcut" => [1.0], "thinning" => [2.0], "other cutting" => [0.0]), "units" => Dict("clearcut" => 1, "thinning" => 1, "other cutting" => 0))])))
+o = FE.PanEngine.bau_merge(Any[old])
+check("a survival-model log merges as before", o["generator"] == "survival model" && o["kinds"] == ["clearcut", "thinning", "other cutting"] && o["cycles"][1]["acres"]["thinning"] == 2.0 && !haskey(o, "cut_by_rule") &&
+      FE.PanEngine.bau_merge(Any[nothing]) === nothing)
+println("RX_SERVER_DONE ", fails, " failed"); exit(fails == 0 ? 0 : 1)

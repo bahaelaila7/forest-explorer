@@ -145,9 +145,10 @@ function _with_params(f, params_id)
 end
 
 "Plot records for the worker: CN, acres and — when known — the AOI location of its pixels (l4, lon, lat)."
-function _plot_records(cns, acres, sites, cohorts = nothing; stand = nothing)
+function _plot_records(cns, acres, sites, cohorts = nothing; stand = nothing, owner = nothing)
     map(cns) do cn
         d = Dict{String,Any}("cn" => cn, "acres" => Float64(acres[cn]))
+        owner === nothing || (d["owner"] = String(owner))                   # the owner class of this ground, read from the ownership map (harvest prescriptions, owner "map")
         stand === nothing || (d["stand"] = String(stand))                   # the plots of one stand: a business-as-usual harvest cuts them together
         s = sites === nothing ? nothing : get(sites, cn, nothing)
         s === nothing || (d["l4"] = s.l4; d["lon"] = s.lon; d["lat"] = s.lat)
@@ -160,10 +161,10 @@ end
     pan_simulate(cns, acres, plan_json, engine; params_id=nothing, climate=nothing, sites=nothing) -> (Dict{cn => FiaSim.PlotResult}, warnings, engine_info, status_counts)
 """
 function pan_simulate(cns::Vector{String}, acres::AbstractDict, plan, engine::AbstractString; params_id = nothing, climate = nothing,
-                      sites = nothing, cohorts = nothing, stand = nothing)
+                      sites = nothing, cohorts = nothing, stand = nothing, owner = nothing)
     plugin = get(ENGINE_PLUGIN, engine, nothing)
     plugin === nothing && error("unknown Pan engine $engine")
-    plots = _plot_records(cns, acres, sites, cohorts; stand = stand)
+    plots = _plot_records(cns, acres, sites, cohorts; stand = stand, owner = owner)
     prog(d, n) = (FiaSim._PROG.total[] = n; FiaSim._PROG.done[] = d)
     FiaSim._PROG.total[] = 1; FiaSim._PROG.done[] = 0; FiaSim._PROG.running[] = true
     r = try
@@ -202,19 +203,36 @@ end
 
 const BAU_KINDS = ("clearcut", "thinning", "other cutting")
 
+"The harvest prescriptions' rules file of the Pan checkout (Pan src/scenario_rx.jl): what the page shows and a run uses."
+rx_rules_path() = get(ENV, "PAN_RX_RULES", joinpath(pan_repo(), "data", "harvest_rx_gafl.json"))
+
 "The business-as-usual logs of several calls (one per stand) as one: the acres cut are summed run by run, then read as mean, least and most."
 function bau_merge(logs)
     logs = [l for l in logs if l !== nothing]
     isempty(logs) && return nothing
     a = logs[1]; n = Int(a["replicates"])
+    KS = haskey(a, "kinds") ? Tuple(String.(a["kinds"])) : BAU_KINDS            # the log names its own kinds (the prescriptions have four)
     cycles = map(1:length(a["cycles"])) do i
-        runs = Dict(k => [sum(Float64(l["cycles"][i]["acres_runs"][k][r]) for l in logs) for r in 1:n] for k in BAU_KINDS)
+        runs = Dict(k => [sum(Float64(l["cycles"][i]["acres_runs"][k][r]) for l in logs) for r in 1:n] for k in KS)
         Dict{String,Any}("cycle" => Int(a["cycles"][i]["cycle"]), "acres_runs" => runs,
                          "acres" => Dict(k => sum(v) / n for (k, v) in runs), "acres_min" => Dict(k => minimum(v) for (k, v) in runs), "acres_max" => Dict(k => maximum(v) for (k, v) in runs),
-                         "units" => Dict(k => sum(Float64(l["cycles"][i]["units"][k]) for l in logs) for k in BAU_KINDS))
+                         "units" => Dict(k => sum(Float64(l["cycles"][i]["units"][k]) for l in logs) for k in KS))
     end
-    Dict{String,Any}("model" => a["model"], "replicates" => n, "period" => Int(a["period"]), "settings" => a["settings"],
+    out = Dict{String,Any}("model" => a["model"], "replicates" => n, "period" => Int(a["period"]), "settings" => a["settings"], "kinds" => collect(KS),
+                     "generator" => String(get(a, "generator", "survival model")),
                      "area_acres" => sum(Float64(l["area_acres"]) for l in logs), "units" => sum(Int(l["units"]) for l in logs), "cycles" => cycles)
+    if haskey(a, "cut_by_rule")                                               # the prescriptions: by rule, summed over the stands
+        cut = Dict{String,Any}(); at = Dict{String,Float64}()
+        for l in logs
+            for (r, v) in pairs(l["cut_by_rule"]); c = get!(cut, String(r), Dict{String,Any}("acres" => 0.0, "units" => 0.0)); c["acres"] += Float64(v["acres"]); c["units"] += Float64(v["units"]); end
+            for (r, v) in pairs(get(l, "acres_by_rule_at_start", Dict())); at[String(r)] = get(at, String(r), 0.0) + Float64(v); end
+        end
+        out["cut_by_rule"] = cut; out["acres_by_rule_at_start"] = at
+        own = Dict{String,Float64}()
+        for l in logs, (o, v) in pairs(get(l, "acres_by_owner", Dict())); own[String(o)] = get(own, String(o), 0.0) + Float64(v); end
+        out["acres_by_owner"] = own
+    end
+    out
 end
 
 pan_climate_preview(cns, acres, climate; start_year = 2025, years = 100, sites = nothing) =

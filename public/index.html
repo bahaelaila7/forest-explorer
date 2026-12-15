@@ -359,7 +359,7 @@
         <button class="mini" id="addThin">+ Thin / harvest</button>
         <button class="mini" id="addPlant">+ Plant</button>
         <button class="mini" id="addHarvest" hidden title="Pan engines: harvest prescription (selection, removal, stand ranking, replant)">+ Harvest</button>
-        <button class="mini" id="addBau" hidden title="Pan engines: business as usual. Stands are cut at the rates of the harvest survival model fitted to the forest inventory (experimental)">+ Business as usual</button>
+        <button class="mini" id="addBau" hidden title="Pan engines: business as usual. Stands are cut as the forest inventory records it: by the harvest survival model, or by prescriptions (rules by owner class that can be read and changed). Experimental.">+ Business as usual</button>
         <button class="mini" id="savePlan">Save plan</button>
         <button class="mini" id="loadPlan">Load plan</button>
         <input type="file" id="planFile" accept=".json,.geojson" hidden>
@@ -447,6 +447,7 @@
 
 <script>if(/[?&]mock=1\b/.test(location.search)) document.write('<script src="/mock_pan.js"><\/script>');</script>
 <script src="/charts.js"></script>
+<script src="/rx.js"></script>
 <script src="/pan.js"></script>
 <script src="/climate.js"></script>
 <script src="/bundle.js"></script>

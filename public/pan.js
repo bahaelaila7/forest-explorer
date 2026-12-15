@@ -322,9 +322,9 @@ const PanUI = (() => {
     return out;
   }
   function preflight(p) {
-    const hv = p.actions.filter(a => a.kind === 'harvest' || a.kind === 'bau_harvest');
+    const hv = p.actions.filter(a => a.kind === 'harvest' || a.kind === 'bau_harvest' || a.kind === 'rx_harvest');
     if (!isPan()) return hv.length ? 'FVSjl cannot run harvest or business-as-usual actions — remove them or switch to a Pan engine' : '';
-    if (p.actions.filter(a => a.kind === 'bau_harvest').length > 1) return 'a plan holds at most one business-as-usual action';
+    if (p.actions.filter(a => a.kind === 'bau_harvest' || a.kind === 'rx_harvest').length > 1) return 'a plan holds at most one business-as-usual action (the survival model or the prescriptions)';
     const e = engineById(PAN.engine);
     if (!e || !e.enabled) return 'Pan engines are unavailable on this backend';
     if (!(p.cycles >= 1 && p.period >= 1)) return 'cycles and years per cycle must be ≥ 1';
@@ -332,6 +332,7 @@ const PanUI = (() => {
       const a = p.actions[i];
       if (a.kind === 'harvest') { const pr = harvestProblems(a, p); if (pr.length) return `action ${i + 1} (harvest): ${pr[0].msg}`; }
       if (a.kind === 'bau_harvest') { const pr = bauProblem(a); if (pr) return `action ${i + 1} (business as usual): ${pr}`; }
+      if (a.kind === 'rx_harvest') { const pr = RxUI.problem(a); if (pr) return `action ${i + 1} (prescriptions): ${pr}`; }
       if (a.kind === 'plant' && (!(a.tpa > 0) || !(a.survival >= 0 && a.survival <= 100))) return `action ${i + 1} (plant): TPA must be > 0 and survival 0–100`;
       if (a.kind === 'thin' && (!isFinite(a.target) || a.target < 0 || a.dbh_hi < a.dbh_lo)) return `action ${i + 1} (thin): check target / DBH range`;
     }
@@ -360,7 +361,7 @@ const PanUI = (() => {
   const BAU_KINDS = ['clearcut', 'thinning', 'other cutting'];
   function newBau() { return { kind: 'bau_harvest', label: 'Business as usual', owner: 'private', reserved: false, level: 'recent', multiplier: 1, replicates: 5 }; }
   function addBau() {
-    if (plan.actions.some(a => a.kind === 'bau_harvest')) return;      // one per plan
+    if (plan.actions.some(a => a.kind === 'bau_harvest' || a.kind === 'rx_harvest')) return;      // one harvest generator per plan (the survival model or the prescriptions)
     plan.actions.push(newBau()); renderActions();
   }
   function bauProblem(a) {
@@ -370,12 +371,15 @@ const PanUI = (() => {
     return '';
   }
   function bauSummary(a) {
+    if (a.kind === 'rx_harvest') return RxUI.summary(a);
     return `business as usual (harvest model): ${a.owner === 'recorded' ? 'recorded owners' : a.owner}${a.reserved ? ', reserved' : ''}, ` +
       `${a.level === 'long_run' ? 'long-run level' : 'recent level'}${a.multiplier !== 1 ? ` × ${a.multiplier}` : ''}, ${a.replicates} run${a.replicates === 1 ? '' : 's'}`;
   }
   function bauRow(a, i) {
+    if (a.kind === 'rx_harvest') return RxUI.row(a, i);             // the other generator: prescriptions (rx.js)
     const opt = (items, sel) => items.map(([v, t]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${t}</option>`).join('');
     return `<span class="tag harvest" title="Stands are cut at the yearly rates of the harvest survival model fitted to the forest inventory (FIA, eight southern States)">Business as usual</span>
+      ${RxUI.methodSelect(a, i)}
       <label>owner</label><select data-b="owner" data-i="${i}" title="who owns the land: private land is cut far more often than public land. 'As recorded' takes each inventory plot's own owner, which is the owner of the plot the vegetation was taken from, not of this place.">${opt(BAU_OWNERS, a.owner)}</select>
       <label title="reserved land: withdrawn by law from timber production"><input type="checkbox" data-b="reserved" data-i="${i}"${a.reserved ? ' checked' : ''}> reserved</label>
       <label>years ahead</label><select data-b="level" data-i="${i}" title="the general level of cutting in the simulated years: that of the last five fitted years, or the average of all the fitted years">${opt(BAU_LEVELS, a.level)}</select>
@@ -385,6 +389,7 @@ const PanUI = (() => {
       <div class="baunote">Experimental. At the start of every cycle each stand is clearcut, thinned or otherwise cut with the probability the model gives for its age, its trees, its owner and its place. A clearcut stand is planted or left to regenerate as the inventory records for such stands. Checked on inventory plots over 15 years: as many clearcuts as recorded (0.99), fewer thinnings (0.77), all cutting 0.90.</div>`;
   }
   function bauHTML(b) {
+    if (b.generator === 'prescriptions') return RxUI.resultHTML(b);
     const n = b.replicates || 1, area = b.area_acres || 0, P = b.period || 1;
     const f = x => x >= 100 ? Math.round(x).toLocaleString() : String(Math.round(x * 10) / 10);
     const cell = (c, k) => f(c.acres[k]) + (n > 1 ? ` <span class="muted">(${f(c.acres_min[k])}–${f(c.acres_max[k])})</span>` : '');
@@ -489,8 +494,16 @@ const PanUI = (() => {
     plan.actions.forEach((a, i) => { if (a.kind === 'harvest') refreshHarvestRow(host, i); });
     host.querySelectorAll('[data-b]').forEach(inp => inp.addEventListener('change', () => {      // the business-as-usual row
       const a = plan.actions[+inp.dataset.i], f = inp.dataset.b;
+      if (f === 'method') {                                          // the survival model or the prescriptions: the settings they share are kept
+        if (inp.value === a.kind) return;
+        plan.actions[+inp.dataset.i] = inp.value === 'rx_harvest' ? RxUI.fresh(a)
+          : Object.assign(newBau(), { reserved: !!a.reserved, multiplier: a.multiplier, replicates: a.replicates, owner: ['family', 'corporate', 'map'].includes(a.owner) ? 'private' : a.owner });
+        renderActions(); return;
+      }
       a[f] = f === 'reserved' ? inp.checked : (f === 'multiplier' || f === 'replicates') ? +inp.value : inp.value;
+      if (a.kind === 'rx_harvest' && f === 'owner') { delete a.view_class; renderActions(); }          // another owner class: its rules
     }));
+    RxUI.bind(host, plan, renderActions);
   }
 
   /* ---------------- warnings / status ---------------- */

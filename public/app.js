@@ -465,7 +465,7 @@ let scenSeq = 0;
 const MAX_SCENARIOS = 8;                    // DD9: soft cap (also = SCEN_COLORS length)
 function planSummary(p){
   if(!p.actions || !p.actions.length) return 'grow-only';
-  return p.actions.map(a => a.kind==='harvest' ? PanUI.harvestSummary(a,p) : a.kind==='bau_harvest' ? PanUI.bauSummary(a) : a.kind==='thin'
+  return p.actions.map(a => a.kind==='harvest' ? PanUI.harvestSummary(a,p) : (a.kind==='bau_harvest'||a.kind==='rx_harvest') ? PanUI.bauSummary(a) : a.kind==='thin'
     ? `thin ${a.metric}→${a.target}${a.species&&a.species!=='all'?' '+a.species:''}`
       + (a.mode==='ppe' ? ` via PPE budget ${a.target_expr||''}/cycle from +${a.cycle*p.period}yr`
                         : `@+${a.cycle*p.period}yr`)
@@ -543,7 +543,7 @@ function renderActions(){
   plan.actions.forEach((a,i)=>{
     const d=document.createElement('div'); d.className='act '+a.kind;
     const cy = a=>`<label>at</label><input type="number" class="num" min="0" max="${plan.cycles-1}" value="${a.cycle}" data-i="${i}" data-f="cycle" title="cycles from now (0 = immediately)"><span style="color:var(--muted);font-size:11px">${a.cycle===0?'now':'+'+a.cycle*plan.period+'yr'}</span>`;
-    if(a.kind==='bau_harvest'){
+    if(a.kind==='bau_harvest'||a.kind==='rx_harvest'){
       d.innerHTML = PanUI.bauRow(a,i);
       if(!PanUI.isPan()) d.title = 'Business as usual needs a Pan engine';
     } else if(a.kind==='harvest'){
@@ -654,7 +654,7 @@ async function runSim(){
       return;
     }
     const nm = el('scenName').value.trim() || `Scenario ${++scenSeq}`;
-    d.plan_had_bau = plan.actions.some(a => a.kind === 'bau_harvest');      // so that a missing business-as-usual result can be told (an older server ignores the action)
+    d.plan_had_bau = plan.actions.some(a => a.kind === 'bau_harvest' || a.kind === 'rx_harvest');      // so that a missing business-as-usual result can be told (an older server ignores the action)
     const scen = { name:nm, plan:JSON.parse(JSON.stringify(plan)), result:d, veg:vegSource, ...PanUI.snapshot() };
     if(updating){ scenarios[activeIdx]=scen; }
     else { scenarios.push(scen); activeIdx=scenarios.length-1; }

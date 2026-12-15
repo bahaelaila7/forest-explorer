@@ -284,6 +284,25 @@ function _summarise_stand_notes!(warnings, details, notes, nstands, total_acres)
     nothing
 end
 
+# ---- the owner class of a piece of ground, from the Forest Service's ownership map of about 2022 on the vegetation map's grid (standmap g36_ownership.py) ----
+const OWNER_TIF = Ref(get(ENV, "FE_OWNER_TIF", joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "derived", "owner_2022.tif")))
+const OWNER_CLASS = Dict{UInt32,String}(0 => "unknown forest", 3 => "family", 4 => "corporate", 5 => "tribal", 6 => "federal", 7 => "state and local", 8 => "state and local")   # 1 non-forest, 2 water, 255 no data: not counted
+
+"The plan asks for the owner class of the ground itself: a harvest-prescriptions action with owner \"map\"."
+_wants_owner_map(raw_plan) = raw_plan !== nothing && any(a -> get(a, "kind", "") == "rx_harvest" && get(a, "owner", "") == "map", get(raw_plan, "actions", Any[]))
+
+"A polygon's owner class: the class of most of its forest pixels on the ownership map (a tie: the first by name); \"unknown\" where the map has no forest."
+function _map_owner(geom5070)
+    isfile(OWNER_TIF[]) || error("the ownership map is not on this server ($(OWNER_TIF[]); FE_OWNER_TIF names another). Choose an owner class in the prescriptions instead.")
+    n = Dict{String,Int}()
+    for (v, c) in Raster.aoi_tally(Raster.RasterCtx(OWNER_TIF[]), geom5070)
+        k = get(OWNER_CLASS, v, nothing); k === nothing && continue
+        n[k] = get(n, k, 0) + c
+    end
+    isempty(n) && return "unknown"
+    best = maximum(values(n)); sort!([k for (k, c) in n if c == best])[1]
+end
+
 const ECO_L4_SHP = Ref(get(ENV, "ECO_L4_SHP", joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "EPA_ECOREGIONS", "us_eco_l4", "us_eco_l4_no_st.shp")))
 
 "EPA L4 id (NA_L3CODE.US_L4CODE) of the polygon containing a point (EPSG:5070 metres); \"\" if none or the shapefile is missing."
@@ -440,17 +459,19 @@ function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs",
     end
     warnings = String[]; details = String[]; stand_notes = Tuple{Any,Float64,String}[]; engine_info = nothing; ppe_out = nothing
     bau_logs = Any[]            # a business-as-usual harvest: what each stand's run cut
+    by_map = is_pan && _wants_owner_map(raw_plan)      # harvest prescriptions: each stand's owner class from the ownership map
     res_for = Vector{Dict{String,FiaSim.PlotResult}}()
     if is_pan
         for st in info
             if isempty(st.sim_cns)
                 push!(res_for, Dict{String,FiaSim.PlotResult}()); continue
             end
+            own = by_map ? _map_owner(st.geom) : nothing
             r, w, ei, _, bl = gen ?
-                PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, climate = climate, stand = string(st.id),
+                PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, climate = climate, stand = string(st.id), owner = own,
                                        sites = Dict(cn => gen_of[cn].site for cn in st.sim_cns),
                                        cohorts = Dict(cn => something(gen_of[cn].cohorts, Any[]) for cn in st.sim_cns)) :
-                PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, stand = string(st.id),
+                PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, stand = string(st.id), owner = own,
                                        climate = climate, sites = _plot_sites(st.geom, st.tm2cn), cohorts = _source_cohorts(app, st.sim_cns))
             push!(res_for, r); engine_info = ei; push!(bau_logs, bl)
             for x in w                                  # engine-wide notes once, per-stand notes collected and summarised below
@@ -618,10 +639,12 @@ function _simulate_response(geom5070, plan; engine::AbstractString = "fvs", raw_
     warnings = String[]; engine_info = nothing; bau_log = nothing
     res = if is_pan
         # Pan engines take the frontend plan JSON as-is (grow/thin/plant + the LANDIS-style `harvest` kind + `bau_harvest`)
+        own = _wants_owner_map(raw_plan) ? _map_owner(geom5070) : nothing      # an area, not stands: the class of most of its forest, for all of it
         r, warnings, engine_info, _, bau_log = PanEngine.pan_simulate(sim_cns, acres, raw_plan, engine;
-                                                             params_id = params_id, climate = climate,
+                                                             params_id = params_id, climate = climate, owner = own,
                                                              sites = _plot_sites(geom5070, tm2cn), cohorts = _source_cohorts(app, sim_cns))
         warnings = _source_notes(app, warnings)
+        own === nothing || push!(warnings, "harvest prescriptions: the owner class of most of the area's forest on the ownership map ($own) is used for all of it; select stands to give each stand its own class")
         r
     else
         FiaSim.simulate_plots(sim_cns, plan; cache_dir = cache, plan_for = plan_for)
@@ -839,6 +862,11 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     @get "/api/pan/sample" function (req)
         q = HTTP.queryparams(HTTP.URI(req.target))
         _sample_file(get(q, "file", ""))
+    end
+    @get "/api/rx_rules" function (req)                      # the harvest prescriptions' rules, for the page's table (read only: a run's changes travel with its plan)
+        p = PanEngine.rx_rules_path()
+        isfile(p) || return HTTP.Response(404, JSON3.write((; error = "no harvest prescriptions file in the Pan checkout (data/harvest_rx_gafl.json)")))
+        HTTP.Response(200, ["Content-Type" => "application/json"]; body = read(p, String))
     end
     @get "/api/pan/default_params" function (req)
         q = HTTP.queryparams(HTTP.URI(req.target))

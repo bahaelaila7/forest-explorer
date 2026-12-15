@@ -56,3 +56,25 @@
 .bautab { border-collapse: collapse; margin: 4px 0; font-size: 12px; }
 .bautab th, .bautab td { padding: 2px 8px; text-align: right; white-space: nowrap; }
 .bautab th:first-child, .bautab td:first-child { text-align: left; }
+
+/* harvest prescriptions (rx.js): the rules table */
+.rxbox { flex-basis: 100%; margin-top: 6px; padding: 6px 8px; border: 1px solid rgba(128, 128, 128, 0.35); border-radius: 6px; font-size: 12px; overflow-x: auto; }
+.rxhead { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; }
+.rxhead .sp { flex: 1; }
+.rxtab { border-collapse: collapse; font-size: 12px; width: 100%; }
+.rxtab th, .rxtab td { padding: 3px 6px; text-align: left; vertical-align: top; border-top: 1px solid rgba(128, 128, 128, 0.25); }
+.rxtab th { border-top: 0; font-weight: 600; white-space: nowrap; }
+.rxtab tr.rxed td { background: rgba(245, 158, 11, 0.10); }
+.rxtag { font-size: 10px; padding: 0 4px; border: 1px solid currentColor; border-radius: 3px; opacity: 0.8; }
+.rxif { min-width: 220px; max-width: 420px; }
+.rxn { width: 58px; }
+.rxtake { margin-top: 2px; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.rxtake select { font-size: 11px; }
+.rxfit { max-width: 170px; font-size: 11px; }
+.rxbtn { white-space: nowrap; }
+.rxcond { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; padding: 4px 6px; border: 1px dashed rgba(128, 128, 128, 0.4); border-radius: 4px; }
+.rxc { white-space: nowrap; }
+.rxc .num { width: 56px; }
+.rxlist { width: 220px; }
+.rxplant { margin: 6px 0 2px; }
+.rxwarn { margin: 4px 0; color: #b45309; }

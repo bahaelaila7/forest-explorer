@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Offline UI check of the harvest prescriptions (public/rx.js): the real page in headless Chromium, NO server started. public/ files come from
+disk, the API from public/mock_pan.js (?mock=1), and /api/rx_rules from the Pan checkout's rules file (RX_RULES, default
+<workspace>/landis_fe/data/harvest_rx_gafl.json).
+
+  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python apps/forest-explorer/test/ui_rx.py [out_dir]
+  (from the repo root; the paths absolute: with a relative font configuration the browser stops at the first new text)
+
+Checks (PASS / FAIL lines, exit code 1 on any FAIL): the generator's method is switched between the survival model and the prescriptions; the rules
+of an owner class show as a table in the file's order; a changed number marks the rule and travels with the plan, and "fitted" takes it back; the
+order can be changed; conditions can be changed and read back as text; a rule can be added and removed; another owner class shows its own rules;
+a plan with a wrong number is refused with a reason; a result of the prescriptions shows by kind and by rule; no console errors."""
+import sys, os, json, time, mimetypes, struct, zlib
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__)); PUBLIC = os.path.join(os.path.dirname(HERE), 'public')
+RULES = os.environ.get('RX_RULES', os.path.normpath(os.path.join(HERE, '..', '..', '..', '..', 'landis_fe', 'data', 'harvest_rx_gafl.json')))
+OUT = sys.argv[1] if len(sys.argv) > 1 else '/tmp/fe_rx'; os.makedirs(OUT, exist_ok=True)
+BASE = 'http://fe.test'; FILE = json.load(open(RULES)); ok = True
+
+
+def check(name, cond, detail=''):
+    global ok
+    print(('PASS ' if cond else 'FAIL ') + name + (f' — {detail}' if detail != '' else ''), flush=True); ok &= bool(cond)
+
+
+def png(width, height, rgb):
+    raw = b''.join(b'\x00' + bytes(rgb) * width for _ in range(height))
+    chunk = lambda kind, data: struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b'')
+
+
+TILE = png(256, 256, (70, 120, 60))
+
+
+def serve(route):
+    url = route.request.url
+    if not url.startswith(BASE): return route.fulfill(status=200, content_type='image/png', body=TILE, headers={'Access-Control-Allow-Origin': '*'})   # a basemap tile: one plain image
+    path = url[len(BASE):].split('?')[0]
+    if path == '/api/rx_rules': return route.fulfill(status=200, content_type='application/json', body=open(RULES, 'rb').read())
+    if path.startswith('/api/') or path.startswith('/tiles/') or path.startswith('/landtiles/'): return route.abort()
+    file = os.path.join(PUBLIC, 'index.html' if path in ('', '/') else path.lstrip('/'))
+    if not os.path.isfile(file): return route.fulfill(status=404, body='not found')
+    route.fulfill(status=200, content_type=mimetypes.guess_type(file)[0] or 'application/octet-stream', body=open(file, 'rb').read())
+
+
+with sync_playwright() as p:
+    b = p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    ctx = b.new_context(viewport={'width': 1700, 'height': 1000}); ctx.route('**/*', serve)
+    pg = ctx.new_page(); errors = []
+    pg.on('pageerror', lambda e: errors.append(str(e)))
+    pg.on('console', lambda m: m.type == 'error' and 'Failed to load resource' not in m.text and 'net::ERR' not in m.text and errors.append(m.text))
+    pg.goto(BASE + '/?mock=1'); pg.wait_for_function("typeof plan !== 'undefined' && typeof PanUI !== 'undefined' && typeof RxUI !== 'undefined' && document.getElementById('engine').options.length > 1", timeout=60000); time.sleep(1)
+    pan = pg.evaluate("[...document.getElementById('engine').options].filter(o => o.value.startsWith('pan-') && !o.disabled).map(o => o.value)")
+    check('a Pan engine is offered', len(pan) > 0, pan)
+    pg.evaluate("document.getElementById('planDet').open = true"); pg.select_option('#engine', pan[0]); time.sleep(1.5)
+    pg.evaluate("plan.actions = []; renderActions()"); pg.click('#addBau'); time.sleep(0.3)
+    A = lambda: pg.evaluate('JSON.parse(JSON.stringify(plan.actions[0]))')
+    check('the survival model is the first method', A()['kind'] == 'bau_harvest' and pg.evaluate("!!document.querySelector('[data-b=method]')"))
+    pg.select_option('[data-b=method]', 'rx_harvest'); time.sleep(0.3)
+    a = A(); check('switched to the prescriptions: the shared settings are kept, private land takes its class from the ownership map', a['kind'] == 'rx_harvest' and a['owner'] == 'map' and a['replicates'] == 5 and a['multiplier'] == 1 and 'rules' not in a
+          and pg.evaluate("!!document.querySelector('[data-b=federal_class]')") and 'owners from the map' in pg.evaluate('PanUI.bauSummary(plan.actions[0])'), a)
+    pg.select_option('[data-b=owner]', 'family'); time.sleep(0.3)
+    check('one generator a plan: the button adds no second one', pg.evaluate("(() => { document.getElementById('addBau').click(); return plan.actions.length; })()") == 1)
+    pg.click('[data-rx=toggle]'); pg.wait_for_selector('.rxtab', timeout=20000)
+    rows = lambda: pg.evaluate("[...document.querySelectorAll('.rxtab tr')].slice(1).map(tr => ({name: tr.children[1].querySelector('b').textContent, text: tr.children[2].childNodes[0].textContent.trim(), ed: tr.classList.contains('rxed'), rates: [...tr.querySelectorAll('[data-rx=rate]')].map(i => +i.value)}))")
+    fam = FILE['owner_classes']['family']['rules']; r = rows()
+    check('the family rules in the file\'s order, with the file\'s rates and conditions as text', [x['name'] for x in r] == [x['name'] for x in fam] and all(abs(x['rates'][0] - y['cut_a_year_pct']['clearcut']) < 1e-9 for x, y in zip(r, fam))
+          and r[0]['text'] == fam[0]['text'].replace(' ft2/ac', ' ft²/ac') and r[-1]['text'] == 'any other stand' and not any(x['ed'] for x in r), r[0])
+    check('the last rule says what stands are left; the planting step shows', 'the stands left' in pg.inner_text('.rxtab') and 'After a clearcut, planted' in pg.inner_text('.rxplant') and abs(float(pg.input_value('[data-rx=plant][data-f="softwood before"]')) - 100 * FILE['owner_classes']['family']['planting']['softwood before']['share_planted']) < 0.01)
+    # a changed number
+    pg.fill('[data-rx=rate][data-r="0"][data-k=thinning]', '9.5'); pg.dispatch_event('[data-rx=rate][data-r="0"][data-k=thinning]', 'change'); time.sleep(0.3)
+    a = A(); r = rows()
+    check('a changed rate marks the rule and travels with the plan (the class only)', r[0]['ed'] and not r[1]['ed'] and list(a['rules']) == ['family'] and a['rules']['family']['rules'][0]['cut_a_year_pct']['thinning'] == 9.5
+          and a['rules']['family']['rules'][0]['source'] == 'edited' and a['rules']['family']['rules'][0]['fitted']['cut_a_year_pct']['thinning'] == fam[0]['cut_a_year_pct']['thinning'] and 'changed for this run' in pg.inner_text('.rxhead'))
+    check('the summary says a rule was changed', '1 rule changed' in pg.evaluate('PanUI.bauSummary(plan.actions[0])'), pg.evaluate('PanUI.bauSummary(plan.actions[0])'))
+    pg.click('[data-rx=undo][data-r="0"]'); time.sleep(0.3)
+    check('"fitted" takes the change back', not rows()[0]['ed'] and A()['rules']['family']['rules'][0]['cut_a_year_pct']['thinning'] == fam[0]['cut_a_year_pct']['thinning'])
+    # what a cutting takes
+    pg.fill('[data-rx=share][data-r="1"][data-k=thinning]', '35'); pg.dispatch_event('[data-rx=share][data-r="1"][data-k=thinning]', 'change'); time.sleep(0.2)
+    pg.select_option('[data-rx=from][data-r="1"][data-k=thinning]', 'above'); time.sleep(0.3)
+    m = A()['rules']['family']['rules'][1]['removal']['thinning']; check('the share a cutting takes and from where', abs(m['share_of_basal_area'] - 0.35) < 1e-12 and m['from'] == 'above' and rows()[1]['ed'], m)
+    # the order
+    pg.click('[data-rx=down][data-r="0"]'); time.sleep(0.3); r = rows()
+    check('a rule moved later: the order is the plan\'s', [x['name'] for x in r[:2]] == [fam[1]['name'], fam[0]['name']] and [x['name'] for x in A()['rules']['family']['rules'][:2]] == [fam[1]['name'], fam[0]['name']])
+    # the conditions
+    pg.click('[data-rx=cond][data-r="2"]'); pg.wait_for_selector('.rxcond'); pg.fill('[data-rx=co][data-f=stand_age][data-r="2"]', '12'); pg.dispatch_event('[data-rx=co][data-f=stand_age][data-r="2"]', 'change'); time.sleep(0.3)
+    pg.select_option('[data-rx=cm][data-f=forest_type][data-r="2"]', 'in'); time.sleep(0.3); pg.fill('[data-rx=cl][data-f=forest_type][data-r="2"]', 'Loblolly / shortleaf pine group; Longleaf / slash pine group'); pg.dispatch_event('[data-rx=cl][data-f=forest_type][data-r="2"]', 'change'); time.sleep(0.3)
+    c = A()['rules']['family']['rules'][2]['if']; r = rows()
+    check('a changed bound and a forest-type list: in the plan and in the rule\'s text', c['stand_age']['over'] == 12 and c['forest_type'] == {'in': ['Loblolly / shortleaf pine group', 'Longleaf / slash pine group']}
+          and 'stand age over 12 yr' in r[2]['text'] and 'forest type is Loblolly / shortleaf pine group or Longleaf / slash pine group' in r[2]['text'] and r[2]['ed'], r[2]['text'])
+    pg.fill('[data-rx=cu][data-f=stand_age][data-r="2"]', '5'); pg.dispatch_event('[data-rx=cu][data-f=stand_age][data-r="2"]', 'change'); time.sleep(0.3)
+    check('bounds that leave no stand: the plan is refused with the reason', 'leave no stand' in pg.evaluate('PanUI.preflight(plan)'), pg.evaluate('PanUI.preflight(plan)'))
+    pg.fill('[data-rx=cu][data-f=stand_age][data-r="2"]', ''); pg.dispatch_event('[data-rx=cu][data-f=stand_age][data-r="2"]', 'change'); time.sleep(0.3)
+    pg.fill('[data-rx=rate][data-r="3"][data-k=partial]', '150'); pg.dispatch_event('[data-rx=rate][data-r="3"][data-k=partial]', 'change'); time.sleep(0.3)
+    check('a rate over 100 %: refused', 'from 0 to 100' in pg.evaluate('PanUI.preflight(plan)'), pg.evaluate('PanUI.preflight(plan)'))
+    pg.fill('[data-rx=rate][data-r="3"][data-k=partial]', '1'); pg.dispatch_event('[data-rx=rate][data-r="3"][data-k=partial]', 'change'); time.sleep(0.3)
+    check('a plan in order passes', pg.evaluate('PanUI.preflight(plan)') == '', pg.evaluate('PanUI.preflight(plan)'))
+    # a rule added and removed; the planting step
+    n0 = len(rows()); pg.click('[data-rx=add]'); time.sleep(0.3); r = rows()
+    check('a new rule goes before the last and is marked new', len(r) == n0 + 1 and r[-1]['text'] == 'any other stand' and r[-2]['name'].startswith('new') and 'new' in pg.inner_text('.rxtab tr:nth-child(%d)' % (n0 + 1)))
+    pg.click('[data-rx=del][data-r="%d"]' % (n0 - 1)); time.sleep(0.3); check('a rule removed', len(rows()) == n0)
+    pg.fill('[data-rx=plant][data-f="hardwood before"]', '50'); pg.dispatch_event('[data-rx=plant][data-f="hardwood before"]', 'change'); time.sleep(0.3)
+    check('the planting step changed', A()['rules']['family']['planting']['hardwood before']['share_planted'] == 0.5 and len(A()['rules']['family']['planting']['hardwood before']['species']) >= 2)
+    pg.screenshot(path=os.path.join(OUT, 'rx_rules.png'), full_page=True)
+    # another owner class; back to the fitted rules
+    pg.select_option('[data-b=owner]', 'corporate'); time.sleep(0.4); r = rows(); cor = FILE['owner_classes']['corporate']['rules']
+    check('another owner class shows its own rules, as fitted; the family changes stay with the plan', [x['name'] for x in r] == [x['name'] for x in cor] and not any(x['ed'] for x in r) and list(A()['rules']) == ['family'])
+    pg.select_option('[data-b=owner]', 'recorded'); time.sleep(0.4)
+    check('recorded owners: what private land is, and a class to look at', pg.evaluate("!!document.querySelector('[data-b=private_class]') && !!document.querySelector('[data-rx=view]')"))
+    pg.select_option('[data-rx=view]', 'family'); time.sleep(0.3); pg.click('[data-rx=reset]'); time.sleep(0.3)
+    check('back to the fitted rules: the plan carries none', 'rules' not in A() and not any(x['ed'] for x in rows()) and len(rows()) == len(fam))
+    pg.select_option('[data-b=method]', 'bau_harvest'); time.sleep(0.3)
+    check('back to the survival model: recorded owners kept', A()['kind'] == 'bau_harvest' and A()['owner'] == 'recorded')
+    # a result
+    log = {'generator': 'prescriptions', 'kinds': ['clearcut', 'thinning', 'partial', 'other cut'], 'replicates': 2, 'period': 5, 'area_acres': 1000.0, 'units': 40,
+           'cycles': [{'cycle': 0, 'acres': {'clearcut': 50, 'thinning': 30, 'partial': 5, 'other cut': 0}, 'acres_min': {'clearcut': 40, 'thinning': 20, 'partial': 0, 'other cut': 0}, 'acres_max': {'clearcut': 60, 'thinning': 40, 'partial': 10, 'other cut': 0}}],
+           'cut_by_rule': {'F1': {'acres': 60, 'units': 3}, 'F5': {'acres': 25, 'units': 1}}, 'acres_by_rule_at_start': {'F1': 300.0, 'F5': 500.0, 'F9': 200.0},
+           'settings': {'owner': 'map', 'private_class': 'family', 'reserved': False, 'multiplier': 1.0}, 'acres_by_owner': {'family': 600.0, 'corporate': 400.0}, 'model': {'region': 'GAFL', 'edited': {'family': ['F1']}}}
+    html = pg.evaluate('b => PanUI.bauHTML(b)', log)
+    check('a result: by kind (four), by rule with the yearly share, the changed rules named', all(k in html for k in ('partial', 'other cut', 'Harvest prescriptions', 'rule at the start', 'F9', '4.00 %', 'changed for this run', '1.70 %', 'from the ownership map (family 600 ac, corporate 400 ac)', 'Georgia and Florida')), html[:300])
+    check('a result of the survival model still shows its own table', 'Business-as-usual harvest' in pg.evaluate('b => PanUI.bauHTML(b)', {'replicates': 1, 'period': 5, 'area_acres': 10, 'cycles': [{'cycle': 0, 'acres': {'clearcut': 1, 'thinning': 0, 'other cutting': 0}}], 'settings': {'owner': 'private'}, 'model': {}}))
+    check('no console errors', not errors, errors[:3])
+    b.close()
+print('UI_RX_DONE', 'all passed' if ok else 'FAILED'); sys.exit(0 if ok else 1)
