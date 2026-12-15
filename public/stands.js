@@ -240,6 +240,26 @@ const StandsUI = (() => {
        <tr><td>volume</td><td>${f1(m('volume'))} ft³/ac</td></tr><tr><td>removed volume</td><td>${f1(cy.removed_volume)} ft³ (stand total)</td></tr></table></div>`).addTo(map);
   }
 
+  /* the areas' options: the prototype areas first, then the counties by State */
+  function areaOptions() {
+    const opt = a => `<option value="${a.id}"${a.id === S.area.id ? ' selected' : ''}>${esc(a.label)}</option>`;
+    const states = [...new Set(AREAS.filter(a => a.state).map(a => a.state))].sort();
+    return AREAS.filter(a => !a.state).map(opt).join('') + states.map(s => `<optgroup label="${esc(s)} — stands by county">${AREAS.filter(a => a.state === s).map(opt).join('')}</optgroup>`).join('');
+  }
+  /* the county whose bounds hold a point (the smallest such bounds: counties' boxes overlap), or nothing */
+  function countyAt(lng, lat) {
+    let best = null, size = Infinity;
+    for (const a of AREAS) {
+      const b = a.bounds; if (!b || lng < b[0] || lng > b[2] || lat < b[1] || lat > b[3]) continue;
+      const s = (b[2] - b[0]) * (b[3] - b[1]); if (s < size) { size = s; best = a; }
+    }
+    return best;
+  }
+  function setArea(a, fit, show = false) {                       // show: turn the layer on when it is off (the select alone does not)
+    if (!a) return;
+    S.area = a; S.data = null; S.sel.clear(); refreshPick(); $('stArea').value = a.id;
+    if (S.on) { removeLayers(); toggle(true, fit); } else if (show) { $('stOn').checked = true; toggle(true, fit); }
+  }
   function init() {
     const host = document.getElementById('fiaGrp'); if (!host) return;
     const g = document.createElement('details'); g.className = 'grp fia'; g.id = 'stGrp';
@@ -247,11 +267,12 @@ const StandsUI = (() => {
       <label class="fswitch" title="Show delineated stand polygons"><input type="checkbox" id="stOn" role="switch" aria-label="Show stands layer"><span></span></label></summary>
       <div class="fbody"><div class="hint">Stand polygons segmented from TreeMap 2022, SOLUS soils and AlphaEarth 2022/2025 embeddings, split by roads,
       water and parcel lines; recent clear-cuts (Hansen loss since 2017) form their own stands. Click a stand for its attributes; <b>Simulate this
-      stand</b> makes it the AOI.</div>
+      stand</b> makes it the AOI. Where a region's stands are there county by county (a stand never crosses a county line), choose the county under <b>Area</b>, or move the map and press <b>County at the map centre</b>; one county is shown at a time.</div>
       <div class="hint"><b>Several stands:</b> <b>Shift-click</b> (or Ctrl / ⌘-click) each stand to add it to the simulation selection, and again to remove it — up to ${MAX_SEL};
       each stand is simulated on its own. With the vegetation source <b>Delineated stands</b> a plain click does the same, and <b>Select stands in polygon</b> adds every stand inside a drawn polygon.</div>
       ${InfoUI.selectHtml()}
-      <label class="field" for="stArea">Area / stand run</label><select id="stArea">${AREAS.map(a => `<option value="${a.id}">${esc(a.label)}</option>`).join('')}</select>
+      <label class="field" for="stArea">Area / stand run</label><select id="stArea">${areaOptions()}</select>
+      <button type="button" id="stHere" class="mini" hidden title="Show the stands of the county at the centre of the map">County at the map centre</button>
       <label class="field" for="stColor">Color by</label><select id="stColor"><option value="status">status</option><option value="BALIVE">basal area</option>
       <option value="STANDHT">stand height</option><option value="QMD">QMD</option><option value="CANOPYPCT">canopy cover</option>
       <optgroup label="Generative vegetation (prototype, TreeMap-independent)"><option value="GEN_BA">basal area — generative</option><option value="GEN_TPA">trees per acre — generative</option>
@@ -263,13 +284,24 @@ const StandsUI = (() => {
     host.parentNode.insertBefore(g, host);
     $('stOn').addEventListener('change', e => toggle(e.target.checked));
     $('stColor').addEventListener('change', e => { S.color = e.target.value; if (map.getLayer(L_FILL)) map.setPaintProperty(L_FILL, 'fill-color', colorExpr()); legend(); });
-    $('stArea').addEventListener('change', e => { S.area = AREAS.find(a => a.id === e.target.value); S.data = null; S.sel.clear(); refreshPick(); if (S.on) { removeLayers(); toggle(true); } });
+    $('stArea').addEventListener('change', e => setArea(AREAS.find(a => a.id === e.target.value), true));
+    $('stHere').addEventListener('click', () => {
+      const c = map.getCenter(), a = countyAt(c.lng, c.lat);
+      if (!a) { say('no county with a stands layer at the centre of the map'); return; }
+      if (a.id !== S.area.id || !S.on) setArea(a, false, true);
+    });
+    fetch('/countystands/index.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(ix => {   // the stands of a region, county by county
+      if (!ix || !(ix.counties || []).length) return;
+      for (const c of ix.counties) if (!AREAS.some(a => a.id === 'county:' + c.geoid))
+        AREAS.push({ id: 'county:' + c.geoid, label: `${c.name} County, ${c.state}`, url: `/countystands/${c.geoid}.geojson`, bounds: c.bounds, state: c.state, stands: c.stands });
+      $('stArea').innerHTML = areaOptions(); $('stHere').hidden = false;
+    }).catch(() => {});
     InfoUI.wire(g);
     fetch('/proto/manifest.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(man => {   // prototype stand runs as further areas
       if (!man) return;
       for (const L of man.layers) if (L.type === 'fill' && (L.props || []).some(p => p.name === 'status') && !AREAS.some(a => a.id === 'proto:' + L.id))
         AREAS.push({ id: 'proto:' + L.id, label: 'Prototype — ' + L.label, url: L.url });
-      $('stArea').innerHTML = AREAS.map(a => `<option value="${a.id}"${a.id === S.area.id ? ' selected' : ''}>${esc(a.label)}</option>`).join('');
+      $('stArea').innerHTML = areaOptions();
     }).catch(() => {});
     map.on('click', L_FILL, onClick);
     map.on('click', L_SIMF, onSimClick);

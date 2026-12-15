@@ -341,6 +341,46 @@ function _gen_cohorts(kind::AbstractString = "generative")
     _GEN_COHORTS[kind] = (stamp, d); d
 end
 
+# ---- the stands of a county (standmap g37_county_layers.py; stands of all of a region, county by county: standmap DECISIONS G56). One layer and
+# one cohorts file a county in a folder beside the server's own files, read when asked for: <GEOID>.geojson, <GEOID>_cohorts.ae.json, index.json.
+# A county's stand has the id GEOID x 1,000,000 + its number in the county; the stands of the areas in public/stands have smaller ids.
+const COUNTY_STANDS_DIR = Ref(get(ENV, "FE_COUNTY_STANDS") do
+    joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "fe_stands")
+end)
+const COUNTY_ID_STEP = 1_000_000
+const COUNTY_KEEP = 4                                   # counties whose cohorts are kept in memory (the last ones asked for)
+const _COUNTY_COHORTS = Dict{Int,Any}()                 # GEOID => (the file's time, stand id => rows)
+const _COUNTY_ORDER = Int[]
+const _COUNTY_LOCK = ReentrantLock()
+function _county_cohorts(geoid::Int)
+    f = joinpath(COUNTY_STANDS_DIR[], lpad(geoid, 5, '0') * "_cohorts.ae.json"); isfile(f) || return nothing
+    lock(_COUNTY_LOCK) do
+        have = get(_COUNTY_COHORTS, geoid, nothing); m = mtime(f)
+        have !== nothing && have[1] == m && return have[2]
+        j = JSON3.read(read(f, String)); d = Dict{Int,Any}()
+        for (k, v) in pairs(j.stands); d[parse(Int, String(k))] = v; end
+        filter!(!=(geoid), _COUNTY_ORDER); push!(_COUNTY_ORDER, geoid)
+        while length(_COUNTY_ORDER) > COUNTY_KEEP; delete!(_COUNTY_COHORTS, popfirst!(_COUNTY_ORDER)); end
+        _COUNTY_COHORTS[geoid] = (m, d); d
+    end
+end
+"The cohorts of a stand of the delineated-stands sources: a county's stand (AlphaEarth-anchored map only) from its county's file, any other from the merged areas."
+function _gen_rows(kind::AbstractString, id::Int)
+    (id >= COUNTY_ID_STEP && kind == "generative-ae") || return get(_gen_cohorts(kind), id, nothing)
+    d = _county_cohorts(id ÷ COUNTY_ID_STEP); d === nothing ? nothing : get(d, id, nothing)
+end
+"A file of the counties' stands as a response: index.json (none there: no county) or <GEOID>.geojson; anything else is not found."
+function _county_stands_file(file::AbstractString)
+    name = String(first(split(file, '?'))); hdr = ["Content-Type" => "application/json", "Cache-Control" => "no-cache"]
+    if name == "index.json"
+        f = joinpath(COUNTY_STANDS_DIR[], "index.json")
+        return HTTP.Response(200, hdr; body = isfile(f) ? read(f) : Vector{UInt8}("{\"id_step\":$(COUNTY_ID_STEP),\"counties\":[]}"))
+    end
+    m = match(r"^(\d{5})\.geojson$", name); f = m === nothing ? "" : joinpath(COUNTY_STANDS_DIR[], name)
+    (m === nothing || !isfile(f)) && return HTTP.Response(404, hdr; body = JSON3.write((; error = "no stands layer for this county")))
+    HTTP.Response(200, hdr; body = read(f))
+end
+
 """A generative stand as one Pan plot: cn "stand:<id>", acres of the polygon, location = EPA L4 + lon/lat of its centroid, cohorts = the stand's
 generative cohorts (sym, age, trees per forested ha, QMD cm, height m, crown ratio; 2025). No TreeMap lookup."""
 function _gen_stand(id::Int, geom5070, kind::AbstractString = "generative")
@@ -348,7 +388,7 @@ function _gen_stand(id::Int, geom5070, kind::AbstractString = "generative")
     src = ArchGDAL.importEPSG(5070); dst = ArchGDAL.importEPSG(4326)
     ArchGDAL.GDAL.osrsetaxismappingstrategy(dst.ptr, ArchGDAL.GDAL.OAMS_TRADITIONAL_GIS_ORDER)
     p = ArchGDAL.createpoint(x, y); ArchGDAL.createcoordtrans(ct -> ArchGDAL.transform!(p, ct), src, dst)
-    rows = get(_gen_cohorts(kind), id, nothing)
+    rows = _gen_rows(kind, id)
     coh = rows === nothing ? nothing : [Dict("sym" => String(r[1]), "age" => Float64(r[2]), "tph" => Float64(r[3]), "qmd_cm" => Float64(r[4]),
                                              "ht_m" => Float64(r[5]), "cr" => Float64(r[6])) for r in rows]
     (; cn, acres = ArchGDAL.geomarea(geom5070) / 4046.8564224, site = (l4 = _l4_at(x, y), lon = ArchGDAL.getx(p, 0), lat = ArchGDAL.gety(p, 0)), cohorts = coh)
@@ -777,6 +817,10 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
             @warn "simimage error" exception = e
             return HTTP.Response(404)
         end
+    end
+
+    @get "/countystands/{file}" function (req, file::String)     # the stands of a county: index.json, <GEOID>.geojson
+        _county_stands_file(file)
     end
 
     @get "/api/attrs" function (req)
