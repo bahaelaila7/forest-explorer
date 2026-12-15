@@ -94,7 +94,7 @@ with sync_playwright() as p:
     c = county(-80.00, 27.00, 9); check('far from every county: none', c[0] == 'none of the counties with stands', c)
 
     # from here on the map must stay where the test puts it: the page's own fits (late at the start, and to a chosen county) are switched off
-    pg.evaluate("map.fitBounds = function () { return this; }")
+    pg.evaluate("map.fitBounds = function () { return this; }; null")
     go(-82.40, 30.20, 11); r = pg.evaluate("(() => { const m = document.getElementById('map').getBoundingClientRect(); return [m.left, m.top, m.width, m.height]; })()")
     px, py = round(r[0] + r[2] * 0.35), round(r[1] + r[3] * 0.40); pg.mouse.move(px, py); time.sleep(0.3)
     at = pg.evaluate(f"(() => {{ const p = map.unproject([{px - r[0]}, {py - r[1]}]); return p.lat.toFixed(5) + ', ' + p.lng.toFixed(5); }})()")

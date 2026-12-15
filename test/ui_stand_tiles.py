@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Offline UI check of the stands of every county as ONE tiled layer (public/stands.js, area "All counties (tiles)"; standmap G59, bar K6): the real
+page in headless Chromium, NO server started. public/ files come from disk, the API from public/mock_pan.js (?mock=1), /countystands/* from the made
+layers of test/data/stand_tiles (built and checked by standmap scripts/test_g41_stand_tiles.py with KEEP_DIR: two counties, 168 square stands); the
+tile file is served by byte range, as the server does.
+
+  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python apps/forest-explorer/test/ui_stand_tiles.py [shots dir]
+  (from the repo root; the paths absolute)
+
+Checks (PASS / FAIL lines, exit code 1 on any FAIL): the tiled area is offered when its record is there, and not without it; switched on, nothing
+is loaded whole, the map goes to the layer's bounds and the tiles are asked for by byte range only; further out than the tiles' least zoom the
+counties show with their means and a click on one goes to it; a click on a stand of the tiles opens the same popup as the county layer's stand of that
+id; "Simulate this stand" loads the stand's county and hands on the same id with its whole outline; a shift-click selects the stand the same way;
+no console errors."""
+import sys, os, json, re, time, mimetypes, struct, zlib
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__)); PUBLIC = os.path.join(os.path.dirname(HERE), 'public'); DATA = os.path.join(HERE, 'data', 'stand_tiles')
+BASE = 'http://fe.test'; ok = True; TILES = True; SHOTS = sys.argv[1] if len(sys.argv) > 1 else None
+ranges, whole, county_files = [], [], []
+
+
+def check(name, cond, detail=''):
+    global ok
+    print(('PASS ' if cond else 'FAIL ') + name + (f' — {detail}' if detail != '' else ''), flush=True); ok &= bool(cond)
+
+
+def png(width, height, rgb):
+    raw = b''.join(b'\x00' + bytes(rgb) * width for _ in range(height))
+    chunk = lambda kind, data: struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b'')
+
+
+TILE = png(256, 256, (70, 120, 60)); PM = open(os.path.join(DATA, 'stands.pmtiles'), 'rb').read()
+
+
+def serve(route):
+    url = route.request.url
+    if not url.startswith(BASE): return route.fulfill(status=200, content_type='image/png', body=TILE, headers={'Access-Control-Allow-Origin': '*'})
+    path = url[len(BASE):].split('?')[0]
+    if path == '/countystands/stands.pmtiles':                    # as Server.jl's _county_tiles_range: a byte range or nothing
+        if not TILES: return route.fulfill(status=404, body='{}')
+        m = re.match(r'^bytes=(\d+)-(\d*)$', route.request.headers.get('range', ''))
+        if not m: whole.append(url); return route.fulfill(status=400, body='{"error":"a byte range is needed"}')
+        a = int(m.group(1)); b = min(int(m.group(2)) if m.group(2) else len(PM) - 1, len(PM) - 1)
+        if a >= len(PM) or b < a: return route.fulfill(status=416, headers={'Content-Range': f'bytes */{len(PM)}'}, body='')
+        ranges.append((a, b))
+        return route.fulfill(status=206, content_type='application/octet-stream', body=PM[a:b + 1], headers={'Content-Range': f'bytes {a}-{b}/{len(PM)}', 'Accept-Ranges': 'bytes', 'ETag': '"made"', 'Cache-Control': 'no-cache'})
+    if path.startswith('/countystands/'):
+        name = path[len('/countystands/'):]; file = os.path.join(DATA, name)
+        if not re.fullmatch(r'[A-Za-z0-9_]+\.(geojson|json)', name) or not os.path.isfile(file) or (not TILES and name in ('stand_tiles.json', 'counties_overview.geojson')): return route.fulfill(status=404, body='{}')
+        if re.fullmatch(r'\d{5}\.geojson', name): county_files.append(name)
+        return route.fulfill(status=200, content_type='application/json', body=open(file, 'rb').read())
+    if path.startswith('/api/') or path.startswith('/tiles/') or path.startswith('/landtiles/') or path.startswith('/proto/'): return route.abort()
+    file = os.path.join(PUBLIC, 'index.html' if path in ('', '/') else path.lstrip('/'))
+    if not os.path.isfile(file): return route.fulfill(status=404, body='not found')
+    route.fulfill(status=200, content_type=mimetypes.guess_type(file)[0] or 'application/octet-stream', body=open(file, 'rb').read())
+
+
+REC = json.load(open(os.path.join(DATA, 'stand_tiles.json'))); ID = 12001000056; AT = (-82.478, 30.022)      # stand 56 of the first county: column 5, row 5
+with sync_playwright() as p:
+    b = p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    ctx = b.new_context(viewport={'width': 1500, 'height': 950}); ctx.route('**/*', serve)
+    pg = ctx.new_page(); errors = []
+    pg.on('pageerror', lambda e: errors.append(str(e)))
+    pg.on('console', lambda m: m.type == 'error' and 'Failed to load resource' not in m.text and 'net::ERR' not in m.text and errors.append(m.text))
+    ready = "typeof map !== 'undefined' && !!document.getElementById('stArea')"
+
+    def start(tiles=True):
+        pg.goto(BASE + '/?mock=1'); pg.wait_for_function(ready, timeout=60000); pg.wait_for_function("!document.getElementById('stHere').hidden", timeout=20000)
+        if tiles: pg.wait_for_function("[...document.getElementById('stArea').options].some(o => o.value === 'tiles')", timeout=20000)
+        pg.wait_for_function("!map.isMoving()", timeout=30000); time.sleep(1.0)
+        pg.evaluate("document.getElementById('accLayers').open = true; document.getElementById('stGrp').open = true; map.__fit = map.fitBounds; null")
+
+    def go(lng, lat, zoom):                                       # (the page fits the map on its own while it starts: jump until the jump holds)
+        for _ in range(12):
+            pg.evaluate(f"map.stop(); map.jumpTo({{center:[{lng}, {lat}], zoom:{zoom}}})"); time.sleep(0.9)
+            c = pg.evaluate("[map.getCenter().lng, map.getCenter().lat, map.getZoom(), map.isMoving()]")
+            if abs(c[0] - lng) < 1e-6 and abs(c[1] - lat) < 1e-6 and abs(c[2] - zoom) < 1e-6 and not c[3]: return
+        raise SystemExit(f'the map does not stay at {lng}, {lat}: {c}')
+
+    def drawn(layer, lng, lat):
+        return pg.evaluate(f"(() => {{ if (!map.getLayer('{layer}')) return null; const p = map.project([{lng}, {lat}]); return map.queryRenderedFeatures([p.x, p.y], {{layers: ['{layer}']}}).map(f => f.properties); }})()")
+
+    def click(lng, lat, modifiers=None):
+        q = pg.evaluate(f"(() => {{ const p = map.project([{lng}, {lat}]), m = document.getElementById('map').getBoundingClientRect(); return [p.x + m.left, p.y + m.top]; }})()")
+        if modifiers: pg.keyboard.down('Shift')
+        pg.mouse.click(q[0], q[1])
+        if modifiers: pg.keyboard.up('Shift')
+
+    popup = lambda: pg.evaluate("(() => { const e = document.querySelector('.stpop'); return e ? [e.querySelector('b').textContent, [...e.querySelectorAll('tr')].map(r => [...r.children].map(c => c.textContent))] : null; })()")
+    start()
+    opts = pg.evaluate("[...document.getElementById('stArea').querySelectorAll('option')].map(o => [o.value, o.textContent])")
+    check('the tiled layer is offered beside the counties, after the first area', opts[1] == ['tiles', 'All counties — 168 stands (tiles)'] and ['county:12001', 'Made 12001 County, FL'] in opts, opts[:4])
+    pg.select_option('#stArea', 'tiles'); pg.evaluate("(() => { const e = document.getElementById('stOn'); if (!e.checked) { e.checked = true; e.dispatchEvent(new Event('change')); } })()")
+    pg.wait_for_function("!!map.getSource('stands') && !!map.getLayer('stands-fill') && !!map.getLayer('stands-ov-fill')", timeout=30000); pg.wait_for_function("!map.isMoving()", timeout=30000); time.sleep(1.0)
+    src = pg.evaluate("[map.getSource('stands').type, map.getLayer('stands-fill').sourceLayer, map.getLayer('stands-fill').minzoom, map.getLayer('stands-ov-fill').maxzoom]")
+    bnd = pg.evaluate("(() => { const b = map.getBounds(); return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]; })()"); rb = REC['bounds']
+    check('switched on: a vector source read by tile, the stands from the tiles\' least zoom and the counties\' overview below it; no county file is loaded', src == ['vector', 'stands', 10, 10] and not county_files, f'{src} {county_files}')
+    check('the map goes to the layer\'s bounds', bnd[0] <= rb[0] and bnd[1] <= rb[1] and bnd[2] >= rb[2] and bnd[3] >= rb[3] and (bnd[2] - bnd[0]) < 6 * (rb[2] - rb[0]), bnd)
+    check('the status line says what is shown', pg.inner_text('#stStatus').startswith('168 stands of 2 counties, as tiles') and 'zoom 10' in pg.inner_text('#stStatus'), pg.inner_text('#stStatus'))
+    pg.evaluate("map.fitBounds = function () { return this; }; null")       # from here on the map stays where the test puts it (the county clicked below is checked with the real one)
+
+    go(AT[0], AT[1], 8); pg.wait_for_function("map.areTilesLoaded()", timeout=30000); time.sleep(1.0); ov = drawn('stands-ov-fill', *AT); st = drawn('stands-fill', *AT)
+    check('further out than the tiles\' least zoom: the county is drawn with its means, no stand is', ov and ov[0]['geoid'] == '12001' and ov[0]['stands'] == 120 and abs(ov[0]['BALIVE'] - 110.5) < 0.01 and st == [], f'{ov} {st}')
+    pg.select_option('#stColor', 'BALIVE'); paint = pg.evaluate("[JSON.stringify(map.getPaintProperty('stands-ov-fill', 'fill-color')), JSON.stringify(map.getPaintProperty('stands-fill', 'fill-color'))]")
+    pg.select_option('#stColor', 'status'); flat = pg.evaluate("map.getPaintProperty('stands-ov-fill', 'fill-color')")
+    check('coloured by a number, the counties take the colour of their mean; by status (a county has none), one colour', paint[0] == paint[1] and 'interpolate' in paint[0] and isinstance(flat, str), f'{paint[0][:60]} {flat}')
+    pg.evaluate("map.fitBounds = map.__fit; null"); click(*AT); pg.wait_for_function("map.getZoom() > 9.5 && !map.isMoving()", timeout=30000); c = pg.evaluate("[map.getCenter().lng, map.getCenter().lat, map.getZoom()]")
+    check('a click on a county of the overview goes to it', abs(c[0] - (-82.476)) < 0.01 and abs(c[1] - 30.02) < 0.01 and c[2] > 10, c)
+    pg.evaluate("map.fitBounds = function () { return this; }; null")
+
+    n0 = len(ranges); go(AT[0], AT[1], 11); pg.wait_for_function("map.areTilesLoaded()", timeout=30000)
+    pg.wait_for_function(f"(() => {{ const p = map.project([{AT[0]}, {AT[1]}]); return map.queryRenderedFeatures([p.x, p.y], {{layers: ['stands-fill']}}).length > 0; }})()", timeout=30000); time.sleep(0.5)
+    st = drawn('stands-fill', *AT); n_drawn = pg.evaluate("new Set(map.queryRenderedFeatures({layers: ['stands-fill']}).map(f => f.properties.stand_id)).size")
+    check('at zoom 11 the stands are drawn from the tiles: the stand at the point, and all 168 in view', st and st[0]['stand_id'] == ID and n_drawn == 168, f'{st[:1]} {n_drawn}')
+    check('the tile file is read by byte range only, in pieces (never whole)', len(ranges) > 0 and not whole and all(0 <= a <= e < len(PM) for a, e in ranges) and max(e - a + 1 for a, e in ranges) <= len(PM), f'{len(ranges)} ranges, {len(ranges) - n0} for this view; whole: {whole}')
+    click(*AT); pg.wait_for_selector('.stpop', timeout=10000); tile_pop = popup()
+    if SHOTS: os.makedirs(SHOTS, exist_ok=True); pg.screenshot(path=os.path.join(SHOTS, 'stand_tiles.png'))
+    check('a click on a stand of the tiles opens its popup', tile_pop and tile_pop[0] == f'Stand {ID}' and ['basal area', '106 ft²/ac'] in tile_pop[1] and any('2019 to 2022' in r[0] for r in tile_pop[1]), tile_pop)
+    check('still no county file loaded', not county_files, county_files)
+    pg.click('#stSim'); pg.wait_for_function("document.getElementById('stArea').value === 'county:12001' && map.getSource('stands') && map.getSource('stands').type === 'geojson'", timeout=30000); time.sleep(1.0)
+    aoi = pg.evaluate("[aoiParts.length, JSON.stringify(aoiParts[0])]"); full = [f for f in json.load(open(os.path.join(DATA, '12001.geojson')))['features'] if f['properties']['stand_id'] == ID][0]
+    check('"Simulate this stand": the stand\'s county is loaded (that file alone) and the stand of the same id is handed on with its whole outline',
+          county_files == ['12001.geojson'] and aoi[0] == 1 and json.loads(aoi[1]) == full['geometry'], f'{county_files} {aoi[0]} {aoi[1][:120]}')
+    # the same stand in the county layer: the same popup
+    pg.evaluate("clearAoi && clearAoi()"); go(AT[0], AT[1], 11); pg.wait_for_function(f"(() => {{ const p = map.project([{AT[0]}, {AT[1]}]); return map.queryRenderedFeatures([p.x, p.y], {{layers: ['stands-fill']}}).length > 0; }})()", timeout=30000)
+    click(*AT); pg.wait_for_selector('.stpop', timeout=10000); county_pop = popup()
+    check('the popup of the tiles\' stand is the popup of the county layer\'s stand of that id, row for row', county_pop == tile_pop and len(tile_pop[1]) >= 8, f'{county_pop}\n{tile_pop}')
+
+    pg.select_option('#stArea', 'tiles'); pg.wait_for_function("map.getSource('stands') && map.getSource('stands').type === 'vector'", timeout=30000); go(AT[0], AT[1], 11)
+    pg.wait_for_function(f"(() => {{ const p = map.project([{AT[0]}, {AT[1]}]); return map.queryRenderedFeatures([p.x, p.y], {{layers: ['stands-fill']}}).length > 0; }})()", timeout=30000); time.sleep(0.5)
+    click(*AT, modifiers=['Shift']); pg.wait_for_function("document.getElementById('stArea').value === 'county:12001' && document.getElementById('stSelCount').textContent.startsWith('1 stand')", timeout=30000); time.sleep(1.2)
+    sel = pg.evaluate("[typeof vegSource !== 'undefined' ? vegSource : null, typeof aoiStandIds !== 'undefined' ? aoiStandIds : null, map.getZoom()]")
+    check('a shift-click on a stand of the tiles: its county is loaded, the stand is the selection, the view stays', sel[0] == 'stands' and sel[1] == [ID] and abs(sel[2] - 11) < 1e-6, sel)
+    check('no console errors', not errors, errors[:3])
+
+    TILES = False; start(tiles=False); time.sleep(1.5)
+    opts = pg.evaluate("[...document.getElementById('stArea').querySelectorAll('option')].map(o => o.value)")
+    check('without the tiles\' record the page is as before: the counties one at a time, no tiled area', 'tiles' not in opts and 'county:12001' in opts and not errors, f'{opts[:4]} {errors[:2]}')
+    b.close()
+print('UI_STAND_TILES_DONE' if ok else 'UI_STAND_TILES_FAILED'); sys.exit(0 if ok else 1)

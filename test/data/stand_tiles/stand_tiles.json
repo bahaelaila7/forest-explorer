@@ -1,0 +1,94 @@
+{
+ "made": "2026-12-15T13:11:57",
+ "file": "stands.pmtiles",
+ "layer": "stands",
+ "overview": "counties_overview.geojson",
+ "minzoom": 10,
+ "maxzoom": 13,
+ "simplify": 4.0,
+ "counties": 2,
+ "stands": 168,
+ "bytes": 19033,
+ "bounds": [
+  -82.5,
+  30.0,
+  -82.376,
+  30.04
+ ],
+ "keep": [
+  "stand_id",
+  "status",
+  "area_ha",
+  "loss_year",
+  "BALIVE",
+  "AE_BA",
+  "AE_DOM",
+  "BARE",
+  "county"
+ ],
+ "means": [
+  "BALIVE",
+  "STANDHT",
+  "QMD",
+  "CANOPYPCT",
+  "AE_BA",
+  "AE_TPA",
+  "AE_QMD",
+  "AE_SOFT",
+  "AE_AGE",
+  "AE_PLANTED",
+  "OPEN22",
+  "BARE"
+ ],
+ "id_step": 1000000,
+ "AE_SRC": "made",
+ "BARE_YEARS": "2019 to 2022",
+ "bars": {
+  "K1 the same stands at every zoom": {
+   "stands": 168,
+   "by zoom": {
+    "10": {
+     "missing": 0,
+     "extra": 0
+    },
+    "11": {
+     "missing": 0,
+     "extra": 0
+    },
+    "12": {
+     "missing": 0,
+     "extra": 0
+    },
+    "13": {
+     "missing": 0,
+     "extra": 0
+    }
+   },
+   "met": true
+  },
+  "K2 the numbers of a stand": {
+   "stands compared": 168,
+   "columns": 8,
+   "differing, by column": {},
+   "met": true
+  },
+  "K3 the geometry at the top zoom": {
+   "counties": 2,
+   "county area in the tiles over the layer: least, largest": [
+    1.00005,
+    1.00014
+   ],
+   "stands of 1 ha and more": 168,
+   "of them within 5 % of their area": 1.0,
+   "met": true
+  },
+  "K4 the overview": {
+   "counties": 2,
+   "of the index": 2,
+   "means that differ": 0,
+   "outlines that do not hold their stands": 0,
+   "met": true
+  }
+ },
+ "checked": "2026-12-15T13:11:57"
+}
