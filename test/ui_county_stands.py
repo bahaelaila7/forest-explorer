@@ -66,6 +66,7 @@ with sync_playwright() as p:
           and 'baker_fl' in first and pg.input_value('#stArea') == 'baker_fl' and not pg.evaluate("document.getElementById('stOn').checked"), groups)
     status = lambda: pg.inner_text('#stStatus')
     ids = lambda: pg.evaluate("(() => { const s = map.getSource('stands'); return s ? s.serialize().data.features.map(f => f.properties.stand_id) : null; })()")
+    pg.wait_for_function("!map.isMoving()", timeout=30000)          # (the page's own first move of the map is over: it would undo the jump)
     pg.evaluate("map.jumpTo({center:[-82.25, 30.36], zoom:10})"); pg.click('#stHere'); pg.wait_for_function("document.getElementById('stStatus').textContent.includes('stands')", timeout=30000); time.sleep(1)
     check('county at the map centre: the smaller of two boxes there; the layer is switched on and holds that county\'s stands by their region ids',
           pg.input_value('#stArea') == 'county:12003' and pg.evaluate("document.getElementById('stOn').checked") and ids() == [12003000001, 12003000002] and status().startswith('2 stands'), f'{pg.input_value("#stArea")} {ids()} {status()}')
@@ -83,7 +84,7 @@ with sync_playwright() as p:
     check('the stands are drawn and found on the map by their region ids', r == [12003000001], r)
     pg.mouse.click(pt[0] + pg.evaluate("map.getCanvas().getBoundingClientRect().left"), pt[1] + pg.evaluate("map.getCanvas().getBoundingClientRect().top")); time.sleep(1.0)
     pop = pg.inner_text('.stpop') if pg.query_selector('.stpop') else ''
-    check('a stand\'s popup shows its age and, to look at, its planted share and forest type', 'Stand 12003000001' in pop and '31.5 yr' in pop and '42 %' in pop and 'Loblolly' in pop and 'not given to the engines' in pop, pop[-330:].replace('\n', ' | '))
+    check('a stand\'s popup shows its age, its chance of being planted and, to look at, its forest type', 'Stand 12003000001' in pop and '31.5 yr' in pop and '42 %' in pop and 'a harvest run draws the origin' in pop and 'Loblolly' in pop and 'not given to the engines' in pop, pop[-330:].replace('\n', ' | '))
     pg.select_option('#stArea', 'county:12999'); pg.wait_for_function("document.getElementById('stStatus').textContent.includes('error')", timeout=30000)
     check('a county of the index without a layer: an error is shown, the page goes on', 'error' in status() and not pg.evaluate("document.getElementById('stOn').checked"), status())
     INDEX = False

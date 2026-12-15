@@ -370,12 +370,13 @@ function _gen_rows(kind::AbstractString, id::Int)
     (id >= COUNTY_ID_STEP && kind == "generative-ae") || return get(_gen_cohorts(kind), id, nothing)
     c = _county_cohorts(id ÷ COUNTY_ID_STEP); c === nothing ? nothing : get(c[2], id, nothing)
 end
-"The stand age of a county's stand, from its county's file (years; nothing where the file has none): the harvest generators read it in place of the mean age of the stand's trees."
-function _gen_age(kind::AbstractString, id::Int)
+"A number of the record of a county's stand, from its county's file (nothing where the file has none): `:age`, the stand age in years, which the harvest generators read in place of the mean age of the stand's trees; `:planted_chance`, the stand's chance of being planted, from which a run draws its origin (standmap G57)."
+function _gen_record(kind::AbstractString, id::Int, field::Symbol)
     (id >= COUNTY_ID_STEP && kind == "generative-ae") || return nothing
     c = _county_cohorts(id ÷ COUNTY_ID_STEP); r = c === nothing ? nothing : get(c[3], id, nothing)
-    a = r === nothing ? nothing : get(r, :age, nothing); a === nothing ? nothing : Float64(a)
+    a = r === nothing ? nothing : get(r, field, nothing); a === nothing ? nothing : Float64(a)
 end
+_gen_age(kind::AbstractString, id::Int) = _gen_record(kind, id, :age)
 "A file of the counties' stands as a response: index.json (none there: no county) or <GEOID>.geojson; anything else is not found."
 function _county_stands_file(file::AbstractString)
     name = String(first(split(file, '?'))); hdr = ["Content-Type" => "application/json", "Cache-Control" => "no-cache"]
@@ -398,7 +399,7 @@ function _gen_stand(id::Int, geom5070, kind::AbstractString = "generative")
     rows = _gen_rows(kind, id)
     coh = rows === nothing ? nothing : [Dict("sym" => String(r[1]), "age" => Float64(r[2]), "tph" => Float64(r[3]), "qmd_cm" => Float64(r[4]),
                                              "ht_m" => Float64(r[5]), "cr" => Float64(r[6])) for r in rows]
-    (; cn, acres = ArchGDAL.geomarea(geom5070) / 4046.8564224, site = (l4 = _l4_at(x, y), lon = ArchGDAL.getx(p, 0), lat = ArchGDAL.gety(p, 0)), cohorts = coh, stand_age = _gen_age(kind, id))
+    (; cn, acres = ArchGDAL.geomarea(geom5070) / 4046.8564224, site = (l4 = _l4_at(x, y), lon = ArchGDAL.getx(p, 0), lat = ArchGDAL.gety(p, 0)), cohorts = coh, stand_age = _gen_age(kind, id), planted_chance = _gen_record(kind, id, :planted_chance))
 end
 
 "Location of each plot inside the AOI (majority EPA L4 of its pixels + their centroid, lon/lat) — Pan's site, see Raster.aoi_sites."
@@ -524,7 +525,8 @@ function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs",
                 PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, climate = climate, stand = string(st.id), owner = own,
                                        sites = Dict(cn => gen_of[cn].site for cn in st.sim_cns),
                                        cohorts = Dict(cn => something(gen_of[cn].cohorts, Any[]) for cn in st.sim_cns),
-                                       stand_age = Dict(cn => gen_of[cn].stand_age for cn in st.sim_cns if gen_of[cn].stand_age !== nothing)) :
+                                       stand_age = Dict(cn => gen_of[cn].stand_age for cn in st.sim_cns if gen_of[cn].stand_age !== nothing),
+                                       planted_chance = Dict(cn => gen_of[cn].planted_chance for cn in st.sim_cns if gen_of[cn].planted_chance !== nothing)) :
                 PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, stand = string(st.id), owner = own,
                                        climate = climate, sites = _plot_sites(st.geom, st.tm2cn), cohorts = _source_cohorts(app, st.sim_cns))
             push!(res_for, r); engine_info = ei; push!(bau_logs, bl)
