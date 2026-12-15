@@ -426,7 +426,7 @@ const PanUI = (() => {
     const when = `@+${(a.cycle || 0) * (p.period || 10)}yr` + (a.repeat_every > 0 ? ` every ${a.repeat_every * (p.period || 10)}yr` : '');
     const stands = (st.rank && st.rank !== 'all' ? ` on ${(RANKS.find(x => x[0] === st.rank) || [0, st.rank])[1]}` : '') +
       (st.area_pct < 100 ? ` (${st.area_pct}% area)` : '');
-    const pa = a.plant_after ? `, then plant ${a.plant_after.species} ${a.plant_after.tpa}tpa` : '';
+    const pa = a.plant_after ? `, then plant ${a.plant_after.species} ${a.plant_after.tpa}tpa` + (PAN.engine === 'pan-hbad4p' ? ' (HBAD4P: the planted trees show 4 years later, at 1 inch)' : '') : '';
     return `harvest ${rem}${sel ? ' [' + sel + ']' : ''}${stands} ${when}${pa}`;
   }
 
