@@ -349,25 +349,32 @@ const COUNTY_STANDS_DIR = Ref(get(ENV, "FE_COUNTY_STANDS") do
 end)
 const COUNTY_ID_STEP = 1_000_000
 const COUNTY_KEEP = 4                                   # counties whose cohorts are kept in memory (the last ones asked for)
-const _COUNTY_COHORTS = Dict{Int,Any}()                 # GEOID => (the file's time, stand id => rows)
+const _COUNTY_COHORTS = Dict{Int,Any}()                 # GEOID => (the file's time, stand id => rows, stand id => the stand's record)
 const _COUNTY_ORDER = Int[]
 const _COUNTY_LOCK = ReentrantLock()
 function _county_cohorts(geoid::Int)
     f = joinpath(COUNTY_STANDS_DIR[], lpad(geoid, 5, '0') * "_cohorts.ae.json"); isfile(f) || return nothing
     lock(_COUNTY_LOCK) do
         have = get(_COUNTY_COHORTS, geoid, nothing); m = mtime(f)
-        have !== nothing && have[1] == m && return have[2]
-        j = JSON3.read(read(f, String)); d = Dict{Int,Any}()
+        have !== nothing && have[1] == m && return have
+        j = JSON3.read(read(f, String)); d = Dict{Int,Any}(); rec = Dict{Int,Any}()
         for (k, v) in pairs(j.stands); d[parse(Int, String(k))] = v; end
+        for (k, v) in pairs(get(j, :records, (;))); rec[parse(Int, String(k))] = v; end          # a stand's record (standmap G57): its age, given to the engines
         filter!(!=(geoid), _COUNTY_ORDER); push!(_COUNTY_ORDER, geoid)
         while length(_COUNTY_ORDER) > COUNTY_KEEP; delete!(_COUNTY_COHORTS, popfirst!(_COUNTY_ORDER)); end
-        _COUNTY_COHORTS[geoid] = (m, d); d
+        _COUNTY_COHORTS[geoid] = (m, d, rec)
     end
 end
 "The cohorts of a stand of the delineated-stands sources: a county's stand (AlphaEarth-anchored map only) from its county's file, any other from the merged areas."
 function _gen_rows(kind::AbstractString, id::Int)
     (id >= COUNTY_ID_STEP && kind == "generative-ae") || return get(_gen_cohorts(kind), id, nothing)
-    d = _county_cohorts(id ÷ COUNTY_ID_STEP); d === nothing ? nothing : get(d, id, nothing)
+    c = _county_cohorts(id ÷ COUNTY_ID_STEP); c === nothing ? nothing : get(c[2], id, nothing)
+end
+"The stand age of a county's stand, from its county's file (years; nothing where the file has none): the harvest generators read it in place of the mean age of the stand's trees."
+function _gen_age(kind::AbstractString, id::Int)
+    (id >= COUNTY_ID_STEP && kind == "generative-ae") || return nothing
+    c = _county_cohorts(id ÷ COUNTY_ID_STEP); r = c === nothing ? nothing : get(c[3], id, nothing)
+    a = r === nothing ? nothing : get(r, :age, nothing); a === nothing ? nothing : Float64(a)
 end
 "A file of the counties' stands as a response: index.json (none there: no county) or <GEOID>.geojson; anything else is not found."
 function _county_stands_file(file::AbstractString)
@@ -391,7 +398,7 @@ function _gen_stand(id::Int, geom5070, kind::AbstractString = "generative")
     rows = _gen_rows(kind, id)
     coh = rows === nothing ? nothing : [Dict("sym" => String(r[1]), "age" => Float64(r[2]), "tph" => Float64(r[3]), "qmd_cm" => Float64(r[4]),
                                              "ht_m" => Float64(r[5]), "cr" => Float64(r[6])) for r in rows]
-    (; cn, acres = ArchGDAL.geomarea(geom5070) / 4046.8564224, site = (l4 = _l4_at(x, y), lon = ArchGDAL.getx(p, 0), lat = ArchGDAL.gety(p, 0)), cohorts = coh)
+    (; cn, acres = ArchGDAL.geomarea(geom5070) / 4046.8564224, site = (l4 = _l4_at(x, y), lon = ArchGDAL.getx(p, 0), lat = ArchGDAL.gety(p, 0)), cohorts = coh, stand_age = _gen_age(kind, id))
 end
 
 "Location of each plot inside the AOI (majority EPA L4 of its pixels + their centroid, lon/lat) — Pan's site, see Raster.aoi_sites."
@@ -516,7 +523,8 @@ function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs",
             r, w, ei, _, bl = gen ?
                 PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, climate = climate, stand = string(st.id), owner = own,
                                        sites = Dict(cn => gen_of[cn].site for cn in st.sim_cns),
-                                       cohorts = Dict(cn => something(gen_of[cn].cohorts, Any[]) for cn in st.sim_cns)) :
+                                       cohorts = Dict(cn => something(gen_of[cn].cohorts, Any[]) for cn in st.sim_cns),
+                                       stand_age = Dict(cn => gen_of[cn].stand_age for cn in st.sim_cns if gen_of[cn].stand_age !== nothing)) :
                 PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, stand = string(st.id), owner = own,
                                        climate = climate, sites = _plot_sites(st.geom, st.tm2cn), cohorts = _source_cohorts(app, st.sim_cns))
             push!(res_for, r); engine_info = ei; push!(bau_logs, bl)

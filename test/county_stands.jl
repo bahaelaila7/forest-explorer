@@ -14,7 +14,7 @@ check("no folder's index: no county", r0.status == 200 && isempty(JSON3.read(bod
 geoids = [12003, 12023, 12047, 12121, 12125, 13001]
 for g in geoids
     write(joinpath(dir, "$(g).geojson"), """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":null,"properties":{"stand_id":$(g * 1_000_000 + 7),"county":"$(g)"}}]}""")
-    write(joinpath(dir, "$(g)_cohorts.ae.json"), """{"fields":["sym","age","tph","qmd_cm","ht_m","cr"],"stands":{"$(g * 1_000_000 + 7)":[["PITA",20,500.0,15.0,12.0,0.4]],"$(g * 1_000_000 + 8)":[["_H",30,$(g).0,20.0,15.0,0.5]]}}""")
+    write(joinpath(dir, "$(g)_cohorts.ae.json"), """{"fields":["sym","age","tph","qmd_cm","ht_m","cr"],"stands":{"$(g * 1_000_000 + 7)":[["PITA",20,500.0,15.0,12.0,0.4]],"$(g * 1_000_000 + 8)":[["_H",30,$(g).0,20.0,15.0,0.5]]},"records":{"$(g * 1_000_000 + 7)":{"age":41.5}}}""")
 end
 write(joinpath(dir, "index.json"), """{"id_step":1000000,"counties":[{"geoid":"12003","name":"Baker","state":"FL","bounds":[-82.5,30.1,-82.0,30.6],"stands":1}]}""")
 r1 = FE._county_stands_file("index.json"); r2 = FE._county_stands_file("12003.geojson?x=1"); 
@@ -34,5 +34,10 @@ check("a stand of the areas beside the server's files is looked up as before", F
 g = FE.Aoi.geom_from_geojson("""{"type":"Polygon","coordinates":[[[-82.31,30.30],[-82.30,30.30],[-82.30,30.31],[-82.31,30.31],[-82.31,30.30]]]}""")
 st = FE._gen_stand(12003000007, g, "generative-ae")
 check("a county's stand as a plot of the engines: its id, its cohorts, its place", st.cn == "stand:12003000007" && st.cohorts !== nothing && st.cohorts[1]["sym"] == "PITA" && st.cohorts[1]["tph"] == 500.0 && st.acres > 0 && -83 < st.site.lon < -82)
+check("a county's stand carries its age from the file's records; a stand without a record, a stand of another source: none",
+      st.stand_age == 41.5 && FE._gen_age("generative-ae", 12003000008) === nothing && FE._gen_age("generative", 12003000007) === nothing && FE._gen_age("generative-ae", 999_999) === nothing &&
+      FE._gen_age("generative-ae", 13001000007) === nothing)                                  # (that county's file was written again without records)
+recs = FE.PanEngine._plot_records(["stand:1", "stand:2"], Dict("stand:1" => 3.0, "stand:2" => 4.0), nothing, Dict("stand:1" => Any[], "stand:2" => Any[]); stand_age = Dict("stand:1" => 41.5))
+check("the plot records give the engines the age of the stands that have one", recs[1]["stand_age"] == 41.5 && !haskey(recs[2], "stand_age") && !haskey(FE.PanEngine._plot_records(["a"], Dict("a" => 1.0), nothing)[1], "stand_age"))
 FE.COUNTY_STANDS_DIR[] = was
 println("COUNTY_STANDS_DONE ", fails, " failed"); exit(fails == 0 ? 0 : 1)

@@ -98,6 +98,8 @@ const StandsUI = (() => {
       p.BARE != null ? [`bare forest land (cleared ${p.BARE_YEARS || 'in the last years'}, not converted)`, f1(100 * p.BARE) + ' % of the stand'] : null,
       p.OPEN22 != null ? ['open in LANDFIRE 2022 (mostly regrown)', f1(100 * p.OPEN22) + ' % of the stand'] : null,
       p.AE_BA != null ? ['AlphaEarth-anchored map', `BA ${f1(p.AE_BA)} ft²/ac · ${f1(p.AE_TPA)} TPA · QMD ${f1(p.AE_QMD)} in · softwood ${f1(100 * p.AE_SOFT)} % · most basal area: ${p.AE_DOM}`] : null,
+      p.AE_AGE != null ? ['stand age (bank-weighted; given to the harvest generators)', f1(p.AE_AGE) + ' yr'] : null,
+      p.AE_PLANTED != null ? ['planted share · largest forest type (to look at; not given to the engines)', `${f1(100 * p.AE_PLANTED)} % · ${p.AE_TYPE || '–'}`] : null,
       p.GEN_BA != null ? ['generative (prototype)', `BA ${f1(p.GEN_BA)} ± ${f1(p.GEN_BA_SD)} ft²/ac · ${f1(p.GEN_TPA)} TPA · QMD ${f1(p.GEN_QMD)} in`] : null, ['TreeMap plots', `${p.tm_n ?? 0} (main ${f1(100 * (p.tm_share ?? 0))} %)`],
       ['available water 0–30 cm', p.awc030 == null ? '–' : `${f1(300 * p.awc030)} mm (${(+p.awc030).toFixed(3)} cm/cm)`], ['clay / sand 0–30 cm', `${f1(p.clay030)} / ${f1(p.sand030)} %`]].filter(Boolean);
     return `<div class="stpop"><b>Stand ${p.stand_id}</b><table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table>

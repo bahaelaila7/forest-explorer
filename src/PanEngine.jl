@@ -145,7 +145,7 @@ function _with_params(f, params_id)
 end
 
 "Plot records for the worker: CN, acres and — when known — the AOI location of its pixels (l4, lon, lat)."
-function _plot_records(cns, acres, sites, cohorts = nothing; stand = nothing, owner = nothing)
+function _plot_records(cns, acres, sites, cohorts = nothing; stand = nothing, owner = nothing, stand_age = nothing)
     map(cns) do cn
         d = Dict{String,Any}("cn" => cn, "acres" => Float64(acres[cn]))
         owner === nothing || (d["owner"] = String(owner))                   # the owner class of this ground, read from the ownership map (harvest prescriptions, owner "map")
@@ -153,6 +153,8 @@ function _plot_records(cns, acres, sites, cohorts = nothing; stand = nothing, ow
         s = sites === nothing ? nothing : get(sites, cn, nothing)
         s === nothing || (d["l4"] = s.l4; d["lon"] = s.lon; d["lat"] = s.lat)
         cohorts === nothing || (d["cohorts"] = get(cohorts, cn, Any[]))     # TreeMap-independent stand: its own cohort table (Pan scenario_generative.jl)
+        a = stand_age === nothing ? nothing : get(stand_age, cn, nothing)
+        a === nothing || (d["stand_age"] = Float64(a))                      # a map stand's age (standmap G57): the harvest generators read it in place of the mean age of its trees
         d
     end
 end
@@ -161,10 +163,10 @@ end
     pan_simulate(cns, acres, plan_json, engine; params_id=nothing, climate=nothing, sites=nothing) -> (Dict{cn => FiaSim.PlotResult}, warnings, engine_info, status_counts)
 """
 function pan_simulate(cns::Vector{String}, acres::AbstractDict, plan, engine::AbstractString; params_id = nothing, climate = nothing,
-                      sites = nothing, cohorts = nothing, stand = nothing, owner = nothing)
+                      sites = nothing, cohorts = nothing, stand = nothing, owner = nothing, stand_age = nothing)
     plugin = get(ENGINE_PLUGIN, engine, nothing)
     plugin === nothing && error("unknown Pan engine $engine")
-    plots = _plot_records(cns, acres, sites, cohorts; stand = stand, owner = owner)
+    plots = _plot_records(cns, acres, sites, cohorts; stand = stand, owner = owner, stand_age = stand_age)
     prog(d, n) = (FiaSim._PROG.total[] = n; FiaSim._PROG.done[] = d)
     FiaSim._PROG.total[] = 1; FiaSim._PROG.done[] = 0; FiaSim._PROG.running[] = true
     r = try
