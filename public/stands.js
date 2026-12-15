@@ -245,7 +245,7 @@ const StandsUI = (() => {
 
   /* the areas' options: the prototype areas first, then the counties by State */
   function areaOptions() {
-    const opt = a => `<option value="${a.id}"${a.id === S.area.id ? ' selected' : ''}>${esc(a.label)}</option>`;
+    const opt = a => `<option value="${esc(a.id)}"${a.id === S.area.id ? ' selected' : ''}>${esc(a.label)}</option>`;
     const states = [...new Set(AREAS.filter(a => a.state).map(a => a.state))].sort();
     return AREAS.filter(a => !a.state).map(opt).join('') + states.map(s => `<optgroup label="${esc(s)} — stands by county">${AREAS.filter(a => a.state === s).map(opt).join('')}</optgroup>`).join('');
   }

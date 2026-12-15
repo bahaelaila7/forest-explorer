@@ -132,11 +132,11 @@ with sync_playwright() as p:
     pg.select_option('[data-b=owner]', 'map'); time.sleep(0.3); a = A()
     check('the survival model takes the owner from the ownership map: federal land is named, the summary says so, the plan is sound',
           a['owner'] == 'map' and a['federal_class'] == 'national forest' and pg.evaluate("!!document.querySelector('[data-b=federal_class]')") and 'owners from the map' in pg.evaluate('PanUI.bauSummary(plan.actions[0])')
-          and pg.evaluate('PanUI.bauProblem ? PanUI.bauProblem(plan.actions[0]) : ""') == '', a)
+          and pg.evaluate('PanUI.bauProblem(plan.actions[0])') == '' and pg.evaluate("PanUI.bauProblem(Object.assign({}, plan.actions[0], {owner: 'nobody'}))") == 'choose an owner', a)
     pg.select_option('[data-b=federal_class]', 'other federal'); time.sleep(0.2); pg.select_option('[data-b=method]', 'rx_harvest'); time.sleep(0.3); a = A()
-    check('to the prescriptions: the map stays the owner', a['kind'] == 'rx_harvest' and a['owner'] == 'map')
+    check('to the prescriptions: the map stays the owner, and the federal class chosen', a['kind'] == 'rx_harvest' and a['owner'] == 'map' and a['federal_class'] == 'other federal', a)
     pg.select_option('[data-b=method]', 'bau_harvest'); time.sleep(0.3); a = A()
-    check('back again: the survival model keeps the map', a['kind'] == 'bau_harvest' and a['owner'] == 'map' and a.get('federal_class') in ('national forest', 'other federal'), a)
+    check('back again: the survival model keeps the map and the federal class', a['kind'] == 'bau_harvest' and a['owner'] == 'map' and a.get('federal_class') == 'other federal', a)
     pg.select_option('[data-b=owner]', 'recorded'); time.sleep(0.3)
     check('another owner: no federal class travels with the plan', 'federal_class' not in A() and not pg.evaluate("!!document.querySelector('[data-b=federal_class]')"))
     # a result
@@ -154,6 +154,12 @@ with sync_playwright() as p:
     NOMAP = True; pg2 = ctx.new_page(); pg2.goto(BASE + '/?mock=1'); pg2.wait_for_function("typeof plan !== 'undefined' && typeof PanUI !== 'undefined' && typeof RxUI !== 'undefined' && document.getElementById('engine').options.length > 1", timeout=60000); time.sleep(1)
     pg2.evaluate("document.getElementById('planDet').open = true"); pg2.select_option('#engine', pan[0]); time.sleep(1.5)
     pg2.evaluate("plan.actions = [RxUI.fresh()]; renderActions()"); pg2.wait_for_function("!!RxUI._state().FILE", timeout=20000); time.sleep(0.5)
+    pg3 = ctx.new_page(); pg3.goto(BASE + '/?mock=1'); pg3.wait_for_function("typeof plan !== 'undefined' && typeof PanUI !== 'undefined' && typeof RxUI !== 'undefined' && document.getElementById('engine').options.length > 1", timeout=60000); time.sleep(1.0)
+    pg3.evaluate("document.getElementById('planDet').open = true"); pg3.select_option('#engine', pan[0]); time.sleep(1.5)
+    pg3.evaluate("plan.actions = [{kind: 'bau_harvest', label: 'Business as usual', owner: 'map', federal_class: 'national forest', reserved: false, level: 'recent', multiplier: 1, replicates: 5}]; renderActions()")
+    pg3.wait_for_function("RxUI._state().OWNER_MAP === false", timeout=20000); time.sleep(0.5)
+    check('no ownership map, the survival model alone (no prescriptions row ever drawn): the page asks the server, says so in the row and refuses the plan',
+          'ownership map is not on this server' in pg3.inner_text('#actions') and 'ownership map is not on this server' in pg3.evaluate('PanUI.bauProblem(plan.actions[0])') and 'ownership map is not on this server' in pg3.evaluate('PanUI.preflight(plan)'), pg3.evaluate('PanUI.preflight(plan)'))
     check('no ownership map on the server: said in the row, and the plan is refused until an owner class is chosen', pg2.evaluate('RxUI._state().OWNER_MAP') is False and 'ownership map is not on this server' in pg2.inner_text('#actions') and 'ownership map is not on this server' in pg2.evaluate('PanUI.preflight(plan)'),
           pg2.evaluate('PanUI.preflight(plan)'))
     pg2.select_option('[data-b=owner]', 'corporate'); time.sleep(0.3)

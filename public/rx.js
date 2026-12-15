@@ -25,7 +25,8 @@ const RxUI = (() => {
   }
   function fresh(from) {
     const a = { kind: 'rx_harvest', label: 'Prescriptions', owner: 'map', private_class: 'family', federal_class: 'national forest', reserved: false, multiplier: 1, replicates: 5 };
-    if (from) { a.reserved = !!from.reserved; a.multiplier = from.multiplier || 1; a.replicates = from.replicates || 5; a.owner = CLASSES.includes(from.owner) || from.owner === 'recorded' ? from.owner : 'map'; }
+    if (from) { a.reserved = !!from.reserved; a.multiplier = from.multiplier || 1; a.replicates = from.replicates || 5; a.owner = CLASSES.includes(from.owner) || from.owner === 'recorded' ? from.owner : 'map';
+      if (['national forest', 'other federal'].includes(from.federal_class)) a.federal_class = from.federal_class; }
     return a;
   }
   const many = a => a.owner === 'recorded' || a.owner === 'map';             // several owner classes in one run
@@ -228,5 +229,5 @@ const RxUI = (() => {
       <div class="muted">of ${f(area)} simulated acres · owner: ${s.owner === 'map' ? 'from the ownership map' + (Object.keys(b.acres_by_owner || {}).length ? ' (' + Object.keys(b.acres_by_owner).sort((x, y) => b.acres_by_owner[y] - b.acres_by_owner[x]).map(o => `${esc(o)} ${f(b.acres_by_owner[o])} ac`).join(', ') + ')' : '') : esc(String(s.owner))}${s.owner === 'recorded' ? ` (private as ${esc(String(s.private_class))})` : ''}${s.reserved === true ? ', reserved' : ''}${s.multiplier && s.multiplier !== 1 ? ` × ${s.multiplier}` : ''}
         · rules of ${esc(String(REGION[m.region] || m.region || ''))}${ed ? ` · <b>changed for this run</b>: ${esc(ed)}` : ' · as fitted'}</div>`;
   }
-  return { fresh, row, bind, problem, summary, resultHTML, methodSelect, condText, edited, changes, _state: () => ({ FILE, FILE_ERR, OWNER_MAP }) };
+  return { fresh, row, bind, problem, summary, resultHTML, methodSelect, condText, edited, changes, ensure: then => load(then), _state: () => ({ FILE, FILE_ERR, OWNER_MAP }) };
 })();

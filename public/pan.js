@@ -380,9 +380,11 @@ const PanUI = (() => {
   function bauRow(a, i) {
     if (a.kind === 'rx_harvest') return RxUI.row(a, i);             // the other generator: prescriptions (rx.js)
     const opt = (items, sel) => items.map(([v, t]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${t}</option>`).join('');
+    if (a.owner === 'map') RxUI.ensure(renderActions);          // whether the server has the ownership map comes with the rules file: ask for it (once), then draw the row again
     return `<span class="tag harvest" title="Stands are cut at the yearly rates of the harvest survival model fitted to the forest inventory (FIA, eight southern States)">Business as usual</span>
       ${RxUI.methodSelect(a, i)}
       <label>owner</label><select data-b="owner" data-i="${i}" title="who owns the land: private land is cut far more often than public land. 'As recorded' takes each inventory plot's own owner, which is the owner of the plot the vegetation was taken from, not of this place. 'From the ownership map' reads the owner of each stand's own ground (family, corporate and timber-investment land are all private to this model).">${opt(BAU_OWNERS, a.owner)}</select>
+      ${a.owner === 'map' && !RxUI._state().OWNER_MAP ? '<div class="rxwarn">The ownership map is not on this server: choose an owner.</div>' : ''}
       ${a.owner === 'map' ? `<label>federal is</label><select data-b="federal_class" data-i="${i}" title="the map knows federal land as one class: which federal owner this model takes it for">${opt([['national forest', 'national forest'], ['other federal', 'other federal']], a.federal_class || 'national forest')}</select>` : ''}
       <label title="reserved land: withdrawn by law from timber production"><input type="checkbox" data-b="reserved" data-i="${i}"${a.reserved ? ' checked' : ''}> reserved</label>
       <label>years ahead</label><select data-b="level" data-i="${i}" title="the general level of cutting in the simulated years: that of the last five fitted years, or the average of all the fitted years">${opt(BAU_LEVELS, a.level)}</select>
@@ -527,7 +529,7 @@ const PanUI = (() => {
     showWarnings(d);
   }
 
-  return { init, setEngine, engineDetail, isPan, plugin, engineLabel, esc, clone, snapshot, restore, chipTag, scenMeta, approx, refreshLabels,
+  return { init, setEngine, engineDetail, isPan, plugin, engineLabel, esc, clone, snapshot, restore, chipTag, scenMeta, approx, refreshLabels, bauProblem,
            simBody, recoverFromError, preflight, harvestSummary, harvestRow, bauSummary, bauRow, bauHTML, bindActions, showWarnings, statusWithWarnings,
            postYaml, loadSamples, fillSampleSelects, refreshSpecies, isPanId, engineById, curParams, accept, newHarvest, harvestProblems,
            renderPanBar, setFvsSpecies: l => { PAN.fvsSpl = l; refreshSpecies(); } };
