@@ -78,7 +78,7 @@ let C = FE.Color, clear = C.RGBA{C.N0f8}(0, 0, 0, 0)
     check("land tiles: converted ground alone in the converted tile, bare ground alone in the bare tile", img[2, 2] == FE.CONVERTED_RGBA && count(==(clear), img) == 3 && imb[2, 1] == FE.BARE_RGBA && count(==(clear), imb) == 3)
     ri = FE._reason_image(UInt8[0x00 0x07; 0x25 0xff; 0x31 0x0f])            # (0x25: explanation 5, last seen index 2; 0x0f: a code without a colour)
     check("converted tiles with explanations: a colour per explanation whatever the year bits, clear where none or no data, grey for an unknown code",
-          ri[1, 1] == clear && ri[2, 2] == clear && ri[1, 2] == FE.REASON_RGBA[0x07] && ri[2, 1] == FE.REASON_RGBA[0x05] && ri[3, 1] == FE.REASON_RGBA[0x01] && ri[3, 2] == FE.CONVERTED_RGBA && length(unique(values(FE.REASON_RGBA))) == 8)
+          ri[1, 1] == clear && ri[2, 2] == clear && ri[1, 2] == FE.REASON_RGBA[0x07] && ri[2, 1] == FE.REASON_RGBA[0x05] && ri[3, 1] == FE.REASON_RGBA[0x01] && ri[3, 2] == FE.CONVERTED_RGBA && length(unique(values(FE.REASON_RGBA))) == 9)
     rs = JSON3.read("""{"last_seen":["now","2016","2014","2001","none of them"],"names":{"5":"cleared, now cropland","7":"farm type, no clearing on record"},"why":{"7":"an earlier year reads trees"}}""")
     d = FE._reason_decode(0x27, rs); d5 = FE._reason_decode(0x05, rs); d9 = FE._reason_decode(0x49, rs)
     check("an explanation in words: its name, its text, and when the ground last stood with trees", d.code == 7 && d.name == "farm type, no clearing on record" && d.why == "an earlier year reads trees" && d.last_seen == "2014" &&

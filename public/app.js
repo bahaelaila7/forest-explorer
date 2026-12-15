@@ -189,7 +189,7 @@ function updateBare(layer = true){                              // layer false: 
     (rs ? ' Why, by colour:<br>' + Object.keys(rs.names).map(k => `<span title="${esc((rs.why || {})[k] || '')}"><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${REASON_COLORS[k] || '#9e9e9e'}"></i> ${esc(rs.names[k])} · ${Math.round((rs.hectares || {})[k] || 0).toLocaleString()} ha</span>`).join('<br>') + '<br>The map tools name the ground at the map centre.' : '');
   if (layer) { setBareVisible(el('showBare').checked, landSrc.id); setConvVisible(el('showConv').checked, landSrc.id); }
 }
-const REASON_COLORS = {1:'#4d4d4d', 2:'#f48fb1', 3:'#c2185b', 4:'#dce775', 5:'#fdd835', 6:'#8d6e63', 7:'#bdbdbd', 8:'#7e57c2'};    // as the server's REASON_RGBA
+const REASON_COLORS = {1:'#4d4d4d', 2:'#f48fb1', 3:'#c2185b', 4:'#dce775', 5:'#fdd835', 6:'#8d6e63', 7:'#bdbdbd', 8:'#7e57c2', 9:'#00bcd4'};    // as the server's REASON_RGBA
 function setDataSource(id){
   const next = (SOURCES[0] && id === SOURCES[0].id) ? '' : id;
   if (next === dataSource) return;

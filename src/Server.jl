@@ -47,11 +47,12 @@ const BARE_RGBA = Color.RGBA{Color.N0f8}(Color.N0f8(0xf5 / 255), Color.N0f8(0x7c
 const CONVERTED_CLASS = 0x03
 const CONVERTED_RGBA = Color.RGBA{Color.N0f8}(Color.N0f8(0x9e / 255), Color.N0f8(0x9e / 255), Color.N0f8(0x9e / 255), Color.N0f8(1))
 const LAND_TILE_KINDS = Dict("bare" => (BARE_CLASS, BARE_RGBA), "converted" => (CONVERTED_CLASS, CONVERTED_RGBA))
-# Why converted ground is converted (standmap g23c `reasons`, a source's land_reason.tif): one of eight explanations in the low four bits, and in
+# Why converted ground is converted (standmap g23c `reasons`, a source's land_reason.tif): one of nine explanations in the low four bits (9: a recent
+# forest loss under a pasture type, marked apart as potential forest), and in
 # the bits above when it last stood with trees (an index into the source's land.reasons.last_seen). The page's legend holds the same colours.
 _rgba(hex::UInt32) = Color.RGBA{Color.N0f8}(Color.N0f8(((hex >> 16) & 0xff) / 255), Color.N0f8(((hex >> 8) & 0xff) / 255), Color.N0f8((hex & 0xff) / 255), Color.N0f8(1))
 const REASON_RGBA = Dict{UInt8,Color.RGBA{Color.N0f8}}(0x01 => _rgba(0x004d4d4d), 0x02 => _rgba(0x00f48fb1), 0x03 => _rgba(0x00c2185b), 0x04 => _rgba(0x00dce775), 0x05 => _rgba(0x00fdd835),
-                                                       0x06 => _rgba(0x008d6e63), 0x07 => _rgba(0x00bdbdbd), 0x08 => _rgba(0x007e57c2))
+                                                       0x06 => _rgba(0x008d6e63), 0x07 => _rgba(0x00bdbdbd), 0x08 => _rgba(0x007e57c2), 0x09 => _rgba(0x0000bcd4))
 const LAND_REASON = Dict{String,Union{Nothing,Raster.RasterCtx}}()
 "The raster of explanations of a source's converted ground, where the source has one."
 _land_reason(app::App) = get!(LAND_REASON, app.id) do
