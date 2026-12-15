@@ -18,6 +18,15 @@ check("a plan asks for the ownership map only with a harvest generator and owner
 recs = FE.PanEngine._plot_records(["a", "b"], Dict("a" => 1.0, "b" => 2.0), nothing; stand = "7", owner = "corporate")
 check("plot records carry the owner class, and none without one", all(r -> r["owner"] == "corporate" && r["stand"] == "7", recs) && !haskey(FE.PanEngine._plot_records(["a"], Dict("a" => 1.0), nothing)[1], "owner"))
 box(lon, lat, d) = FE.Aoi.geom_from_geojson("""{"type":"Polygon","coordinates":[[[$(lon-d),$(lat-d)],[$(lon+d),$(lat-d)],[$(lon+d),$(lat+d)],[$(lon-d),$(lat+d)],[$(lon-d),$(lat-d)]]]}""")
+recs2 = FE.PanEngine._plot_records(["a", "b"], Dict("a" => 1.0, "b" => 2.0), Dict("a" => (l4 = "8.3.5.65g", lon = -83.0, lat = 31.0, site_class = 5), "b" => (l4 = "8.3.5.65g", lon = -83.0, lat = 31.0, site_class = nothing)))
+check("plot records carry the ground's site class where the map gives one, and none where it does not", recs2[1]["site_class"] == 5 && recs2[1]["l4"] == "8.3.5.65g" && !haskey(recs2[2], "site_class") && !haskey(recs[1], "site_class"))
+if isfile(FE.SITE_TIF[])
+    sc = FE._map_site(box(-83.25, 31.45, 0.02)); check("the site class of a box of south Georgia forest is a class 1 to 7", sc isa Int && 1 <= sc <= 7, sc)
+    check("far outside the map: no site class", FE._map_site(box(-100.0, 45.0, 0.01)) === nothing)
+else
+    println("NOTE the site raster is not here (", FE.SITE_TIF[], "): the lookup is not checked")
+    check("without the site raster the lookup gives nothing", FE._map_site(box(-83.25, 31.45, 0.02)) === nothing)
+end
 if isfile(FE.OWNER_TIF[])
     for s in split(get(ENV, "OWNER_EXPECT", ""), ';'; keepempty = false)
         lon, lat, d, want = split(s, ','); got = FE._map_owner(box(parse(Float64, lon), parse(Float64, lat), parse(Float64, d)))

@@ -328,6 +328,23 @@ end)
 const OWNER_CLASS = Dict{UInt32,String}(0 => "unknown forest", 3 => "family", 4 => "corporate", 5 => "tribal", 6 => "federal", 7 => "state and local", 8 => "state and local",
                                         9 => "timber investment")   # 1 non-forest, 2 water, 255 no data: not counted
 
+# ---- the site productivity class of the ground (standmap G62): band 1 of site_class_2022.tif is the class for the engines (1 to 7; 0 where the map
+# has no stand). Without the file the engine votes among the nearest inventory plots, as before ----
+const SITE_TIF = Ref(get(ENV, "FE_SITE_TIF") do
+    joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "derived", "site_class_2022.tif")
+end)
+
+"A polygon's site class: the class of most of its pixels on the map's site raster (a tie: the better class, the lower number); nothing where the raster is not on this server or holds no stand there."
+function _map_site(geom5070)
+    isfile(SITE_TIF[]) || return nothing
+    n = Dict{Int,Int}()
+    for (v, c) in Raster.aoi_tally(Raster.RasterCtx(SITE_TIF[]), geom5070)
+        1 <= v <= 7 && (n[Int(v)] = get(n, Int(v), 0) + c)
+    end
+    isempty(n) && return nothing
+    best = maximum(values(n)); minimum(k for (k, c) in n if c == best)
+end
+
 "The plan asks for the owner class of the ground itself: a harvest generator (the prescriptions or the survival model) with owner \"map\"."
 _wants_owner_map(raw_plan) = raw_plan !== nothing && any(a -> get(a, "kind", "") in ("rx_harvest", "bau_harvest") && get(a, "owner", "") == "map", get(raw_plan, "actions", Any[]))
 
@@ -455,10 +472,10 @@ function _gen_stand(id::Int, geom5070, kind::AbstractString = "generative")
     rows = _gen_rows(kind, id)
     coh = rows === nothing ? nothing : [Dict("sym" => String(r[1]), "age" => Float64(r[2]), "tph" => Float64(r[3]), "qmd_cm" => Float64(r[4]),
                                              "ht_m" => Float64(r[5]), "cr" => Float64(r[6])) for r in rows]
-    (; cn, acres = ArchGDAL.geomarea(geom5070) / 4046.8564224, site = (l4 = _l4_at(x, y), lon = ArchGDAL.getx(p, 0), lat = ArchGDAL.gety(p, 0)), cohorts = coh, stand_age = _gen_age(kind, id), planted_chance = _gen_record(kind, id, :planted_chance))
+    (; cn, acres = ArchGDAL.geomarea(geom5070) / 4046.8564224, site = (l4 = _l4_at(x, y), lon = ArchGDAL.getx(p, 0), lat = ArchGDAL.gety(p, 0), site_class = _map_site(geom5070)), cohorts = coh, stand_age = _gen_age(kind, id), planted_chance = _gen_record(kind, id, :planted_chance))
 end
 
-"Location of each plot inside the AOI (majority EPA L4 of its pixels + their centroid, lon/lat) — Pan's site, see Raster.aoi_sites."
+"Location of each plot inside the AOI (majority EPA L4 of its pixels + their centroid, lon/lat) — Pan's site, see Raster.aoi_sites — and the area's site class from the map's site raster (`_map_site`; nothing without it)."
 function _plot_sites(geom5070, tm2cn)
     app = _app()
     sites = try
@@ -467,6 +484,7 @@ function _plot_sites(geom5070, tm2cn)
         @warn "AOI site lookup failed; Pan falls back to the FIA plots' own locations" exception = e
         return Dict{String,Any}()
     end
+    sc = try _map_site(geom5070) catch e; @warn "site class lookup failed; Pan votes among nearby plots" exception = e; nothing end      # one class for the area's plots: the class of most of its ground
     acc = Dict{String,Any}()          # cn => (l4 counts, sx, sy, n) over its TM_IDs
     for (tm, s) in sites
         cn = get(tm2cn, tm, nothing); cn === nothing && continue
@@ -480,7 +498,7 @@ function _plot_sites(geom5070, tm2cn)
     ArchGDAL.createcoordtrans(src, dst) do ct
         for (cn, (d, sx, sy, n)) in acc
             p = ArchGDAL.createpoint(sx / n, sy / n); ArchGDAL.transform!(p, ct)
-            out[cn] = (l4 = isempty(d) ? "" : first(argmax(last, collect(d))), lon = ArchGDAL.getx(p, 0), lat = ArchGDAL.gety(p, 0))
+            out[cn] = (l4 = isempty(d) ? "" : first(argmax(last, collect(d))), lon = ArchGDAL.getx(p, 0), lat = ArchGDAL.gety(p, 0), site_class = sc)
         end
     end
     out

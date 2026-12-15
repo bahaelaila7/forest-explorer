@@ -144,7 +144,7 @@ function _with_params(f, params_id)
     end
 end
 
-"Plot records for the worker: CN, acres and — when known — the AOI location of its pixels (l4, lon, lat)."
+"Plot records for the worker: CN, acres and — when known — the AOI location of its pixels (l4, lon, lat) and its site class."
 function _plot_records(cns, acres, sites, cohorts = nothing; stand = nothing, owner = nothing, stand_age = nothing, planted_chance = nothing)
     map(cns) do cn
         d = Dict{String,Any}("cn" => cn, "acres" => Float64(acres[cn]))
@@ -152,6 +152,8 @@ function _plot_records(cns, acres, sites, cohorts = nothing; stand = nothing, ow
         stand === nothing || (d["stand"] = String(stand))                   # the plots of one stand: a business-as-usual harvest cuts them together
         s = sites === nothing ? nothing : get(sites, cn, nothing)
         s === nothing || (d["l4"] = s.l4; d["lon"] = s.lon; d["lat"] = s.lat)
+        sc = s === nothing ? nothing : get(s, :site_class, nothing)
+        sc === nothing || (d["site_class"] = Int(sc))                       # the site productivity class of this ground from the map's site raster (standmap G62); without it the engine votes among nearby plots
         cohorts === nothing || (d["cohorts"] = get(cohorts, cn, Any[]))     # TreeMap-independent stand: its own cohort table (Pan scenario_generative.jl)
         a = stand_age === nothing ? nothing : get(stand_age, cn, nothing)
         a === nothing || (d["stand_age"] = Float64(a))                      # a map stand's age (standmap G57): the harvest generators read it in place of the mean age of its trees
