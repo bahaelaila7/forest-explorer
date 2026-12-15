@@ -50,7 +50,11 @@ async function boot() {
   SOURCES = meta.sources||[];
   [...el('source').options].forEach((o,i)=>{ if(SOURCES[i]&&SOURCES[i].raster) o.textContent += ' — wall to wall (new)'; });
   el('source').addEventListener('change', e => setDataSource(e.target.value));
-  if (SOURCES.some(s => s.land)) { el('bareRow').hidden = false; el('bareHint').hidden = false; el('showBare').onchange = () => updateBare(); updateBare(false); }
+  if (SOURCES.some(s => s.land)) {
+    el('bareRow').hidden = false; el('bareHint').hidden = false; el('showBare').onchange = () => updateBare();
+    el('convRow').hidden = false; el('convHint').hidden = false; el('showConv').onchange = () => updateBare();
+    updateBare(false);
+  }
   const src0=(meta.sources||[])[0], eng0=(meta.engines||[])[0];
   el('subline').textContent = [src0&&src0.detail, eng0&&('engine: '+eng0.name)].filter(Boolean).join(' · ');
 
@@ -179,8 +183,13 @@ function landSource(){ const cur = sourceInfo(); return (cur && cur.land) ? cur 
 function updateBare(layer = true){                              // layer false: the caption alone (before the map is there)
   const landSrc = landSource(); if (!landSrc) return; const ha = landSrc.land.hectares || {};
   el('bareHint').textContent = `Forest land cleared in the last four years on record and not turned into developed or farm land: no trees yet, eligible for planting. ${landSrc.name}: ${Math.round(ha['2'] || 0).toLocaleString()} ha (forest land with trees: ${Math.round(ha['1'] || 0).toLocaleString()} ha). Zoom in to see small patches.` + (landSrc.land.rule ? ' Rule: ' + landSrc.land.rule + '.' : '');
-  if (layer) setBareVisible(el('showBare').checked, landSrc.id);
+  const rs = landSrc.land.reasons, esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  el('convKey').style.background = rs ? 'linear-gradient(90deg,#c2185b 0 33%,#fdd835 33% 66%,#bdbdbd 66%)' : '#9e9e9e';
+  el('convHint').innerHTML = `Ground that was forest (or holds trees) and is developed or farm land, or a road, by the layers of ${esc(landSrc.year || 'the source’s year')}: not forest land, so it holds no stand and no vegetation, and it is not open ground to plant. ${esc(landSrc.name)}: ${Math.round(ha['3'] || 0).toLocaleString()} ha.` +
+    (rs ? ' Why, by colour:<br>' + Object.keys(rs.names).map(k => `<span title="${esc((rs.why || {})[k] || '')}"><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${REASON_COLORS[k] || '#9e9e9e'}"></i> ${esc(rs.names[k])} · ${Math.round((rs.hectares || {})[k] || 0).toLocaleString()} ha</span>`).join('<br>') + '<br>The map tools name the ground at the map centre.' : '');
+  if (layer) { setBareVisible(el('showBare').checked, landSrc.id); setConvVisible(el('showConv').checked, landSrc.id); }
 }
+const REASON_COLORS = {1:'#4d4d4d', 2:'#f48fb1', 3:'#c2185b', 4:'#dce775', 5:'#fdd835', 6:'#8d6e63', 7:'#bdbdbd', 8:'#7e57c2'};    // as the server's REASON_RGBA
 function setDataSource(id){
   const next = (SOURCES[0] && id === SOURCES[0].id) ? '' : id;
   if (next === dataSource) return;
@@ -204,6 +213,15 @@ function setBareVisible(on, id){                               // the layer of b
   if (!on) return;
   map.addSource('bareland', {type:'raster', tileSize:256, tiles:[`/landtiles/bare/{z}/{x}/{y}.png?source=${encodeURIComponent(id)}`]});
   map.addLayer({id:'bareland', type:'raster', source:'bareland', paint:{'raster-opacity':0.85}}, aoiBeforeId());
+}
+function setConvVisible(on, id){                               // converted ground in grey, under the bare layer
+  const src = map.getSource('convland'), url = `/landtiles/converted/{z}/{x}/{y}.png?source=${encodeURIComponent(id)}`;
+  if (on && src && src.tiles && src.tiles[0] === url && map.getLayer('convland')) return;       // as it is: nothing to ask again
+  if (map.getLayer('convland')) map.removeLayer('convland');
+  if (src) map.removeSource('convland');
+  if (!on) return;
+  map.addSource('convland', {type:'raster', tileSize:256, tiles:[url]});
+  map.addLayer({id:'convland', type:'raster', source:'convland', paint:{'raster-opacity':0.7}}, map.getLayer('bareland') ? 'bareland' : aoiBeforeId());
 }
 const attrVisible = () => el('showAttr').checked;
 function swapTiles(){

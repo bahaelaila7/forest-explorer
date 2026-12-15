@@ -56,12 +56,34 @@ const MapTools = (() => {
     if (!map.getLayer('stands-fill')) return null;
     const f = map.queryRenderedFeatures(point, { layers: ['stands-fill'] })[0]; return f ? f.properties.stand_id : null;
   }
+  /* the ground at a point by the forest-land classes of a source (the server's /landat): forest land with trees, bare forest land, converted with
+     the explanation of why (standmap g23c `reasons`) and when it last stood with trees, or not forest land. null: no source holds the classes. */
+  const GROUND = { 0: 'not forest land (never forest on record)', 1: 'forest land with trees', 2: 'bare forest land (cleared, not converted)' };
+  function groundText(d) {
+    if (!d) return '–';
+    if (d.class == null) return "outside the map's ground";
+    if (d.class !== 3) return GROUND[d.class] || 'class ' + d.class;
+    const r = d.reason; if (!r) return 'converted (developed, farm land or a road)';
+    return 'converted: ' + r.name + (/^\d{4}$/.test(r.last_seen || '') ? ` (trees to ${r.last_seen})` : '');
+  }
+  function groundAt(lng, lat) {
+    const src = typeof landSource === 'function' ? landSource() : null; if (!src) return Promise.resolve(null);
+    return fetch(`/landat?lon=${lng.toFixed(6)}&lat=${lat.toFixed(6)}&source=${encodeURIComponent(src.id)}`).then(r => r.ok ? r.json() : null).catch(() => null);
+  }
+  let groundTimer = null, groundSeq = 0;
+  function refreshGround() {                                       // asked when the map has come to rest, not while it moves
+    clearTimeout(groundTimer);
+    groundTimer = setTimeout(() => {
+      const c = map.getCenter(), seq = ++groundSeq;
+      groundAt(c.lng, c.lat).then(d => { if (seq !== groundSeq) return; const e = $('mtGround'); e.textContent = groundText(d); e.title = d && d.reason && d.reason.why ? d.reason.why : ''; });
+    }, 250);
+  }
   function refreshCentre() {
     const c = map.getCenter(); $('mtCentre').textContent = ll(c); $('mtZoom').textContent = 'zoom ' + map.getZoom().toFixed(1);
     $('mtCounty').textContent = countyText(countyAt(c.lng, c.lat));
   }
-  const pinLine = p => [p.n, p.lat.toFixed(5), p.lng.toFixed(5), p.county, p.stand == null ? 'no stand' : 'stand ' + p.stand, 'zoom ' + p.zoom.toFixed(1)].join('\t');
-  function listText() { return ['#\tlatitude\tlongitude\tcounty\tstand\tzoom'].concat(S.pins.map(pinLine)).join('\n'); }
+  const pinLine = p => [p.n, p.lat.toFixed(5), p.lng.toFixed(5), p.county, p.stand == null ? 'no stand' : 'stand ' + p.stand, p.ground, 'zoom ' + p.zoom.toFixed(1)].join('\t');
+  function listText() { return ['#\tlatitude\tlongitude\tcounty\tstand\tground\tzoom'].concat(S.pins.map(pinLine)).join('\n'); }
   function refreshPins() {
     $('mtPins').hidden = !S.pins.length; $('mtList').value = S.pins.length ? listText() : ''; $('mtList').rows = Math.min(8, S.pins.length + 1); $('mtNote').textContent = '';
   }
@@ -70,8 +92,9 @@ const MapTools = (() => {
     const n = S.pins.length ? S.pins[S.pins.length - 1].n + 1 : 1, c = countyAt(e.lngLat.lng, e.lngLat.lat);
     const el = document.createElement('div'); el.className = 'mtpin'; el.textContent = n; el.title = `pin ${n}: ${ll(e.lngLat)}`;
     const marker = new maplibregl.Marker({ element: el }).setLngLat(e.lngLat).addTo(map);
-    S.pins.push({ n, lat: e.lngLat.lat, lng: e.lngLat.lng, zoom: map.getZoom(), county: c ? (c.exact ? '' : 'about ') + c.label : 'no county', stand: standAt(e.point), marker });
-    refreshPins();
+    const p = { n, lat: e.lngLat.lat, lng: e.lngLat.lng, zoom: map.getZoom(), county: c ? (c.exact ? '' : 'about ') + c.label : 'no county', stand: standAt(e.point), ground: '–', marker };
+    S.pins.push(p); refreshPins();
+    groundAt(p.lng, p.lat).then(d => { if (!d || !S.pins.includes(p)) return; p.ground = groundText(d); refreshPins(); });      // the ground comes a moment later
   }
   function clearPins() { for (const p of S.pins) p.marker.remove(); S.pins = []; refreshPins(); }
   async function copyList() {
@@ -90,6 +113,7 @@ const MapTools = (() => {
       <div id="mtBody"><div class="mt-r"><span class="mt-k">cursor</span><span id="mtCursor">–</span></div>
       <div class="mt-r"><span class="mt-k">centre</span><span id="mtCentre"></span><span id="mtZoom" style="color:var(--muted)"></span></div>
       <div class="mt-r"><span class="mt-k">county</span><span id="mtCounty" style="font-family:var(--sans)">–</span></div>
+      <div class="mt-r"><span class="mt-k">ground</span><span id="mtGround" style="font-family:var(--sans);white-space:normal">–</span></div>
       <div class="mt-hint">latitude, longitude (WGS 84) · the cross is the map centre · right-click the map to pin a point</div>
       <div id="mtPins" hidden><textarea id="mtList" readonly rows="2" wrap="off" aria-label="Pinned points"></textarea>
       <div class="mt-b"><button type="button" class="mini" id="mtCopy">Copy list</button><button type="button" class="mini" id="mtClear">Clear</button><span id="mtNote" role="status" style="color:var(--muted)"></span></div></div></div>`;
@@ -101,7 +125,7 @@ const MapTools = (() => {
     $('mtCopy').onclick = copyList; $('mtClear').onclick = clearPins;
     map.on('mousemove', e => { $('mtCursor').textContent = ll(e.lngLat); });
     map.getCanvas().addEventListener('mouseleave', () => { $('mtCursor').textContent = '–'; });
-    map.on('move', refreshCentre); map.on('contextmenu', pin); refreshCentre();
+    map.on('move', refreshCentre); map.on('moveend', refreshGround); map.on('contextmenu', pin); refreshCentre(); refreshGround();
     const get = u => fetch(u, { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null);
     get('/countystands/counties_outline.geojson').then(fc => {
       if (fc && (fc.features || []).length) {
@@ -112,5 +136,5 @@ const MapTools = (() => {
       });
     });
   }
-  return { init, countyAt, pins: () => S.pins.map(({ marker, ...p }) => p) };
+  return { init, countyAt, groundText, pins: () => S.pins.map(({ marker, ...p }) => p) };
 })();

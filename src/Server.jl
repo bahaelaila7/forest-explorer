@@ -42,15 +42,48 @@ end
 # Bare land that was forest and was not converted (class 2 of a source's forest-land classes): eligible for planting. One colour, the rest clear.
 const BARE_CLASS = 0x02
 const BARE_RGBA = Color.RGBA{Color.N0f8}(Color.N0f8(0xf5 / 255), Color.N0f8(0x7c / 255), Color.N0f8(0x00 / 255), Color.N0f8(1))
+# Converted ground (class 3): it was forest, or holds trees, and is developed or farm land or a road by the source's year: not forest land, so no
+# stand and no vegetation. Shown in grey so that such an opening is not read as ground the map left out.
+const CONVERTED_CLASS = 0x03
+const CONVERTED_RGBA = Color.RGBA{Color.N0f8}(Color.N0f8(0x9e / 255), Color.N0f8(0x9e / 255), Color.N0f8(0x9e / 255), Color.N0f8(1))
+const LAND_TILE_KINDS = Dict("bare" => (BARE_CLASS, BARE_RGBA), "converted" => (CONVERTED_CLASS, CONVERTED_RGBA))
+# Why converted ground is converted (standmap g23c `reasons`, a source's land_reason.tif): one of eight explanations in the low four bits, and in
+# the bits above when it last stood with trees (an index into the source's land.reasons.last_seen). The page's legend holds the same colours.
+_rgba(hex::UInt32) = Color.RGBA{Color.N0f8}(Color.N0f8(((hex >> 16) & 0xff) / 255), Color.N0f8(((hex >> 8) & 0xff) / 255), Color.N0f8((hex & 0xff) / 255), Color.N0f8(1))
+const REASON_RGBA = Dict{UInt8,Color.RGBA{Color.N0f8}}(0x01 => _rgba(0x004d4d4d), 0x02 => _rgba(0x00f48fb1), 0x03 => _rgba(0x00c2185b), 0x04 => _rgba(0x00dce775), 0x05 => _rgba(0x00fdd835),
+                                                       0x06 => _rgba(0x008d6e63), 0x07 => _rgba(0x00bdbdbd), 0x08 => _rgba(0x007e57c2))
+const LAND_REASON = Dict{String,Union{Nothing,Raster.RasterCtx}}()
+"The raster of explanations of a source's converted ground, where the source has one."
+_land_reason(app::App) = get!(LAND_REASON, app.id) do
+    p = joinpath(app.datadir, "land_reason.tif"); isfile(p) ? Raster.RasterCtx(p) : nothing
+end
+_reason_image(codes::AbstractMatrix{UInt8}) = (clear = Color.RGBA{Color.N0f8}(0, 0, 0, 0); map(c -> (c == 0x00 || c == 0xff) ? clear : get(REASON_RGBA, c & 0x0f, CONVERTED_RGBA), codes))
+"An explanation code in words, by the source's land.reasons (names, why, last_seen): (code, name, why, last_seen); nothing for no code."
+function _reason_decode(code::Integer, reasons)
+    (code == 0 || code == 255 || reasons === nothing) && return nothing
+    k = string(code & 0x0f); l = Int(code >> 4) + 1; seen = get(reasons, :last_seen, String[])
+    (; code = Int(code & 0x0f), name = String(get(get(reasons, :names, (;)), Symbol(k), "converted")), why = String(get(get(reasons, :why, (;)), Symbol(k), "")),
+       last_seen = l <= length(seen) ? String(seen[l]) : "")
+end
+const LAND_CLASS_NAMES = Dict(0 => "other ground (never forest by the layers, marsh, water)", 1 => "forest land with trees", 2 => "bare forest land: cleared, not converted", 3 => "converted: was forest or holds trees, now developed or farm land or a road")
+"What a source's forest-land classes say at a point: the class, and for converted ground its explanation."
+function _land_at(app::App, lon::Real, lat::Real)
+    c = Int(Raster.class_at(app.land, lon, lat)); c == 255 && return (; source = app.id, class = nothing, name = "outside the source's ground", reason = nothing)
+    r = c == 3 ? _land_reason(app) : nothing; land = app.info === nothing ? nothing : get(app.info, :land, nothing)
+    reason = r === nothing ? nothing : _reason_decode(Raster.class_at(r, lon, lat), land === nothing ? nothing : get(land, :reasons, nothing))
+    (; source = app.id, class = c, name = get(LAND_CLASS_NAMES, c, "class $c"), reason = reason)
+end
 "The source whose forest-land classes a land tile is read from: the one named, else the first (by id) that has them; nothing where none has."
 function _land_app(id)
     isempty(id) || return (a = get(APPS, id, nothing); a === nothing || a.land === nothing ? nothing : a)
     for k in sort(collect(keys(APPS))); APPS[k].land === nothing || return APPS[k]; end
     nothing
 end
-function _land_tile(app::App, z::Int, x::Int, y::Int)
-    cls = Raster.warp_classes(app.land, z, x, y); clear = Color.RGBA{Color.N0f8}(0, 0, 0, 0)
-    HTTP.Response(200, ["Content-Type" => "image/png", "Cache-Control" => "public, max-age=86400"]; body = _png_bytes(map(c -> c == BARE_CLASS ? BARE_RGBA : clear, cls)))
+_land_image(cls::AbstractMatrix{UInt8}, kind::AbstractString) = (k = LAND_TILE_KINDS[kind]; clear = Color.RGBA{Color.N0f8}(0, 0, 0, 0); map(c -> c == k[1] ? k[2] : clear, cls))
+function _land_tile(app::App, z::Int, x::Int, y::Int, kind::AbstractString="bare")
+    r = kind == "converted" ? _land_reason(app) : nothing                    # with explanations on file: converted ground coloured by its explanation
+    r === nothing || return HTTP.Response(200, ["Content-Type" => "image/png", "Cache-Control" => "public, max-age=86400"]; body = _png_bytes(_reason_image(Raster.warp_classes(r, z, x, y))))
+    HTTP.Response(200, ["Content-Type" => "image/png", "Cache-Control" => "public, max-age=86400"]; body = _png_bytes(_land_image(Raster.warp_classes(app.land, z, x, y), kind)))
 end
 _pan_only(app::App, is_pan) = ((app.cohorts === nothing && app.units === nothing) || is_pan) || error("the vegetation source \"$(app.id)\" holds stand tables, not FIA plots: it runs on the Pan engines only (select a Pan engine)")
 const PUBLIC = normpath(joinpath(@__DIR__, "..", "public"))
@@ -858,12 +891,28 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     end
 
     # bare land that was forest and was not converted, of a raster source's forest-land classes (?source=; none named: the first source that has them)
-    @get "/landtiles/bare/{z}/{x}/{y}" function (req, z::String, x::String, y::String)
+    # the forest-land class at a point, and why converted ground is converted: /landat?lon=&lat=&source=
+    @get "/landat" function (req)
+        js = ["Content-Type" => "application/json"]
         try
-            app = _land_app(get(HTTP.queryparams(HTTP.URI(req.target)), "source", "")); app === nothing && return HTTP.Response(204)
-            return _land_tile(app, parse(Int, z), parse(Int, x), parse(Int, first(split(first(split(y, '?')), '.'))))
+            q = HTTP.queryparams(HTTP.URI(req.target)); app = _land_app(get(q, "source", "")); app === nothing && return HTTP.Response(404, js; body = JSON3.write((; error = "no source with forest-land classes")))
+            lon = parse(Float64, get(q, "lon", "")); lat = parse(Float64, get(q, "lat", ""))
+            (-180 <= lon <= 180 && -90 <= lat <= 90) || return HTTP.Response(400, js; body = JSON3.write((; error = "lon, lat out of range")))
+            return HTTP.Response(200, js; body = JSON3.write(_land_at(app, lon, lat)))
         catch e
-            @warn "land tile error" z x y exception = e
+            e isa ArgumentError && return HTTP.Response(400, js; body = JSON3.write((; error = "lon and lat are numbers")))
+            @warn "land at a point" exception = e
+            return HTTP.Response(500, js; body = JSON3.write((; error = "the classes could not be read")))
+        end
+    end
+    # (kind: bare, or converted: was forest or holds trees, now developed or farm land or a road)
+    @get "/landtiles/{kind}/{z}/{x}/{y}" function (req, kind::String, z::String, x::String, y::String)
+        try
+            haskey(LAND_TILE_KINDS, kind) || return HTTP.Response(404)
+            app = _land_app(get(HTTP.queryparams(HTTP.URI(req.target)), "source", "")); app === nothing && return HTTP.Response(204)
+            return _land_tile(app, parse(Int, z), parse(Int, x), parse(Int, first(split(first(split(y, '?')), '.'))), kind)
+        catch e
+            @warn "land tile error" kind z x y exception = e
             return HTTP.Response(204)
         end
     end

@@ -72,4 +72,23 @@ check("refused: an unknown vegetation, a patch asked for cohorts of its own, the
       fails_with(() -> FE._stand_units([ent(-1)], "generative"), "not a delineated stand") && fails_with(() -> FE._stand_units([ent(7), ent(7)]), "same id") &&
       fails_with(() -> FE._stand_units([]), "select 1") && fails_with(() -> FE._stand_units([ent(i) for i in 1:(FE.MAX_STANDS + 1)]), "select 1"))
 FE.COUNTY_STANDS_DIR[] = was
+# ---- converted ground: the tile colours and the explanation at a point (standmap g23c `reasons`, g31 `reasons`)
+let C = FE.Color, clear = C.RGBA{C.N0f8}(0, 0, 0, 0)
+    img = FE._land_image(UInt8[0 1; 2 3], "converted"); imb = FE._land_image(UInt8[0 1; 2 3], "bare")
+    check("land tiles: converted ground alone in the converted tile, bare ground alone in the bare tile", img[2, 2] == FE.CONVERTED_RGBA && count(==(clear), img) == 3 && imb[2, 1] == FE.BARE_RGBA && count(==(clear), imb) == 3)
+    ri = FE._reason_image(UInt8[0x00 0x07; 0x25 0xff; 0x31 0x0f])            # (0x25: explanation 5, last seen index 2; 0x0f: a code without a colour)
+    check("converted tiles with explanations: a colour per explanation whatever the year bits, clear where none or no data, grey for an unknown code",
+          ri[1, 1] == clear && ri[2, 2] == clear && ri[1, 2] == FE.REASON_RGBA[0x07] && ri[2, 1] == FE.REASON_RGBA[0x05] && ri[3, 1] == FE.REASON_RGBA[0x01] && ri[3, 2] == FE.CONVERTED_RGBA && length(unique(values(FE.REASON_RGBA))) == 8)
+    rs = JSON3.read("""{"last_seen":["now","2016","2014","2001","none of them"],"names":{"5":"cleared, now cropland","7":"farm type, no clearing on record"},"why":{"7":"an earlier year reads trees"}}""")
+    d = FE._reason_decode(0x27, rs); d5 = FE._reason_decode(0x05, rs); d9 = FE._reason_decode(0x49, rs)
+    check("an explanation in words: its name, its text, and when the ground last stood with trees", d.code == 7 && d.name == "farm type, no clearing on record" && d.why == "an earlier year reads trees" && d.last_seen == "2014" &&
+          d5.name == "cleared, now cropland" && d5.last_seen == "now" && d5.why == "" && d9.name == "converted" && d9.last_seen == "none of them", string(d, d5, d9))
+    check("no explanation for no code, for no data, or without the source's table", FE._reason_decode(0x00, rs) === nothing && FE._reason_decode(0xff, rs) === nothing && FE._reason_decode(0x07, nothing) === nothing)
+    tif = joinpath(dir, "cls.asc")                                           # a 4 x 3 grid of classes in geographic coordinates, written as text: pixels of 0.01 degree from (-83, 31)
+    write(tif, "ncols 4\nnrows 3\nxllcorner -83.0\nyllcorner 30.97\ncellsize 0.01\nNODATA_value 255\n0 1 2 3\n3 3 1 1\n2 0 0 39\n")
+    write(joinpath(dir, "cls.prj"), """GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]""")
+    ctx = FE.Raster.RasterCtx(tif); at(c, r) = Int(FE.Raster.class_at(ctx, -83.0 + 0.01 * (c - 0.5), 31.0 - 0.01 * (r - 0.5)))
+    check("the class at a point: the pixel the point lies in, row by row; no data outside the raster", [at(c, r) for r in 1:3 for c in 1:4] == [0, 1, 2, 3, 3, 3, 1, 1, 2, 0, 0, 0x27] && at(5, 1) == 255 && at(1, 4) == 255,
+          string([at(c, r) for r in 1:3 for c in 1:4], " ", at(5, 1), " ", at(1, 4)))
+end
 println("COUNTY_STANDS_DONE ", fails, " failed"); exit(fails == 0 ? 0 : 1)

@@ -222,6 +222,17 @@ with sync_playwright() as p:
     pg.evaluate("document.getElementById('dispSub').open = true"); pg.check('#showBare'); time.sleep(1.0); on = pg.evaluate("[!!map.getLayer('bareland'), (map.getSource('bareland') || {tiles: ['']}).tiles[0]]")
     check('bare former forest land: switched on -> its tiles are asked of that source', on[0] and 'source=aes-mock' in on[1] and any('/landtiles/bare/' in u and 'source=aes-mock' in u for u, _ in asked), str(on))   # (TreeMap holds no classes: a statistics source's, app.js landSource)
     pg.uncheck('#showBare'); time.sleep(0.3); check('bare former forest land: switched off -> the layer is gone', pg.evaluate("!map.getLayer('bareland') && !map.getSource('bareland')"))
+    # converted ground (was forest, now farm or developed): a layer of its own, off at first, with the explanations as its legend
+    conv = pg.evaluate("[document.getElementById('convRow').hidden, document.getElementById('convHint').textContent, document.getElementById('showConv').checked, !!map.getLayer('convland')]")
+    check('converted ground: offered where a source holds the classes, with its area and its explanations; off at first',
+          conv[0] is False and '300 ha' in conv[1] and 'farm type, no clearing on record · 200 ha' in conv[1] and 'cleared, now pasture · 60 ha' in conv[1] and conv[2] is False and conv[3] is False, str(conv))
+    check('converted ground: an explanation carries its text', pg.evaluate("!!document.querySelector('#convHint span[title=\"an earlier year reads trees here\"]')"))
+    pg.check('#showConv'); time.sleep(1.0); on = pg.evaluate("[!!map.getLayer('convland'), (map.getSource('convland') || {tiles: ['']}).tiles[0]]")
+    check('converted ground: ticked -> its tiles are asked of that source', on[0] and '/landtiles/converted/' in on[1] and 'source=aes-mock' in on[1] and any('/landtiles/converted/' in u for u, _ in asked), str(on))
+    pg.check('#showBare'); time.sleep(0.5); order = pg.evaluate("map.getStyle().layers.map(l => l.id).filter(i => i === 'convland' || i === 'bareland')"); pg.uncheck('#showBare')
+    check('converted ground: under the bare layer', order == ['convland', 'bareland'], str(order))
+    pg.uncheck('#showConv'); time.sleep(0.3); check('converted ground: unticked -> the layer is gone', pg.evaluate("!map.getLayer('convland') && !map.getSource('convland')")); pg.check('#showConv'); time.sleep(0.3)
+    check('converted ground: ticked again -> back', pg.evaluate("!!map.getLayer('convland')"))
     opts = pg.evaluate("[...document.getElementById('source').options].map(o => [o.value, o.textContent])")
     check('data source: the raster sources are listed and tagged as new', len(opts) == 3 and [o[0] for o in opts[1:]] == ['ae-mock', 'aes-mock'] and all('new' in o[1] for o in opts[1:]) and 'new' not in opts[0][1], str(opts))
     pg.evaluate("vegSource = 'treemap'; currentAoiGeom = aoiGeometry(); PanUI.setEngine('fvs', true)"); pg.select_option('#source', 'ae-mock'); time.sleep(1.5)

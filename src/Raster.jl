@@ -92,6 +92,21 @@ function warp_classes(ctx::RasterCtx, z::Integer, x::Integer, y::Integer; size::
 end
 
 """
+    class_at(ctx, lon, lat; nodata=255) -> UInt8
+
+The class of a raster of classes at a point (WGS 84): the pixel the point lies in; `nodata` outside the raster.
+"""
+function class_at(ctx::RasterCtx, lon::Real, lat::Real; nodata::Integer=255)
+    e = 1e-6                                                   # a window of about 0.2 m about the point: one pixel, read at full resolution
+    opts = ["-of", "MEM", "-t_srs", "EPSG:4326", "-te", string(lon - e), string(lat - e), string(lon + e), string(lat + e), "-ts", "1", "1", "-r", "near", "-dstnodata", string(nodata), "-ot", "Byte", "-ovr", "NONE"]
+    AG.read(ctx.path) do src
+        AG.gdalwarp([src], opts) do dst
+            UInt8(AG.read(AG.getband(dst, 1))[1, 1])
+        end
+    end
+end
+
+"""
     extent_mask(geom3857, xmin, ymin, xmax, ymax, w, h) -> Matrix{UInt8}   [row, col]
 
 Rasterize the AOI polygon (EPSG:3857) over the same `w×h` 3857 window as

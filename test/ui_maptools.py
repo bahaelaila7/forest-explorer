@@ -38,6 +38,7 @@ STANDS = dict(type='FeatureCollection', features=[dict(type='Feature', geometry=
                                                         properties=dict(stand_id=12003000001 + k, county='12003', status=1, area_ha=12.5, AE_BA=80.0, AE_TPA=300.0, AE_QMD=7.0, AE_SOFT=0.6, AE_FOREST=1)) for k in range(1)])
 
 
+LANDAT = []
 def serve(route):
     url = route.request.url
     if not url.startswith(BASE): return route.fulfill(status=200, content_type='image/png', body=TILE, headers={'Access-Control-Allow-Origin': '*'})
@@ -45,6 +46,10 @@ def serve(route):
     if path == '/countystands/index.json': return js(dict(id_step=1_000_000, counties=COUNTIES)) if INDEX else route.fulfill(status=404, body='{}')
     if path == '/countystands/counties_outline.geojson': return js(OUTLINES) if OUTLINE else route.fulfill(status=404, body='{"error":"no tiled stands layer"}')
     if path == '/countystands/12003.geojson': return js(STANDS)
+    if path == '/landat':                                                     # west of -82.36: converted with its explanation; east of it: forest land with trees
+        q = dict(kv.split('=') for kv in url.split('?')[1].split('&')); LANDAT.append(q)
+        return js(dict(source=q['source'], **({'class': 3, 'name': 'converted', 'reason': dict(code=7, name='farm type, no clearing on record', why='an earlier year reads trees here', last_seen='2014')} if float(q['lon']) < -82.36
+                                            else {'class': 1, 'name': 'forest land with trees', 'reason': None})))
     if path.startswith('/countystands/') or path.startswith('/api/') or path.startswith('/tiles/') or path.startswith('/landtiles/') or path.startswith('/proto/'): return route.fulfill(status=404, body='{}') if path.startswith('/countystands/') else route.abort()
     file = os.path.join(PUBLIC, 'index.html' if path in ('', '/') else path.lstrip('/'))
     if not os.path.isfile(file): return route.fulfill(status=404, body='not found')
@@ -101,11 +106,18 @@ with sync_playwright() as p:
     check('the cursor: the coordinates of the point under it', txt('mtCursor') == at and at != txt('mtCentre'), f"{txt('mtCursor')} | {at}")
 
     check('no pin yet: the list is hidden', pg.evaluate("document.getElementById('mtPins').hidden"))
-    pg.mouse.click(px, py, button='right'); time.sleep(0.3)
+    ground = lambda x: 'converted: farm type, no clearing on record (trees to 2014)' if x < -82.36 else 'forest land with trees'
+    cen = pg.evaluate("[map.getCenter().lng, document.getElementById('mtGround').textContent, document.getElementById('mtGround').title]")
+    check('the ground at the centre: the class of the source with forest-land classes, converted ground with its explanation and when it last stood with trees',
+          cen[1] == ground(cen[0]) and any(q['source'] == 'aes-mock' for q in LANDAT) and (cen[2] == 'an earlier year reads trees here') == (cen[0] < -82.36), str(cen))
+    check('the ground in words: every class, and converted ground without an explanation on file',
+          pg.evaluate("[MapTools.groundText(null), MapTools.groundText({class: null}), MapTools.groundText({class: 0}), MapTools.groundText({class: 2}), MapTools.groundText({class: 3, reason: null}), MapTools.groundText({class: 3, reason: {name: 'road', last_seen: 'now'}})]")
+          == ['–', "outside the map's ground", 'not forest land (never forest on record)', 'bare forest land (cleared, not converted)', 'converted (developed, farm land or a road)', 'converted: road'])
+    pg.mouse.click(px, py, button='right'); pg.wait_for_function("document.getElementById('mtList').value.split('\\n').length === 2 && !document.getElementById('mtList').value.includes('\\t–\\t')", timeout=10000)
     lines = pg.input_value('#mtList').split('\n'); lat, lng = at.split(', ')
-    check('a right-click pins the point: a numbered marker, and a line with its latitude, longitude, county, "no stand" (the stands layer is off) and zoom',
-          pg.evaluate("document.querySelectorAll('.mtpin').length") == 1 and pg.inner_text('.mtpin') == '1' and lines[0].split('\t') == ['#', 'latitude', 'longitude', 'county', 'stand', 'zoom']
-          and lines[1].split('\t') == ['1', lat, lng, 'Baker County, FL', 'no stand', 'zoom 11.0'] and not pg.evaluate("document.getElementById('mtPins').hidden"), lines)
+    check('a right-click pins the point: a numbered marker, and a line with its latitude, longitude, county, "no stand" (the stands layer is off), the ground and the zoom',
+          pg.evaluate("document.querySelectorAll('.mtpin').length") == 1 and pg.inner_text('.mtpin') == '1' and lines[0].split('\t') == ['#', 'latitude', 'longitude', 'county', 'stand', 'ground', 'zoom']
+          and lines[1].split('\t') == ['1', lat, lng, 'Baker County, FL', 'no stand', ground(float(lng)), 'zoom 11.0'] and not pg.evaluate("document.getElementById('mtPins').hidden"), lines)
     # the stands layer on: a pin on a stand carries the stand's id
     pg.evaluate("document.getElementById('accLayers').open = true; document.getElementById('stGrp').open = true"); pg.select_option('#stArea', 'county:12003')
     if not pg.evaluate("document.getElementById('stOn').checked"): pg.click('#stOn')
