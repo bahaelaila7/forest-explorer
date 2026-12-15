@@ -67,7 +67,10 @@ with sync_playwright() as p:
     status = lambda: pg.inner_text('#stStatus')
     ids = lambda: pg.evaluate("(() => { const s = map.getSource('stands'); return s ? s.serialize().data.features.map(f => f.properties.stand_id) : null; })()")
     pg.wait_for_function("!map.isMoving()", timeout=30000)          # (the page's own first move of the map is over: it would undo the jump)
-    pg.evaluate("map.jumpTo({center:[-82.25, 30.36], zoom:10})"); pg.click('#stHere'); pg.wait_for_function("document.getElementById('stStatus').textContent.includes('stands')", timeout=30000); time.sleep(1)
+    for _ in range(12):                                             # (the page fits the map on its own while it starts, late: jump until the jump holds)
+        pg.evaluate("map.stop(); map.jumpTo({center:[-82.25, 30.36], zoom:10}); null"); time.sleep(0.9)
+        if pg.evaluate("Math.abs(map.getZoom() - 10) < 1e-6 && !map.isMoving()"): break
+    pg.click('#stHere'); pg.wait_for_function("document.getElementById('stStatus').textContent.includes('stands')", timeout=30000); time.sleep(1)
     check('county at the map centre: the smaller of two boxes there; the layer is switched on and holds that county\'s stands by their region ids',
           pg.input_value('#stArea') == 'county:12003' and pg.evaluate("document.getElementById('stOn').checked") and ids() == [12003000001, 12003000002] and status().startswith('2 stands'), f'{pg.input_value("#stArea")} {ids()} {status()}')
     zoom = pg.evaluate("map.getZoom()"); check('that button does not move the map', abs(zoom - 10) < 1e-6, zoom)

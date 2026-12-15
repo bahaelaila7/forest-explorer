@@ -1,11 +1,12 @@
 'use strict';
 /* Optional layer "Stands (delineated)": stand polygons from the standmap pipeline (standmap project: TreeMap + SOLUS + AlphaEarth
    2022/2025 segmentation, cut by roads / water / parcels, recent clear-cuts kept as their own stands). Static GeoJSON per prototype area
-   (public/stands/<area>.geojson, EPSG:4326). Click a stand → its attributes; "Simulate this stand" makes the stand polygon the AOI, so the
-   existing AOI pipeline (TreeMap pixels → FIA plots → FVSjl / Pan) runs on exactly that stand.
-   Vegetation source "Delineated stands" (#vegSource = stands): clicking a stand toggles it into the SELECTION, "Select stands in polygon" adds every
-   stand whose centroid lies inside a drawn polygon; the selection is the AOI (app.js setStandAoi) and the simulation unit is the stand
-   (POST /api/simulate with `stands`). After a run, showSim() colors the selected stand polygons per cycle (instead of the pixel raster). */
+   (public/stands/<area>.geojson, EPSG:4326), a county's stands at a time, or every county as tiles. Click a stand → its attributes.
+   The stands SELECTED are the stands among the polygons of the area of interest (app.js aoiParts / aoiStandIds, beside drawn and uploaded patches):
+   "Simulate this stand" makes the stand alone the AOI; a Shift-click (a plain click with "Click adds stands"), the popup's "Add to the area of
+   interest" and "Select stands in polygon" add stands to it, with their whole outlines, across counties. The data source gives every polygon its
+   vegetation (app.js partVeg); with a stand among them every polygon is simulated on its own (POST /api/simulate with `stands`) and showSim()
+   colours the polygons per cycle (instead of the pixel raster). */
 /* Shared "info on click" display (stands + prototype layers): popup at the click | a draggable info box | off. Remembered per browser. */
 const InfoUI = (() => {
   const KEY = 'feInfoMode'; let mode = 'popup', box = null, popup = null;
@@ -42,8 +43,11 @@ const StandsUI = (() => {
   const AREAS = [{ id: 'baker_fl', label: 'Baker County, FL (prototype)', url: '/stands/baker_fl.geojson' }];   // + every stand run of /proto/manifest.json (init)
   const STATUS = { 1: ['forest', '#2e7d32'], 2: ['harvested (loss since 2017)', '#e65100'], 3: ['regenerating', '#f9a825'], 4: ['forest (not in TreeMap)', '#6a1b9a'],
                    5: ['open in LANDFIRE 2022, was forest, not converted (stand added)', '#1565c0'] };   // 5: standmap g32, on ground open in LANDFIRE's 2022 heights that no stand covered (mostly regrown: G55 am. 18)
-  const S = { on: false, data: null, area: AREAS[0], popup: null, color: 'status', sel: new Set(), byId: new Map(), cent: null, timer: null, simOn: false, simPopup: null };
-  const MAX_SEL = 100;                                           // server limit (MAX_STANDS)
+  const S = { on: false, data: null, area: AREAS[0], popup: null, color: 'status', byId: new Map(), cent: null, simOn: false, simPopup: null };
+  const MAX_SEL = 100;                                           // polygons of the AOI simulated one by one (server limit MAX_STANDS; app.js MAX_UNITS)
+  /* the stands selected are the stands among the AOI's polygons (app.js aoiStandIds): the AOI keeps their outlines, so stands of several counties
+     and drawn patches go together, and the selection outlives a change of the area shown */
+  const sel = () => new Set(aoiStandIds.filter(id => id != null));
   const L_PICK = 'stands-pick', L_PICKL = 'stands-pickline', SIM_SRC = 'simstands', L_SIMF = 'simstands-fill', L_SIML = 'simstands-line';
   /* the stands of every county as ONE tiled layer (standmap g41_stand_tiles.py, G59): the area 'tiles'. The browser reads only the tiles in view,
      by byte range, from /countystands/stands.pmtiles; below the tiles' least zoom a small file of county outlines with their means is drawn. A
@@ -52,7 +56,7 @@ const StandsUI = (() => {
   const isTiles = () => !!S.area.tiles;
   const RAMPS = { greens: ['#f7fcf5', '#c7e9c0', '#74c476', '#238b45', '#00441b'], viridis: ['#440154', '#414487', '#2a788e', '#22a884', '#7ad151', '#fde725'],
                   magma: ['#000004', '#3b0f70', '#8c2981', '#de4968', '#fe9f6d', '#fcfdbf'] };
-  const isStandsMode = () => typeof vegSource !== 'undefined' && (vegSource === 'stands' || vegSource === 'stands-gen' || vegSource === 'stands-ae');
+  const isStandsMode = () => { const e = document.getElementById('stClickSel'); return !!(e && e.checked); };   // a plain click on a stand adds / removes it (else: Shift-click)
   const $ = id => document.getElementById(id);
   const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const f1 = v => (v == null || Number.isNaN(+v)) ? '–' : (+v).toLocaleString(undefined, { maximumFractionDigits: 1 });
@@ -123,26 +127,20 @@ const StandsUI = (() => {
       p.GEN_BA != null ? ['generative (prototype)', `BA ${f1(p.GEN_BA)} ± ${f1(p.GEN_BA_SD)} ft²/ac · ${f1(p.GEN_TPA)} TPA · QMD ${f1(p.GEN_QMD)} in`] : null, ['TreeMap plots', `${p.tm_n ?? 0} (main ${f1(100 * (p.tm_share ?? 0))} %)`],
       ['available water 0–30 cm', p.awc030 == null ? '–' : `${f1(300 * p.awc030)} mm (${(+p.awc030).toFixed(3)} cm/cm)`], ['clay / sand 0–30 cm', `${f1(p.clay030)} / ${f1(p.sand030)} %`]].filter(Boolean);
     return `<div class="stpop"><b>Stand ${p.stand_id}</b><table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table>
-      <button type="button" class="btn" id="stSim" ${p.status === 2 && !(p.tm_frac > 0) ? 'title="harvested stand: no TreeMap pixels; the AOI pipeline has no vegetation for it yet (donors pending)"' : ''}>Simulate this stand</button></div>`;
+      <button type="button" class="btn" id="stSim" title="This stand alone becomes the area of interest${p.status === 2 && !(p.tm_frac > 0) ? ' (harvested stand: no TreeMap pixels; on the TreeMap source there is no vegetation for it)' : ''}">Simulate this stand</button>
+      <button type="button" class="btn sec" id="stAdd" style="margin-top:6px" title="Add this stand to the polygons of the area of interest, or take it out (the same as a Shift-click on it)">${sel().has(p.stand_id) ? 'Remove from the area of interest' : 'Add to the area of interest'}</button></div>`;
   }
-  const pickFilter = () => ['in', ['get', 'stand_id'], ['literal', [...S.sel]]];
-  function refreshPick() {
+  const pickFilter = () => ['in', ['get', 'stand_id'], ['literal', [...sel()]]];
+  function refreshPick() {                                         // (app.js calls it whenever the AOI's polygons change)
     for (const l of [L_PICK, L_PICKL]) if (map.getLayer(l)) map.setFilter(l, pickFilter());
-    const c = $('stSelCount'); if (c) c.textContent = `${S.sel.size} stand${S.sel.size === 1 ? '' : 's'} selected`;
+    const n = sel().size, c = $('stSelCount'); if (c) c.textContent = `${n} stand${n === 1 ? '' : 's'} selected`;
   }
-  // the selection is the AOI: push it to app.js (debounced — every change re-resolves the AOI and clears stale scenarios)
-  function commit() {
-    clearTimeout(S.timer);
-    S.timer = setTimeout(() => {
-      const ids = [...S.sel].filter(id => S.byId.has(id));
-      setStandAoi(ids, ids.map(id => S.byId.get(id).geometry));
-    }, 500);
-  }
-  function toggleStand(id) {
-    if (S.sel.has(id)) S.sel.delete(id);
-    else if (S.sel.size >= MAX_SEL) { setStatus(`at most ${MAX_SEL} stands per simulation — remove one first`); return; }
-    else S.sel.add(id);
-    refreshPick(); commit();
+  const full = () => { if (aoiParts.length < MAX_SEL) return false; setStatus(`at most ${MAX_SEL} polygons are simulated one by one — remove one first`); return true; };
+  function toggleStand(id) {                                       // a stand joins the AOI's polygons with its whole outline, or leaves them (app.js)
+    if (sel().has(id)) { removeStandPart(id); return; }
+    if (full()) return;
+    const f = S.byId.get(id); if (!f) { setStatus(`stand ${id} is not in the stands layer shown`); return; }
+    addStandParts([[id, f.geometry]]);
   }
   function centroid(f) {                                          // area-weighted centroid of the largest polygon's outer ring
     const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
@@ -158,17 +156,16 @@ const StandsUI = (() => {
     if (isTiles()) { setStatus('all counties are shown as tiles: choose a county under Area (or press “County at the map centre”), then select the stands inside a polygon'); return; }
     if (!S.data) { try { await load(); } catch (err) { say('error: ' + err.message); return; } }
     if (!S.cent) S.cent = new Map(S.data.features.map(f => [f.properties.stand_id, centroid(f)]));
-    const ring = geom.coordinates[0]; let added = 0, skipped = 0;
+    const ring = geom.coordinates[0], have = sel(), list = []; let skipped = 0;
     for (const [id, c] of S.cent) {
-      if (S.sel.has(id) || !c || !inRing(c, ring)) continue;
-      if (S.sel.size >= MAX_SEL) { skipped++; continue; }
-      S.sel.add(id); added++;
+      if (have.has(id) || !c || !inRing(c, ring)) continue;
+      if (aoiParts.length + list.length >= MAX_SEL) { skipped++; continue; }
+      list.push([id, S.byId.get(id).geometry]);
     }
-    refreshPick(); commit();
+    const added = list.length; addStandParts(list);
     setStatus(`${added} stand${added === 1 ? '' : 's'} added inside the polygon (centroid test)` + (skipped ? `; ${skipped} not added (limit ${MAX_SEL})` : ''));
   }
-  function clearSelection() { S.sel.clear(); refreshPick(); clearTimeout(S.timer); setStandAoi([], []); }
-  function setSelection(ids) { S.sel = new Set(ids); refreshPick(); }                // from app.js (patch list ×): no commit
+  function clearSelection() { clearStandParts(); }                // the stands leave the AOI; drawn and uploaded patches stay
   /* the click that adds a stand to the selection: with Shift, Ctrl or ⌘ held (app.js switches the map's shift-drag box zoom off, which
      would otherwise swallow a shift-click) */
   const addKey = e => { const o = e.originalEvent || {}; return !!(o.shiftKey || o.ctrlKey || o.metaKey); };
@@ -177,15 +174,14 @@ const StandsUI = (() => {
   async function toCounty(id) {
     const a = AREAS.find(x => x.id === 'county:' + String(Math.floor(id / S.area.rec.id_step)).padStart(5, '0'));
     if (!a) { setStatus(`stand ${id}: its county's layer is not in the list`); return false; }
-    S.area = a; S.data = null; S.sel.clear(); refreshPick(); $('stArea').value = a.id; removeLayers();
+    S.area = a; S.data = null; $('stArea').value = a.id; removeLayers();
     $('stOn').checked = true; await toggle(true, false);
     if (!S.byId.has(id)) { setStatus(`stand ${id} is not in the layer of ${a.label}`); return false; }
     return true;
   }
   async function shiftAdd(id) {                                  // shift-click: add / remove a stand to the simulation selection (switches to stands mode)
-    if (isTiles() && !(await toCounty(id))) return;               // the selection holds whole outlines: the stand's county is loaded first
-    if (!isStandsMode()) { const vs = $('vegSource'); if (vs) vs.value = 'stands'; await setVegSource('stands', false); }   // the view stays: the next stand is clicked on it
-    toggleStand(id);
+    if (isTiles() && !sel().has(id) && !(await toCounty(id))) return;   // the AOI holds whole outlines: the stand's county is loaded first
+    $('accAoi').open = true; toggleStand(id);
   }
   function onClick(e) {
     const f = e.features && e.features[0]; if (!f) return;
@@ -197,11 +193,13 @@ const StandsUI = (() => {
     const b = root && root.querySelector('#stSim');
     if (b) b.onclick = async () => {
       if (isTiles() && !(await toCounty(id))) return;
-      const full = S.byId.get(id);                                                                // full-resolution geometry (not the tile-clipped one)
-      aoiParts = [full.geometry]; submitAoiUnion();                                               // the stand becomes the AOI (app.js)
+      const whole = S.byId.get(id);                                                               // full-resolution geometry (not the tile-clipped one)
+      setAoiToStand(id, whole.geometry);                                                          // the stand alone becomes the AOI (app.js)
       InfoUI.close();
-      setStatus(`stand ${f.properties.stand_id} (${f1(f.properties.area_ha)} ha) set as the AOI — choose an engine and Simulate`);
+      setStatus(`stand ${id} (${f1(f.properties.area_ha)} ha) set as the AOI — choose an engine and Simulate`);
     };
+    const add = root && root.querySelector('#stAdd');
+    if (add) add.onclick = async () => { InfoUI.close(); await shiftAdd(id); };
   }
   async function toggle(on, fit = true) {                       // fit: zoom to all the stands (not when a click on the map brought us here)
     S.on = on;
@@ -214,40 +212,17 @@ const StandsUI = (() => {
         legend(); return;
       }
       if (!S.data) await load();
-      addLayers(); if (fit && !(isStandsMode() && S.sel.size)) map.fitBounds(bbox(S.data), { padding: 30, duration: 600 });
+      addLayers(); if (fit && !sel().size) map.fitBounds(bbox(S.data), { padding: 30, duration: 600 });
       const n = S.data.features.length, ha = S.data.features.reduce((a, f) => a + (f.properties.area_ha || 0), 0);
       say(`${n.toLocaleString()} stands · ${Math.round(ha).toLocaleString()} ha forest land`);
       legend();
     } catch (err) { say('error: ' + err.message); $('stOn').checked = false; S.on = false; }
   }
-  /* ---------------- vegetation source ---------------- */
-  async function setVegSource(v, fit = true) {
-    if (v === vegSource) return;
-    const had = aoiParts.length;
-    S.sel.clear(); clearSim();
-    vegSource = v; clearAoi(); refreshPick();
-    const st = v === 'stands' || v === 'stands-gen' || v === 'stands-ae', gen = v === 'stands-gen', ae = v === 'stands-ae';
-    $('aoiTools').hidden = st; $('standTools').hidden = !st;
-    $('aoihint').innerHTML = st
-      ? (ae ? 'Vegetation source <b>delineated stands — AlphaEarth-anchored vegetation</b>: the AOI is the set of selected stands. Each stand starts from the stand cohorts of the AlphaEarth-anchored vegetation map (species by 2-inch diameter class: trees/ha, QMD, height, crown ratio; no TreeMap) and runs on the selected Pan engine; results are shown per stand.'
-         : gen ? 'Vegetation source <b>delineated stands — generative vegetation</b>: the AOI is the set of selected stands. Each stand starts from its own generative cohorts (species, age, trees/ha, QMD, height, crown ratio of 2025; no TreeMap) and runs on the selected Pan engine; results are shown per stand.'
-           : 'Vegetation source <b>delineated stands</b>: the AOI is the set of selected stands. Each stand is simulated on its own (vegetation = the pixel-share-weighted composite of the TreeMap plots of its pixels) and results are shown per stand.')
-      : 'Build the holding from one or more <b>patches</b> — draw each (click vertices, double-click to finish) or upload a <b>GeoJSON</b> / <b>zipped shapefile</b>. Patches need not be contiguous; the AOI resolves to the union of their FIA plots.';
-    $('vegHint').textContent = st
-      ? 'Stands (prototype, TreeMap-derived): click stands on the map to select them, or select all stands inside a drawn polygon. Results color the stand polygons per cycle.'
-      : 'TreeMap pixels: the AOI is drawn or uploaded; results are a pixel map.';
-    if (st) {
-      $('accLayers').open = true; $('stGrp').open = true; $('accAoi').open = true;
-      if (!$('stOn').checked) { $('stOn').checked = true; await toggle(true, fit); }
-      setStatus('stands source: click stands to select them (or use “Select stands in polygon”), then pick an engine and Run');
-    } else setStatus('TreeMap pixels source' + (had ? ' — selection cleared' : ''));
-  }
-
   /* ---------------- projected stands (simulation result) ---------------- */
   function simFeatures(sim, metric, cycle) {
     const by = new Map((sim.stands || []).map(s => [s.id, s]));
-    return { type: 'FeatureCollection', features: aoiStandIds.map((id, i) => {
-      const s = by.get(id), arr = s && s.map && s.map[metric], v = arr ? arr[cycle] : null;
+    return { type: 'FeatureCollection', features: aoiParts.map((_, i) => {
+      const id = unitId(i), s = by.get(id), arr = s && s.map && s.map[metric], v = arr ? arr[cycle] : null;
       return { type: 'Feature', properties: { stand_id: id, v: v == null ? null : v }, geometry: aoiParts[i] }; }) };
   }
   function showSim(sim, metric, cycle, opacity, cmap, dom) {
@@ -276,8 +251,8 @@ const StandsUI = (() => {
     const c = S.simCycle || 0, cy = s.cycles[c] || {}, m = k => (s.map[k] || [])[c];
     if (S.simPopup) S.simPopup.remove();
     S.simPopup = new maplibregl.Popup({ maxWidth: '300px' }).setLngLat(e.lngLat).setHTML(
-      `<div class="stpop"><b>Stand ${esc(s.id)}</b> · cycle ${c}<table>
-       <tr><td>area</td><td>${f1(s.area_ac)} ac</td></tr><tr><td>TreeMap plots</td><td>${s.nplots_sim} simulated of ${s.nplots}</td></tr>
+      `<div class="stpop"><b>${esc(unitLabel(s.id))}</b> · cycle ${c}<table>
+       <tr><td>area</td><td>${f1(s.area_ac)} ac</td></tr><tr><td>plots / stand tables</td><td>${s.nplots_sim} simulated of ${s.nplots}</td></tr>
        <tr><td>basal area</td><td>${f1(m('ba'))} ft²/ac</td></tr><tr><td>live carbon</td><td>${f1(m('carbon'))} t C/ha</td></tr>
        <tr><td>volume</td><td>${f1(m('volume'))} ft³/ac</td></tr><tr><td>removed volume</td><td>${f1(cy.removed_volume)} ft³ (stand total)</td></tr></table></div>`).addTo(map);
   }
@@ -299,7 +274,7 @@ const StandsUI = (() => {
   }
   function setArea(a, fit, show = false) {                       // show: turn the layer on when it is off (the select alone does not)
     if (!a) return;
-    S.area = a; S.data = null; S.sel.clear(); refreshPick(); $('stArea').value = a.id;
+    S.area = a; S.data = null; $('stArea').value = a.id;            // (the stands already among the AOI's polygons stay: the AOI holds their outlines)
     if (S.on) { removeLayers(); toggle(true, fit); } else if (show) { $('stOn').checked = true; toggle(true, fit); }
   }
   function init() {
@@ -310,8 +285,8 @@ const StandsUI = (() => {
       <div class="fbody"><div class="hint">Stand polygons segmented from TreeMap 2022, SOLUS soils and AlphaEarth 2022/2025 embeddings, split by roads,
       water and parcel lines; recent clear-cuts (Hansen loss since 2017) form their own stands. Click a stand for its attributes; <b>Simulate this
       stand</b> makes it the AOI. Where a region's stands are there county by county (a stand never crosses a county line), choose the county under <b>Area</b>, or move the map and press <b>County at the map centre</b>; one county is shown at a time. <b>All counties (tiles)</b>, where it is offered, shows every county at once: only the tiles in view are read; to simulate or select a stand, its county is loaded.</div>
-      <div class="hint"><b>Several stands:</b> <b>Shift-click</b> (or Ctrl / ⌘-click) each stand to add it to the simulation selection, and again to remove it — up to ${MAX_SEL};
-      each stand is simulated on its own. With the vegetation source <b>Delineated stands</b> a plain click does the same, and <b>Select stands in polygon</b> adds every stand inside a drawn polygon.</div>
+      <div class="hint"><b>Several stands:</b> <b>Shift-click</b> (or Ctrl / ⌘-click) each stand to add it to the area of interest, and again to remove it — up to ${MAX_SEL} polygons,
+      stands of several counties and drawn patches together; each is simulated on its own. Under <b>Area of interest</b>, <b>Click adds stands</b> makes a plain click do the same, and <b>Select stands in polygon</b> adds every stand inside a drawn polygon.</div>
       ${InfoUI.selectHtml()}
       <label class="field" for="stArea">Area / stand run</label><select id="stArea">${areaOptions()}</select>
       <button type="button" id="stHere" class="mini" hidden title="Show the stands of the county at the centre of the map">County at the map centre</button>
@@ -360,7 +335,7 @@ const StandsUI = (() => {
     }).catch(() => {});
     map.on('click', L_FILL, onClick);
     map.on('click', L_SIMF, onSimClick);
-    $('vegSource').addEventListener('change', e => setVegSource(e.target.value));
+    $('standVeg').addEventListener('change', e => setStandVeg(e.target.value));
     $('stSelPoly').addEventListener('click', () => startDraw(g => selectInPolygon(g)));
     $('stSelClear').addEventListener('click', clearSelection);
     map.on('mouseenter', L_FILL, () => map.getCanvas().style.cursor = 'pointer');
@@ -370,11 +345,11 @@ const StandsUI = (() => {
   async function addFromProto(layerId, standId) {
     const a = AREAS.find(x => x.id === 'proto:' + layerId); if (!a) return;
     if (S.area.id !== a.id) {
-      S.area = a; S.data = null; S.sel.clear(); refreshPick(); $('stArea').value = a.id;
+      S.area = a; S.data = null; $('stArea').value = a.id;
       if (S.on) removeLayers();
       $('stOn').checked = true; await toggle(true, false);
     }
     await shiftAdd(standId);
   }
-  return { init, setSelection, showSim, clearSim, isSim: () => S.simOn, addFromProto, addKey };
+  return { init, refreshPick, showSim, clearSim, isSim: () => S.simOn, addFromProto, addKey };
 })();

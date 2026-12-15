@@ -1,4 +1,7 @@
-"""UI check of the stands layer and the "Delineated stands" vegetation source (public/stands.js).
+"""NOT UPDATED for the mixed area of interest (2026-12-15: the "Vegetation source" modes are gone; stands and patches go together, see
+test/ui_aoi_mixed.py, which runs without a server): parts A and B below select '#vegSource', which is no longer there. Needs a live server.
+
+UI check of the stands layer and the "Delineated stands" vegetation source (public/stands.js).
   LD_LIBRARY_PATH=<chromium libs> PLAYWRIGHT_BROWSERS_PATH=<pw> FONTCONFIG_FILE=<fonts.conf> .uivenv/bin/python test/ui_stands.py [base_url] [out_dir]
 Needs public/stands/baker_fl.geojson (git-ignored; copy it from the standmap export).
 Part A (TreeMap source): stands layer toggle → popup → "Simulate this stand" sets the AOI.

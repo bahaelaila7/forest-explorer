@@ -99,7 +99,7 @@ const ReportUI = (() => {
       g.drawImage(base.canvas, 0, 0);
       if (r.stands && metric) {                                      // the stand polygons, coloured by their value at this cycle
         aoiParts.forEach((geom, i) => {
-          const stand = byStand.get(aoiStandIds[i]), values = stand && stand.map && stand.map[metric], v = values ? values[cycle] : null;
+          const stand = byStand.get(unitId(i)), values = stand && stand.map && stand.map[metric], v = values ? values[cycle] : null;
           tracePolygons(g, view, [geom]);
           g.globalAlpha = 0.86; g.fillStyle = v == null ? '#7a7a7a' : Charts.ramp(meta.cmap, (v - domain[0]) / spanOf); g.fill('evenodd');
           g.globalAlpha = 1; g.strokeStyle = '#111'; g.lineWidth = 1; g.stroke();
@@ -229,7 +229,8 @@ const ReportUI = (() => {
   function scenariosHTML(scenarios) {
     const vegetation = s => (s.veg === 'stands-ae') ? 'vegetation: delineated stands, cohorts of the AlphaEarth-anchored vegetation map, simulated per stand'
       : (s.veg === 'stands-gen') ? 'vegetation: delineated stands, generative cohorts, simulated per stand'
-      : (s.veg === 'stands' || (s.result && s.result.stands)) ? 'vegetation: delineated stands (TreeMap-derived), simulated per stand' : 'vegetation: TreeMap 2022 pixels';
+      : (s.veg === 'stands-mixed') ? `vegetation: ${s.vegName || 'the data source'}; stands and drawn patches together, each polygon simulated on its own (a stand of that source with its own stand table, any other polygon read from the source)`
+      : (s.veg === 'stands' || (s.result && s.result.stands)) ? `vegetation: delineated stands read from ${s.vegName || 'the data source'}, simulated per stand` : `vegetation: ${s.vegName || 'TreeMap 2022 pixels'}`;
     return `<h2>${scenarios.length === 1 ? 'Scenario' : 'Scenarios'}</h2><ol class="scenarios">` + scenarios.map((s, i) => {
       const warnings = (s.result && s.result.warnings && s.result.warnings.length) ? `<div class="muted">warnings: ${s.result.warnings.map(esc).join('; ')}</div>` : '';
       return `<li><b style="color:${scenColor(i)}">${esc(s.name)}</b> — ${esc(planSummary(s.plan))} · ${s.plan.cycles} × ${s.plan.period} yr
@@ -267,7 +268,7 @@ const ReportUI = (() => {
     if (!scenarios.length) { setStatus('run a scenario first'); return; }
     const { players, basemapOk } = await allFrames(scenarios);
     const engines = [...new Set(scenarios.map(s => s.engine || 'fvs'))];
-    const unit = isStandSrc() ? 'stand' : 'patch', summary = el('cards') ? el('cards').innerText.replace(/\n+/g, ' · ') : '';
+    const unit = isStandSrc() ? 'polygon' : 'patch', summary = el('cards') ? el('cards').innerText.replace(/\n+/g, ' · ') : '';
     const harvest = harvestHTML(scenarios), one = scenarios.length === 1, title = `Forest Growth Explorer — ${one ? 'scenario report' : 'scenario comparison'}`;
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
       <title>${title}</title><style>${STYLE}</style></head><body>

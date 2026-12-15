@@ -59,5 +59,17 @@ check("the tiled layer's record and the counties' overview are served; the tiled
       FE._county_stands_file("counties_overview.geojson?v=2").status == 200 && FE._county_stands_file("stands.pmtiles").status == 404 && FE._county_stands_file("counties_outline.geojson").status == 404)
 write(joinpath(dir, "counties_outline.geojson"), """{"type":"FeatureCollection","features":[]}""")
 check("the county outlines of the map tools are served", FE._county_stands_file("counties_outline.geojson").status == 200)
+# ---- a request simulated polygon by polygon: every polygon with its own vegetation (stands and drawn patches together)
+sqj(x) = JSON3.read("""{"type":"Polygon","coordinates":[[[$x,30.0],[$(x+0.01),30.0],[$(x+0.01),30.01],[$x,30.01],[$x,30.0]]]}""")
+ent(id, veg = nothing) = veg === nothing ? (; id, geometry = sqj(-82.0 - 0.02 * abs(id % 7))) : (; id, geometry = sqj(-82.0 - 0.02 * abs(id % 7)), vegetation = veg)
+u = FE._stand_units([ent(12003000007, "generative-ae"), ent(-1), ent(12003000009, "source"), ent(5, "generative")], "treemap")
+check("the polygons of a request: each its own vegetation, a patch (id below zero) and \"source\" read from the vegetation source, the order kept",
+      [(a[1], a[3]) for a in u] == [(12003000007, "generative-ae"), (-1, "treemap"), (12003000009, "treemap"), (5, "generative")] && all(a -> FE.ArchGDAL.geomarea(a[2]) > 0, u))
+check("a polygon that names no vegetation takes the request's", [a[3] for a in FE._stand_units([ent(7), ent(8, "treemap")], "generative-ae")] == ["generative-ae", "treemap"])
+fails_with(f, word) = try f(); false catch e; occursin(word, sprint(showerror, e)) end
+check("refused: an unknown vegetation, a patch asked for cohorts of its own, the same id twice, none or too many polygons",
+      fails_with(() -> FE._stand_units([ent(7, "landfire")]), "unknown vegetation") && fails_with(() -> FE._stand_units([ent(-2, "generative-ae")]), "not a delineated stand") &&
+      fails_with(() -> FE._stand_units([ent(-1)], "generative"), "not a delineated stand") && fails_with(() -> FE._stand_units([ent(7), ent(7)]), "same id") &&
+      fails_with(() -> FE._stand_units([]), "select 1") && fails_with(() -> FE._stand_units([ent(i) for i in 1:(FE.MAX_STANDS + 1)]), "select 1"))
 FE.COUNTY_STANDS_DIR[] = was
 println("COUNTY_STANDS_DONE ", fails, " failed"); exit(fails == 0 ? 0 : 1)

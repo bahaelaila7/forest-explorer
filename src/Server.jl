@@ -506,9 +506,33 @@ end
 const MAX_STANDS = 100              # stands per simulation request (delineated-stands vegetation source)
 
 """
-    _simulate_stands_response(stands, plan; engine, raw_plan, params_id, climate)
+The vegetation of one polygon of a request simulated polygon by polygon: "treemap" (also written "source": read from the request's vegetation
+source where the polygon lies on it: TreeMap pixels, or a statistics source's micro-stands) or a key of `_GEN_SUFFIX` (the stand's own cohorts,
+looked up by its id). `default`: the request's own `vegetation`, for a polygon that names none.
+"""
+function _unit_vegetation(v, default::AbstractString = "treemap")
+    k = v === nothing ? String(default) : String(v); k == "source" && (k = "treemap")
+    (k == "treemap" || haskey(_GEN_SUFFIX, k)) || error("unknown vegetation \"$k\" of a polygon (treemap, source, $(join(sort(collect(keys(_GEN_SUFFIX))), ", ")))")
+    k
+end
+"""
+The polygons of a simulate request's `stands` -> `[(id, geometry5070, vegetation)]`: a delineated stand (its id) or a drawn / uploaded patch (the
+page numbers those below zero), each with its own vegetation (`_unit_vegetation`). Ids must differ; own cohorts need a stand's id.
+"""
+function _stand_units(stands, default::AbstractString = "treemap")
+    length(stands) in 1:MAX_STANDS || error("select 1–$(MAX_STANDS) stands (got $(length(stands)))")
+    out = [(Int(st.id), Aoi.geom_from_geojson(JSON3.write(st.geometry)), _unit_vegetation(get(st, :vegetation, nothing), default)) for st in stands]
+    allunique(first.(out)) || error("two polygons of the request have the same id")
+    for (id, _, v) in out; (id < 0 && v != "treemap") && error("polygon $id is not a delineated stand: it has no cohorts of its own ($v)"); end
+    out
+end
 
-Vegetation source "delineated stands": the simulation unit is the STAND. `stands` = `[(id, geometry5070)]`. For each stand
+"""
+    _simulate_stands_response(stands, plan; engine, raw_plan, params_id, climate, vegetation)
+
+The area of interest simulated POLYGON BY POLYGON: `stands` = `[(id, geometry5070)]` or `[(id, geometry5070, vegetation)]` (`_stand_units`: a
+delineated stand or a drawn patch, each with its own vegetation; a pair takes the request's `vegetation`). A polygon with cohorts of its own
+(`_GEN_SUFFIX`) is one plot, no raster read; any other is read from the request's vegetation source, as follows. For each stand
 the existing AOI pipeline resolves its polygon to TreeMap pixels and FIA plots (`_resolve_plots`: plot acres = pixel
 share × pixel area), so a stand's vegetation is the pixel-share-weighted composite of the plots of its pixels. Pan engines
 are called once per stand (the site — majority L4 ecoregion and centroid of the stand's pixels — differs per stand); FVSjl
@@ -520,18 +544,20 @@ function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs",
                                    params_id = nothing, climate = nothing, vegetation::AbstractString = "treemap")
     app = _app()
     cache = get(ENV, "FE_CACHE_DIR", joinpath(app.datadir, "derived", "sim_cache"))
-    is_pan = startswith(engine, "pan-"); gen = haskey(_GEN_SUFFIX, vegetation); gen || _pan_only(app, is_pan)
-    gen && !is_pan && error("generative stand vegetation runs on the Pan engines only (select a Pan engine)")
+    is_pan = startswith(engine, "pan-")
+    polys = [length(st) == 2 ? (st[1], st[2], _unit_vegetation(nothing, vegetation)) : (st[1], st[2], _unit_vegetation(st[3], vegetation)) for st in stands]
+    anygen = any(u -> u[3] != "treemap", polys); all(u -> u[3] != "treemap", polys) || _pan_only(app, is_pan)
+    anygen && !is_pan && error("generative stand vegetation runs on the Pan engines only (select a Pan engine)")
     gen_of = Dict{String,Any}()
-    info = map(stands) do (id, g)
-        if gen                                       # the stand's own generative cohorts: one plot per stand, no TreeMap
-            s = _gen_stand(id, g, vegetation); gen_of[s.cn] = s
-            return (; id, geom = g, acres = Dict(s.cn => s.acres), tm2cn = Dict{Int,String}(), sim_cns = (isempty(s.site.l4) ? String[] : [s.cn]))
+    info = map(polys) do (id, g, veg)
+        if veg != "treemap"                          # the stand's own generative cohorts: one plot per stand, no raster read
+            s = _gen_stand(id, g, veg); gen_of[s.cn] = s
+            return (; id, geom = g, gen = true, acres = Dict(s.cn => s.acres), tm2cn = Dict{Int,String}(), sim_cns = (isempty(s.site.l4) ? String[] : [s.cn]))
         end
         acres, tm2cn = _resolve_plots(g)
         cns = sort(collect(keys(acres)); by = cn -> -acres[cn])
         sim_cns = length(cns) > MAX_SIM_PLOTS ? cns[1:MAX_SIM_PLOTS] : cns
-        (; id, geom = g, acres, tm2cn, sim_cns)
+        (; id, geom = g, gen = false, acres, tm2cn, sim_cns)
     end
     warnings = String[]; details = String[]; stand_notes = Tuple{Any,Float64,String}[]; engine_info = nothing; ppe_out = nothing
     bau_logs = Any[]            # a business-as-usual harvest: what each stand's run cut
@@ -543,7 +569,7 @@ function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs",
                 push!(res_for, Dict{String,FiaSim.PlotResult}()); continue
             end
             own = by_map ? _map_owner(st.geom) : nothing
-            r, w, ei, _, bl = gen ?
+            r, w, ei, _, bl = st.gen ?
                 PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, climate = climate, stand = string(st.id), owner = own,
                                        sites = Dict(cn => gen_of[cn].site for cn in st.sim_cns),
                                        cohorts = Dict(cn => something(gen_of[cn].cohorts, Any[]) for cn in st.sim_cns),
@@ -600,9 +626,11 @@ function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs",
         end
         isfinite(lo) && hi > lo && (doms[mname] = (floor(lo), ceil(hi)))
     end
-    isempty(nodata) || push!(warnings, (gen ? "not simulated (no L4 ecoregion at the centroid, or outside the parameter set's ecoregions): stand(s) " :
-        "no TreeMap plots simulated for stand(s) ") * join(nodata, ", ") * (gen ? "" : " (no TreeMap pixels, e.g. harvested; or plots outside the parameter set's ecoregions)"))
-    if gen
+    label(id) = id < 0 ? "patch $(-id)" : string(id)
+    nd_gen = [label(st.id) for st in info if st.gen && st.id in nodata]; nd_src = [label(st.id) for st in info if !st.gen && st.id in nodata]
+    isempty(nd_gen) || push!(warnings, "not simulated (no L4 ecoregion at the centroid, or outside the parameter set's ecoregions): stand(s) " * join(nd_gen, ", "))
+    isempty(nd_src) || push!(warnings, "nothing of the vegetation source simulated for " * join(nd_src, ", ") * " (none of its pixels or micro-stands there, e.g. harvested; or plots outside the parameter set's ecoregions)")
+    if anygen
         nno = count(s -> s.cohorts === nothing, values(gen_of))
         nno > 0 && push!(warnings, "$nno stand(s) have no generative cohorts (not in the generative map, or bare); they start empty (regeneration only)")
     end
@@ -901,12 +929,12 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
                _parse_plan(_strip_harvest(body.plan))    # Pan: parsed only for name/cycles/period
         pid = get(body, :params_id, nothing)
         if haskey(body, :stands) && body.stands !== nothing
-            length(body.stands) in 1:MAX_STANDS || error("select 1–$(MAX_STANDS) stands (got $(length(body.stands)))")
-            stands = [(Int(st.id), Aoi.geom_from_geojson(JSON3.write(st.geometry))) for st in body.stands]
+            veg = String(something(get(body, :vegetation, nothing), "treemap"))
+            stands = _stand_units(body.stands, veg)             # every polygon with its own vegetation (the request's where it names none)
             return _simulate_stands_response(stands, plan; engine = engine, raw_plan = _plain(body.plan),
                                              params_id = pid === nothing ? nothing : String(pid),
                                              climate = _plain(get(body, :climate, nothing)),
-                                             vegetation = String(something(get(body, :vegetation, nothing), "treemap")))
+                                             vegetation = veg)
         end
         geom = Aoi.geom_from_geojson(JSON3.write(body.geometry))
         return _simulate_response(geom, plan; engine = engine, raw_plan = _plain(body.plan),

@@ -25,7 +25,7 @@ const BundleUI = (() => {
     });
     return {
       format: 'forest-explorer-bundle', version: 1, created: stamp,
-      aoi: { patches: aoiParts.map((g, i) => ({ type: 'Feature', properties: { name: `Patch ${i + 1}` }, geometry: g })) },
+      aoi: { patches: aoiParts.map((g, i) => ({ type: 'Feature', properties: aoiStandIds[i] != null ? { name: `Stand ${aoiStandIds[i]}`, stand_id: aoiStandIds[i] } : { name: `Patch ${i + 1}` }, geometry: g })) },
       scenarios: out, active: activeIdx >= 0 ? activeIdx : 0,
     };
   }
@@ -51,10 +51,14 @@ const BundleUI = (() => {
     if ((aoiParts.length || scenarios.length) && !window.confirm('Importing replaces the current AOI patches and scenarios. Continue?')) { msg('import cancelled'); return; }
     const notes = [];
     // 1. AOI patches (same path as an upload: every polygon becomes a patch)
-    const patches = ((b.aoi && b.aoi.patches) || []).map(f => (f && f.type === 'Feature') ? f.geometry : f).filter(Boolean);
+    const patches = ((b.aoi && b.aoi.patches) || []).filter(Boolean);
     if (typeof cancelDraw === 'function') cancelDraw();
-    aoiParts = [];
-    patches.forEach(g => polysOf(g).forEach(c => aoiParts.push({ type: 'Polygon', coordinates: c })));
+    aoiParts = []; aoiStandIds = [];
+    patches.forEach(f => {                                       // a stand comes back whole, with its id; any other polygon becomes a patch
+      const g = f.type === 'Feature' ? f.geometry : f, id = f.type === 'Feature' && f.properties ? f.properties.stand_id : null; if (!g) return;
+      if (Number.isFinite(id) && !aoiStandIds.includes(id)) { aoiParts.push(g); aoiStandIds[aoiParts.length - 1] = id; }
+      else polysOf(g).forEach(c => { aoiParts.push({ type: 'Polygon', coordinates: c }); aoiStandIds[aoiParts.length - 1] = null; });
+    });
     scenarios = []; activeIdx = -1; lastSim = null;
     if (aoiParts.length) await submitAoiUnion(); else clearAoi();
     // 2. scenarios (re-upload embedded YAML -> fresh params_ids; dedupe identical texts)

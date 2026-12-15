@@ -196,7 +196,7 @@ function setDataSource(id){
   el('subline').textContent = [info.detail, 'engine: ' + (el('engine').selectedOptions[0] ? el('engine').selectedOptions[0].textContent : '')].filter(Boolean).join(' · ');
   if (info.bounds && !currentAoiGeom) map.fitBounds([[info.bounds.west,info.bounds.south],[info.bounds.east,info.bounds.north]], {padding:30, duration:600});
   setStatus('data source: ' + (info.name || id) + (info.pan_only ? ' (Pan engines only)' : ''));
-  if (currentAoiGeom && !isStandSrc()) submitAoiUnion();                             // the AOI's summary is of the source
+  if (currentAoiGeom) submitAoiUnion();                                              // the polygons stay; their summary and their vegetation are of the new source
 }
 function setBareVisible(on, id){                               // the layer of bare former forest land, above the attribute layer
   if (map.getLayer('bareland')) map.removeLayer('bareland');
@@ -296,16 +296,50 @@ function finishDraw(){
   submitAoiUnion();
 }
 
-// --- multi-patch AOI: the holding is the union of `aoiParts` polygons -------------------
-let aoiParts = [];                         // array of GeoJSON Polygon geometries (patches)
-let vegSource = 'treemap';                 // 'treemap' (pixels) | 'stands' (delineated stands; each aoiParts[i] is stand aoiStandIds[i]) | 'stands-gen' (stands, generative vegetation)
-const isStandSrc = () => vegSource==='stands' || vegSource==='stands-gen' || vegSource==='stands-ae';   // stands-ae: the AlphaEarth-anchored map's stand cohorts
-let aoiStandIds = [];                      // parallel to aoiParts in the stands source
-// StandsUI → AOI: the selected stands become the AOI patches
-function setStandAoi(ids, geoms){
-  aoiParts = geoms.slice(); aoiStandIds = ids.slice();
-  if(aoiParts.length) submitAoiUnion(); else clearAoi();
+/* --- the AOI: a list of polygons `aoiParts`, drawn or uploaded PATCHES and delineated STANDS together, whatever the data source -------------------
+   aoiStandIds[i]: the id of the stand that polygon i is, or null for a patch. The DATA SOURCE (the first list) gives every polygon its vegetation:
+   a patch, and a stand that is not of that source, are read from the source where they lie on it (TreeMap pixels, or the micro-stands of the
+   AlphaEarth-anchored map); a stand that carries vegetation of that same source uses its own (partVeg). With patches only the union is simulated as
+   one area (a pixel map, as before); as soon as one polygon is a stand, every polygon is simulated on its own and the polygons are coloured. */
+let aoiParts = [];                         // array of GeoJSON Polygon / MultiPolygon geometries
+let aoiStandIds = [];                      // parallel to aoiParts: a stand's id, or null (a patch)
+let standVeg = 'auto';                     // 'auto' (from the data source, see above) | 'stands-gen' (every stand: its generative prototype cohorts)
+let vegSource = 'treemap';                 // DERIVED from the polygons (syncVeg), for the report and the scenarios: 'treemap' (patches only) | 'stands' (stands read from the source) | 'stands-ae' | 'stands-gen' (stands with their own cohorts) | 'stands-mixed'
+const MAX_UNITS = 100;                     // polygons simulated one by one in a request (Server.jl MAX_STANDS)
+const COUNTY_STAND_STEP = 1000000;         // a stand of the counties' layers (they carry the AlphaEarth-anchored map's stand tables): its id is county x this + number
+const isStandSrc = () => aoiStandIds.some(id => id != null);   // polygon by polygon (a stand is among them)
+const unitId = i => aoiStandIds[i] != null ? aoiStandIds[i] : -(i + 1);          // a patch is numbered below zero, by its place in the list
+const unitLabel = id => id < 0 ? 'Patch ' + (-id) : 'Stand ' + id;
+/* the vegetation of polygon i in a polygon-by-polygon request (Server.jl _unit_vegetation) */
+function partVeg(i){
+  const id = aoiStandIds[i]; if(id == null) return 'treemap';                    // a patch: read from the data source
+  if(standVeg === 'stands-gen') return 'generative';
+  return (sourceInfo().kind === 'units' && id >= COUNTY_STAND_STEP) ? 'generative-ae' : 'treemap';   // of the same source: its own stand table; else read from the source
 }
+function syncVeg(){
+  while(aoiStandIds.length < aoiParts.length) aoiStandIds.push(null);
+  aoiStandIds.length = aoiParts.length;
+  if(!isStandSrc()){ vegSource = 'treemap'; return; }
+  const kinds = new Set(aoiParts.map((_, i) => aoiStandIds[i] == null ? 'patch' : partVeg(i)));
+  vegSource = kinds.size > 1 ? 'stands-mixed' : kinds.has('generative') ? 'stands-gen' : kinds.has('generative-ae') ? 'stands-ae' : 'stands';
+}
+/* StandsUI -> AOI: stands added to and taken from the polygons; the list and the map follow at once, the AOI is resolved a moment later
+   (every change asks the server again and clears the scenarios) */
+let aoiTimer = null;
+function scheduleAoi(){
+  syncVeg(); renderPatchList(); if(map.getSource('aoi')) map.getSource('aoi').setData(aoiFeatureCollection());
+  clearTimeout(aoiTimer); aoiTimer = setTimeout(() => { aoiParts.length ? submitAoiUnion() : clearAoi(); }, 500);
+}
+function addStandParts(list){               // [[id, geometry], ...]
+  for(const [id, g] of list){ if(aoiStandIds.includes(id)) continue; aoiParts.push(g); aoiStandIds[aoiParts.length - 1] = id; }
+  scheduleAoi();
+}
+function removeStandPart(id){ const k = aoiStandIds.indexOf(id); if(k < 0) return; aoiParts.splice(k, 1); aoiStandIds.splice(k, 1); scheduleAoi(); }
+function clearStandParts(){                 // the stands leave, the patches stay
+  aoiParts = aoiParts.filter((_, i) => aoiStandIds[i] == null); aoiStandIds = aoiParts.map(() => null); scheduleAoi();
+}
+function setAoiToStand(id, geom){ clearTimeout(aoiTimer); aoiParts = [geom]; aoiStandIds = [id]; submitAoiUnion(); }   // "Simulate this stand"
+function setStandVeg(v){ standVeg = v; if(aoiParts.length) submitAoiUnion(); }
 let currentAoiGeom = null;                 // the union MultiPolygon actually sent to the API
 // flatten any Polygon/MultiPolygon into a list of Polygon coordinate-arrays
 function polysOf(geom){
@@ -327,12 +361,13 @@ function aoiFeatureCollection(){
 function renderPatchList(){
   const host=el('patchList'); if(!host) return;
   el('patchBadge').hidden = aoiParts.length===0;
-  const unit = isStandSrc() ? 'stand' : 'patch';
-  el('patchBadge').textContent = aoiParts.length + ' ' + unit + (aoiParts.length===1?'':(unit==='stand'?'s':'es'));
+  const ns = aoiStandIds.filter(id => id != null).length, np = aoiParts.length - ns;
+  el('patchBadge').textContent = [ns ? `${ns} stand${ns===1?'':'s'}` : '', np ? `${np} patch${np===1?'':'es'}` : ''].filter(Boolean).join(' + ');
   host.innerHTML = aoiParts.map((g,i)=>
     `<div class="row patchrow" data-row="${i}" tabindex="0" title="hover: highlighted on the map · click: the map goes to it" style="justify-content:space-between;align-items:center;font-size:12px;padding:2px 4px;border-radius:5px">
-       <span style="color:var(--muted);cursor:pointer">▪ ${isStandSrc() && aoiStandIds[i]!=null ? 'Stand '+aoiStandIds[i] : 'Patch '+(i+1)}</span>
-       <button class="rm" data-patch="${i}" title="remove this ${unit} (highlighted on the map)">×</button></div>`).join('');
+       <span style="color:var(--muted);cursor:pointer">▪ ${aoiStandIds[i]!=null ? 'Stand '+aoiStandIds[i] : 'Patch '+(i+1)}</span>
+       <button class="rm" data-patch="${i}" title="remove this ${aoiStandIds[i]!=null ? 'stand' : 'patch'} (highlighted on the map)">×</button></div>`).join('');
+  if(typeof StandsUI !== 'undefined' && StandsUI.refreshPick) StandsUI.refreshPick();     // the stands among the polygons are the stands marked on the stands layer
   el('zoomAoi').disabled = aoiParts.length===0;
   highlightPatch(-1);                                              // the list is new: nothing is under the pointer yet
   host.querySelectorAll('[data-row]').forEach(r=>{                 // the row under the pointer (or in focus) is the polygon highlighted on the map
@@ -343,8 +378,7 @@ function renderPatchList(){
   });
   host.querySelectorAll('[data-patch]').forEach(b=>b.onclick=e=>{
     const k=+e.currentTarget.dataset.patch;
-    aoiParts.splice(k,1);
-    if(isStandSrc()){ aoiStandIds.splice(k,1); StandsUI.setSelection(aoiStandIds); }
+    aoiParts.splice(k,1); aoiStandIds.splice(k,1); clearTimeout(aoiTimer);
     aoiParts.length ? submitAoiUnion() : clearAoi();
   });
 }
@@ -372,7 +406,7 @@ function zoomToAoi(k){
 function downloadAoi(){
   if (!aoiParts.length) return;
   const fc = {type:'FeatureCollection', features:aoiParts.map((g,i)=>({type:'Feature',
-              properties:{name:`Patch ${i+1}`, source:'Forest Growth Explorer',
+              properties:{name:aoiStandIds[i]!=null ? `Stand ${aoiStandIds[i]}` : `Patch ${i+1}`, ...(aoiStandIds[i]!=null ? {stand_id:aoiStandIds[i]} : {}), source:'Forest Growth Explorer',
                           created:new Date().toISOString()},
               geometry:g}))};
   const blob = new Blob([JSON.stringify(fc, null, 2)], {type:'application/geo+json'});
@@ -392,8 +426,8 @@ function cancelDraw(){
   if (map.getSource('draft')) map.getSource('draft').setData(emptyFC());
 }
 function clearAoi(){
-  cancelDraw();
-  aoiParts = []; currentAoiGeom = null; aoiStandIds = [];
+  cancelDraw(); clearTimeout(aoiTimer);
+  aoiParts = []; currentAoiGeom = null; aoiStandIds = []; syncVeg();
   if (map.getSource('aoi')) map.getSource('aoi').setData(emptyFC());
   el('download').disabled = true; el('runSim').disabled = true;
   renderPatchList();
@@ -427,6 +461,7 @@ async function onUpload(e){
 
 /* ---------------- submit the union of all patches + render ---------------- */
 async function submitAoiUnion(){
+  syncVeg();
   currentAoiGeom = aoiGeometry();
   renderPatchList();
   if(map.getSource('aoi')) map.getSource('aoi').setData(aoiFeatureCollection());
@@ -641,10 +676,11 @@ async function loadPlan(e){
 
 function simRequest(){
   const b = PanUI.simBody(currentAoiGeom, plan);
-  if(isStandSrc() && aoiStandIds.length===aoiParts.length)
-    b.stands = aoiStandIds.map((id,i)=>({id, geometry:aoiParts[i]}));      // simulation unit = stand
-  if(dataSource) b.source = dataSource;                                    // the raster source the plots are resolved on
-  if(isStandSrc()) b.vegetation = vegSource==='stands-gen' ? 'generative' : vegSource==='stands-ae' ? 'generative-ae' : 'treemap';   // generative = the stand's own cohorts (no TreeMap)
+  if(isStandSrc()){                                                        // a stand among the polygons: every polygon is a unit, with its own vegetation
+    b.stands = aoiParts.map((g,i)=>({id:unitId(i), geometry:g, vegetation:partVeg(i)}));
+    const kinds = new Set(b.stands.map(st => st.vegetation)); b.vegetation = kinds.size===1 ? [...kinds][0] : 'treemap';   // (the request's own: what a polygon without one would take)
+  }
+  if(dataSource) b.source = dataSource;                                    // the source the polygons are read from
   return b;
 }
 async function runSim(){
@@ -685,7 +721,7 @@ async function runSim(){
     }
     const nm = el('scenName').value.trim() || `Scenario ${++scenSeq}`;
     d.plan_had_bau = plan.actions.some(a => a.kind === 'bau_harvest' || a.kind === 'rx_harvest');      // so that a missing business-as-usual result can be told (an older server ignores the action)
-    const scen = { name:nm, plan:JSON.parse(JSON.stringify(plan)), result:d, veg:vegSource, ...PanUI.snapshot() };
+    const scen = { name:nm, plan:JSON.parse(JSON.stringify(plan)), result:d, veg:vegSource, vegName:(sourceInfo().name || ''), ...PanUI.snapshot() };
     if(updating){ scenarios[activeIdx]=scen; }
     else { scenarios.push(scen); activeIdx=scenarios.length-1; }
     el('scenName').value = nm;
@@ -831,7 +867,7 @@ function onAoiReady(cells){
   el('runSim').disabled = false;
   el('landscapeGrp').hidden = PanUI.isPan();      // PPE budget is FVS-only
   el('planDet').open = true;
-  el('planSub').textContent = isStandSrc() ? `${aoiParts.length} stand${aoiParts.length===1?'':'s'} selected` : 'ready — add actions and run';
+  el('planSub').textContent = isStandSrc() ? `${aoiParts.length} polygon${aoiParts.length===1?'':'s'}, each simulated on its own` : 'ready — add actions and run';
   // seed the plant species picker with the AOI's own species + common western codes
   const dl=el('splist'); if(!dl) return;
   const seen=new Set(), out=[];

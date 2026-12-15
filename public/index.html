@@ -131,14 +131,12 @@
       <label class="field" for="source">Data source</label>
       <select id="source" aria-describedby="sourceHint"></select>
       <div class="hint" id="sourceHint">The layer the map is coloured by, and what an AOI is read from. TreeMap: FIA plots imputed to pixels. AlphaEarth-anchored vegetation: micro-stands of about 1 ha that each hold a measured stand table, drawn by the similarity of their AlphaEarth vectors (Pan engines only).</div>
-      <label class="field" for="vegSource">Vegetation source (simulation unit)</label>
-      <select id="vegSource" aria-describedby="vegHint">
-        <option value="treemap">TreeMap 2022 pixels</option>
-        <option value="stands">Delineated stands — TreeMap-derived (prototype)</option>
-        <option value="stands-gen">Delineated stands — generative vegetation (TreeMap-independent; Pan engines)</option>
-        <option value="stands-ae">Delineated stands — AlphaEarth-anchored vegetation (TreeMap-independent; Pan engines) — new</option>
+      <label class="field" for="standVeg">Vegetation of the area of interest</label>
+      <select id="standVeg" aria-describedby="vegHint">
+        <option value="auto">Automatic — from the data source above</option>
+        <option value="stands-gen">Stands use their generative prototype cohorts (Baker County prototype; Pan engines)</option>
       </select>
-      <div class="hint vegnote" id="vegHint">TreeMap pixels: the AOI is drawn or uploaded; results are a pixel map. Stands: the AOI is a selection of stand polygons; each stand is simulated on its own.</div>
+      <div class="hint vegnote" id="vegHint">Automatic: every polygon of the area of interest takes its vegetation from the <b>data source</b>. A delineated stand that carries vegetation of that same source (a county's stand under the AlphaEarth-anchored map: its own stand table) uses its own; any other polygon — drawn, uploaded, or a stand under another source — is read from the source where it lies on it (TreeMap pixels, or the map's micro-stands). Patches alone are simulated as one area (a pixel map); with a stand among them every polygon is simulated on its own.</div>
       <div class="hint" style="margin-top:6px">Simulation engine and parameter set: see the plan panel below.</div>
       <details class="sub" id="dispSub"><summary>Display attribute &amp; basemap</summary><div class="abody">
       <label class="chk"><input type="checkbox" id="showAttr"> Color whole map by attribute</label>
@@ -173,12 +171,13 @@
         <input type="file" id="file" accept=".geojson,.json,.zip" hidden>
       </div>
       </div>
-      <div id="standTools" hidden>
+      <div id="standTools" style="margin-top:8px">
         <div class="row">
-          <button class="btn" id="stSelPoly" title="Draw a polygon; every stand whose centroid lies inside it is added to the selection">Select stands in polygon</button>
-          <button class="btn sec" id="stSelClear">Clear selection</button>
+          <button class="btn sec" id="stSelPoly" title="Draw a polygon; every stand of the stands layer shown whose centroid lies inside it is added to the area of interest">Select stands in polygon</button>
+          <button class="btn sec" id="stSelClear" title="Take every stand out of the area of interest; drawn and uploaded patches stay">Remove stands</button>
         </div>
-        <div class="hint" style="margin-top:8px">Click stands on the map to add or remove them, one after the other (from any other mode: Shift-click, or Ctrl / ⌘-click). <b id="stSelCount">0 stands selected</b></div>
+        <label class="hint" style="display:flex;gap:6px;align-items:center;margin-top:8px;cursor:pointer"><input type="checkbox" id="stClickSel"> Click adds stands (without it: Shift-click, or Ctrl / ⌘-click, on a stand of the stands layer)</label>
+        <div class="hint" style="margin-top:4px"><b id="stSelCount">0 stands selected</b></div>
       </div>
       <div id="patchList" style="margin-top:8px"></div>
       <div class="row" style="margin-top:8px">
@@ -187,9 +186,8 @@
         <button class="btn sec" id="clear">Clear all</button>
       </div>
       <div class="hint" id="aoihint" style="margin-top:10px">
-        Build the holding from one or more <b>patches</b> — draw each (click vertices,
-        double-click to finish) or upload a <b>GeoJSON</b> / <b>zipped shapefile</b>. Patches
-        need not be contiguous; the AOI resolves to the union of their FIA plots.
+        Build the area of interest from <b>patches</b> — draw each (click vertices, double-click to finish) or upload a <b>GeoJSON</b> / <b>zipped shapefile</b> — and from
+        <b>delineated stands</b> (the stands layer under Layers), in any mix. They need not be contiguous. The <b>data source</b> gives every polygon its vegetation; changing it keeps the polygons.
       </div>
       </div>
     </details>
