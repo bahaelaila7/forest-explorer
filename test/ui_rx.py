@@ -123,7 +123,7 @@ with sync_playwright() as p:
     pg.select_option('[data-b=owner]', 'timber investment'); time.sleep(0.4); r = rows(); tim = FILE['owner_classes']['timber investment']['rules']
     check('timber investment is an owner class with its own rules', [x['name'] for x in r] == [x['name'] for x in tim] and len(tim) > 0 and A()['owner'] == 'timber investment')
     pg.select_option('[data-b=owner]', 'recorded'); time.sleep(0.4)
-    check('recorded owners: what private land is (three private classes), and a class to look at (six)', pg.evaluate("!!document.querySelector('[data-b=private_class]') && !!document.querySelector('[data-rx=view]') && document.querySelectorAll('[data-b=private_class] option').length === 3 && document.querySelectorAll('[data-rx=view] option').length === 6"))
+    check('recorded owners: what private land is (three private classes), and a class to look at (the six owner classes and the one of an owner not known)', pg.evaluate("!!document.querySelector('[data-b=private_class]') && !!document.querySelector('[data-rx=view]') && document.querySelectorAll('[data-b=private_class] option').length === 3 && document.querySelectorAll('[data-rx=view] option').length === 7 && !!document.querySelector('[data-rx=view] option[value=unknown]')"))
     pg.select_option('[data-rx=view]', 'family'); time.sleep(0.3); pg.click('[data-rx=reset]'); time.sleep(0.3)
     check('back to the fitted rules: the plan carries none', 'rules' not in A() and not any(x['ed'] for x in rows()) and len(rows()) == len(fam))
     pg.select_option('[data-b=method]', 'bau_harvest'); time.sleep(0.3)

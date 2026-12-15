@@ -4,9 +4,10 @@
 const RxUI = (() => {
   const KINDS = ['clearcut', 'thinning', 'partial', 'other cut'];
   const OWNERS = [['family', 'private: family'], ['corporate', 'private: corporate'], ['timber investment', 'private: timber investment (TIMO / REIT)'], ['state and local', 'state and local'], ['national forest', 'national forest'],
-                  ['other federal', 'other federal'],
+                  ['other federal', 'other federal'], ['unknown', 'owner not known (every owner together)'],
                   ['map', "from the ownership map (each stand's own)"], ['recorded', 'as recorded for each inventory plot']];
-  const CLASSES = OWNERS.slice(0, 6).map(o => o[0]);
+  const NCLASS = 7;                                                         // the classes with rules of their own: the six owner classes and `unknown` (CONV C34 am. 4)
+  const CLASSES = OWNERS.slice(0, NCLASS).map(o => o[0]);
   const COLS = ['stand_age', 'ba', 'qmd', 'height', 'softwood_share', 'dstrb_years', 'cut_years'];
   const SHORT = { stand_age: ['stand age', 'yr'], ba: ['basal area', 'ft²/ac'], qmd: ['mean diameter', 'in'], height: ['height', 'ft'], softwood_share: ['softwood share', ''],
                   dstrb_years: ['years since a disturbance', 'yr'], cut_years: ['years since a cutting', 'yr'] };
@@ -152,7 +153,7 @@ const RxUI = (() => {
       (p && p.species ? ` <span class="muted">(${Object.keys(p.species).sort((x, y) => p.species[y] - p.species[x]).slice(0, 3).map(s => `${({ 131: 'loblolly', 111: 'slash', 121: 'longleaf', 110: 'shortleaf', 107: 'sand pine' })[s] || 'FIA ' + s} ${Math.round(100 * p.species[s])} %`).join(', ')})</span>` : ''); };
     const last = rs.length && Object.keys(rs[rs.length - 1].if || {}).length ? '<div class="rxwarn">The last rule has conditions: a stand that meets no rule is not cut.</div>' : '';
     return `<div class="rxbox">
-      <div class="rxhead"><b>Rules of ${esc(c)}</b>${many(a) ? ` <select data-rx="view" data-i="${i}" title="the owner class whose rules are shown">${opt(OWNERS.slice(0, 6), c)}</select>` : ''}
+      <div class="rxhead"><b>Rules of ${esc(c)}</b>${many(a) ? ` <select data-rx="view" data-i="${i}" title="the owner class whose rules are shown. A stand whose owner is not known (no owner data on the map, tribal land) takes the rules of 'owner not known'">${opt(OWNERS.slice(0, NCLASS), c)}</select>` : ''}
         <span class="muted">a stand takes the <b>first</b> rule it meets · per kind: the yearly chance of a cutting (%), and what the cutting takes${mine ? ' · <b>changed for this run</b>' : ' · as fitted'}</span>
         <span class="sp"></span><button class="mini" data-rx="add" data-i="${i}">+ rule</button>${mine ? `<button class="mini" data-rx="reset" data-i="${i}" title="drop this run's changes to this owner class">back to the fitted rules</button>` : ''}</div>
       <table class="rxtab"><tr><th>#</th><th>rule</th><th>if the stand is</th>${KINDS.map(k => `<th>${k}<br><span class="muted">chance a year, %</span></th>`).join('')}<th>fitted on</th><th></th></tr>${rows}</table>${last}
