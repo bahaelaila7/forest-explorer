@@ -384,9 +384,31 @@ function _county_stands_file(file::AbstractString)
         f = joinpath(COUNTY_STANDS_DIR[], "index.json")
         return HTTP.Response(200, hdr; body = isfile(f) ? read(f) : Vector{UInt8}("{\"id_step\":$(COUNTY_ID_STEP),\"counties\":[]}"))
     end
+    if name in ("counties_overview.geojson", "stand_tiles.json", "counties_outline.geojson")    # the tiled layer's small files and the county outlines of the map tools (standmap g41_stand_tiles.py, G59)
+        f = joinpath(COUNTY_STANDS_DIR[], name)
+        return isfile(f) ? HTTP.Response(200, hdr; body = read(f)) : HTTP.Response(404, hdr; body = JSON3.write((; error = "no tiled stands layer")))
+    end
     m = match(r"^(\d{5})\.geojson$", name); f = m === nothing ? "" : joinpath(COUNTY_STANDS_DIR[], name)
     (m === nothing || !isfile(f)) && return HTTP.Response(404, hdr; body = JSON3.write((; error = "no stands layer for this county")))
     HTTP.Response(200, hdr; body = read(f))
+end
+
+const TILES_MAX_RANGE = 32 * 1024 * 1024                # the most bytes one request of the tiled layer may ask for
+"""The stands of every county as one tiled file (standmap G59, `stands.pmtiles` in the counties' folder): the bytes of ONE range
+(`Range: bytes=a-b` or `bytes=a-`), read from the file at that place. The file is never read whole: a request without a range is refused (400),
+a range that starts past the end, is malformed, is a suffix or a list, or is longer than `TILES_MAX_RANGE` is 416. The page's reader (pmtiles.js)
+asks for the header, then the directory, then the tiles in view, each as one range."""
+function _county_tiles_range(range::AbstractString)
+    f = joinpath(COUNTY_STANDS_DIR[], "stands.pmtiles"); js = ["Content-Type" => "application/json", "Cache-Control" => "no-cache"]
+    isfile(f) || return HTTP.Response(404, js; body = JSON3.write((; error = "no tiled stands layer")))
+    n = filesize(f); tag = "\"$(n)-$(round(Int, mtime(f)))\""
+    isempty(strip(range)) && return HTTP.Response(400, js; body = JSON3.write((; error = "the tiled stands are read by byte range only (Range: bytes=a-b)", bytes = n)))
+    m = match(r"^bytes=(\d{1,18})-(\d{0,18})$", strip(range)); no() = HTTP.Response(416, ["Content-Range" => "bytes */$(n)", "Cache-Control" => "no-cache"])
+    m === nothing && return no()
+    a = parse(Int, m.captures[1]); b = isempty(m.captures[2]) ? n - 1 : min(parse(Int, m.captures[2]), n - 1)
+    (a >= n || b < a || b - a + 1 > TILES_MAX_RANGE) && return no()
+    buf = open(f) do io; seek(io, a); read(io, b - a + 1); end
+    HTTP.Response(206, ["Content-Type" => "application/octet-stream", "Content-Range" => "bytes $(a)-$(b)/$(n)", "Accept-Ranges" => "bytes", "ETag" => tag, "Cache-Control" => "no-cache"]; body = buf)
 end
 
 """A generative stand as one Pan plot: cn "stand:<id>", acres of the polygon, location = EPA L4 + lon/lat of its centroid, cohorts = the stand's
@@ -829,8 +851,8 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
         end
     end
 
-    @get "/countystands/{file}" function (req, file::String)     # the stands of a county: index.json, <GEOID>.geojson
-        _county_stands_file(file)
+    @get "/countystands/{file}" function (req, file::String)     # the stands of a county: index.json, <GEOID>.geojson; all counties tiled: stands.pmtiles (by byte range)
+        first(split(file, '?')) == "stands.pmtiles" ? _county_tiles_range(HTTP.header(req, "Range", "")) : _county_stands_file(file)
     end
 
     @get "/api/attrs" function (req)

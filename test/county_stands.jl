@@ -40,5 +40,24 @@ check("a county's stand carries its age from the file's records; a stand without
       FE._gen_age("generative-ae", 13001000007) === nothing)                                  # (that county's file was written again without records)
 recs = FE.PanEngine._plot_records(["stand:1", "stand:2"], Dict("stand:1" => 3.0, "stand:2" => 4.0), nothing, Dict("stand:1" => Any[], "stand:2" => Any[]); stand_age = Dict("stand:1" => 41.5), planted_chance = Dict("stand:2" => 0.0))
 check("the plot records give the engines the age and the chance of planted of the stands that have one", recs[1]["stand_age"] == 41.5 && !haskey(recs[2], "stand_age") && recs[2]["planted_chance"] == 0.0 && !haskey(recs[1], "planted_chance") && !haskey(FE.PanEngine._plot_records(["a"], Dict("a" => 1.0), nothing)[1], "stand_age"))
+# ---- the tiled layer of all counties (standmap G59): byte ranges of one file, never the whole of it
+hd(r, k) = (i = findfirst(h -> lowercase(String(h[1])) == lowercase(k), r.headers); i === nothing ? "" : String(r.headers[i][2]))
+check("no tiled file: not found (a range or none)", FE._county_tiles_range("bytes=0-9").status == 404 && FE._county_tiles_range("").status == 404 && FE._county_stands_file("stand_tiles.json").status == 404)
+bytes = UInt8[UInt8(i % 251) for i in 0:9999]; write(joinpath(dir, "stands.pmtiles"), bytes)
+ra = FE._county_tiles_range("bytes=0-126"); rb = FE._county_tiles_range("bytes=4000-4099"); rc = FE._county_tiles_range("bytes=9990-"); rd = FE._county_tiles_range("bytes=9990-20000")
+check("a range is those bytes exactly, with its place and the file's length (206)",
+      ra.status == 206 && copy(ra.body) == bytes[1:127] && hd(ra, "Content-Range") == "bytes 0-126/10000" && rb.status == 206 && copy(rb.body) == bytes[4001:4100] && hd(rb, "Content-Range") == "bytes 4000-4099/10000" &&
+      hd(rb, "Accept-Ranges") == "bytes" && !isempty(hd(rb, "ETag")))
+check("an open range and a range past the end stop at the file's end", rc.status == 206 && copy(rc.body) == bytes[9991:10000] && hd(rc, "Content-Range") == "bytes 9990-9999/10000" && rd.status == 206 && copy(rd.body) == bytes[9991:10000])
+check("a request without a range is refused: the file is never read whole", (r = FE._county_tiles_range(""); r.status == 400 && length(r.body) < 300 && JSON3.read(body(r)).bytes == 10000))
+check("a range that starts past the end, runs backwards, is a suffix, a list or not a range: 416 with the file's length",
+      all(x -> (r = FE._county_tiles_range(x); r.status == 416 && hd(r, "Content-Range") == "bytes */10000" && isempty(r.body)), ["bytes=10000-10010", "bytes=50-40", "bytes=-100", "bytes=0-9,20-29", "items=0-9", "bytes=a-b", "bytes=0-9 "[1:9] * "x"]))
+write(joinpath(dir, "stands.pmtiles"), zeros(UInt8, FE.TILES_MAX_RANGE + 10))
+check("a range longer than the limit is refused, one at the limit is served", FE._county_tiles_range("bytes=0-$(FE.TILES_MAX_RANGE)").status == 416 && length(FE._county_tiles_range("bytes=5-$(FE.TILES_MAX_RANGE + 4)").body) == FE.TILES_MAX_RANGE)
+rm(joinpath(dir, "stands.pmtiles")); write(joinpath(dir, "stand_tiles.json"), """{"file":"stands.pmtiles","minzoom":10}"""); write(joinpath(dir, "counties_overview.geojson"), """{"type":"FeatureCollection","features":[]}""")
+check("the tiled layer's record and the counties' overview are served; the tiled file itself is not served by name", JSON3.read(body(FE._county_stands_file("stand_tiles.json"))).minzoom == 10 &&
+      FE._county_stands_file("counties_overview.geojson?v=2").status == 200 && FE._county_stands_file("stands.pmtiles").status == 404 && FE._county_stands_file("counties_outline.geojson").status == 404)
+write(joinpath(dir, "counties_outline.geojson"), """{"type":"FeatureCollection","features":[]}""")
+check("the county outlines of the map tools are served", FE._county_stands_file("counties_outline.geojson").status == 200)
 FE.COUNTY_STANDS_DIR[] = was
 println("COUNTY_STANDS_DONE ", fails, " failed"); exit(fails == 0 ? 0 : 1)
