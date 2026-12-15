@@ -925,7 +925,7 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     end
     @get "/api/rx_rules" function (req)                      # the harvest prescriptions' rules, for the page's table (read only: a run's changes travel with its plan)
         p = PanEngine.rx_rules_path()
-        isfile(p) || return HTTP.Response(404, JSON3.write((; error = "no harvest prescriptions file in the Pan checkout (data/harvest_rx_gafl.json)")))
+        isfile(p) || return HTTP.Response(404, ["Content-Type" => "application/json", "X-Owner-Map" => (isfile(OWNER_TIF[]) ? "yes" : "no")]; body = JSON3.write((; error = "no harvest prescriptions file in the Pan checkout (data/harvest_rx_gafl.json)")))      # (the survival model asks here too whether the ownership map is on this server)
         HTTP.Response(200, ["Content-Type" => "application/json", "X-Owner-Map" => (isfile(OWNER_TIF[]) ? "yes" : "no")]; body = read(p, String))      # (the page offers "from the ownership map" only where the map is)
     end
     @get "/api/pan/default_params" function (req)
