@@ -70,6 +70,10 @@
 .rxn { width: 58px; }
 .rxtake { margin-top: 2px; white-space: nowrap; color: var(--muted); font-size: 11px; }
 .rxtake select { font-size: 11px; }
+.rxtable { font-size: 11px; color: var(--muted); }
+.rxtable summary { cursor: pointer; }
+.rxgrid { display: grid; gap: 1px 4px; margin-top: 2px; align-items: center; justify-items: end; white-space: nowrap; }
+.rxt { width: 44px; }
 .rxfit { max-width: 170px; font-size: 11px; }
 .rxbtn { white-space: nowrap; }
 .rxcond { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; padding: 4px 6px; border: 1px dashed rgba(128, 128, 128, 0.4); border-radius: 4px; }

@@ -29,7 +29,7 @@ const RxUI = (() => {
   function load(then) {
     if (FILE || FILE_ERR) return;
     if (!loading) loading = fetch('/api/rx_rules').then(r => { OWNER_MAP = r.headers.get('X-Owner-Map') !== 'no'; return r; }).then(r => r.ok ? r.json() : r.json().then(j => { throw new Error(j.error || r.statusText); }, () => { throw new Error(r.statusText); }))
-      .then(j => { if (j.format !== 'conv-harvest-rx/3') throw new Error('the rules file is not of the format conv-harvest-rx/3'); FILE = j; })
+      .then(j => { if (!['conv-harvest-rx/3', 'conv-harvest-rx/4'].includes(j.format)) throw new Error('the rules file is not of the format conv-harvest-rx/4 (or /3)'); FILE = j; })
       .catch(e => { FILE_ERR = String(e.message || e); }).then(() => { loading = null; then && then(); });
   }
   function fresh(from) {
@@ -48,12 +48,18 @@ const RxUI = (() => {
   }
   const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(q => [q, v[q]]))
     : Array.isArray(v) && v.length && v.every(s => typeof s === 'string') ? [...v].sort() : v);
-  const part = r => ({ if: r.if || {}, rates: KINDS.map(k => +((r.cut_a_year_pct || {})[k] || 0)), rem: KINDS.map(k => { const m = (r.removal || {})[k]; return m && k !== 'clearcut' ? [m.share_of_basal_area, m.from || 'across'] : null; }) });      // (a clearcut clears the stand: nothing to change in what it takes)
+  const part = r => ({ if: r.if || {}, rates: KINDS.map(k => +((r.cut_a_year_pct || {})[k] || 0)), rem: KINDS.map(k => { const m = (r.removal || {})[k]; return m && k !== 'clearcut' ? [m.share_of_basal_area, m.from || 'across', m.take || null] : null; }) });      // (a clearcut clears the stand: nothing to change in what it takes)
   function edited(r) {                                    // a rule differs from its fitted copy (a rule without one is new)
     if (!r.fitted) return 'new';
     const a = part(r), b = part({ if: r.fitted.if, cut_a_year_pct: r.fitted.cut_a_year_pct, removal: r.fitted.removal });
     return canon(a) === canon(b) ? '' : 'edited';
   }
+  const PARTS = ['leading species', 'other softwoods', 'other hardwoods'];      // a tree's part in its stand (CONV C39); the sizes are the file's (removal_sizes)
+  const sizeNames = () => ((FILE && FILE.removal_sizes) || {}).names || ['5 to 7 in', '7 to 9 in', '9 to 11 in', '11 to 15 in', '15 in and more'];
+  const TAKE_MOST = 20;                                   // the largest number a table of which trees may hold (the engine's bound)
+  const OPEN_TK = new Set();                              // the tables a person has opened: a redraw after an edit leaves them open
+  const keepOpen = () => document.querySelectorAll('details.rxtable').forEach(d => d.open ? OPEN_TK.add(d.dataset.key) : OPEN_TK.delete(d.dataset.key));
+  const flatTake = v => Object.fromEntries(PARTS.map(p => [p, sizeNames().map(() => v)]));
   const plantPart = p => canon(Object.fromEntries(Object.keys(p || {}).filter(b => b !== 'all').map(b => [b, p[b] ? [p[b].share_planted, p[b].species || {}] : null])));
   function changes(a, c) {                                // what a run's class changes beside its rules' own numbers: the list itself, the planting step
     const mine = a.rules && a.rules[c], f = FILE && FILE.owner_classes[c], out = [];
@@ -102,6 +108,11 @@ const RxUI = (() => {
           if (x > 0 && !mineK.includes(k)) return `${where}: ${k} is not a kind of the ${q} list`;
           if (k !== 'clearcut' && m && !(m.share_of_basal_area >= 0 && m.share_of_basal_area <= 1)) return `${where}: the share a ${k} removes must be from 0 to 100 %`;
           if (k !== 'clearcut' && x > 0 && !m) return `${where}: ${k} has a rate and needs a share to remove (0 to 100 %)`;
+          if (k !== 'clearcut' && m && m.take) {
+            const vs = PARTS.flatMap(p => m.take[p] || []);
+            if (Object.keys(m.take).length !== PARTS.length || !PARTS.every(p => Array.isArray(m.take[p]) && m.take[p].length === sizeNames().length) || !vs.every(v => typeof v === 'number' && v >= 0 && v <= TAKE_MOST)) return `${where}: the table of which trees a ${k} takes must hold a number from 0 to ${TAKE_MOST} in every cell (three parts by ${sizeNames().length} sizes)`;
+            if (!vs.some(v => v > 0)) return `${where}: the table of which trees a ${k} takes is 0 everywhere`;
+          }
         }
         for (const f of COLS) { const v = (r.if || {})[f]; if (v && v.over != null && v.up_to != null && !(v.over < v.up_to)) return `${where}: the bounds on ${SHORT[f][0]} leave no stand`; }
         for (const f of ['forest_type', 'state']) {
@@ -149,7 +160,9 @@ const RxUI = (() => {
       if (k === 'clearcut') return rate + `<div class="rxtake muted" title="every tree is taken; the stand starts again, planted or left to seed in (below)">clears the stand</div></td>`;
       return rate +
         `<div class="rxtake">takes <input type="number" class="num rxn" min="0" max="100" step="1" value="${m.share_of_basal_area == null ? '' : g(100 * m.share_of_basal_area)}" data-rx="share" data-k="${k}" data-i="${i}" data-r="${j}" title="${k}: per cent of the basal area of the trees of 5 in and more that is removed">%` +
-        ` <select data-rx="from" data-k="${k}" data-i="${i}" data-r="${j}" title="which trees go first">${opt([['below', 'from below'], ['across', 'across'], ['above', 'from above']], m.from || 'across')}</select></div></td>`;
+        ` <select data-rx="from" data-k="${k}" data-i="${i}" data-r="${j}" title="which trees go: by size alone (from below, across, from above), or by a table of the tree's species part and size">${opt([['table', 'by species and size'], ['below', 'from below'], ['across', 'across'], ['above', 'from above']], m.take ? 'table' : (m.from || 'across'))}</select></div>` +
+        (m.take ? `<details class="rxtable" data-key="${esc([c, sn, j, k].join('|'))}"${OPEN_TK.has([c, sn, j, k].join('|')) ? ' open' : ''}><summary title="How much more or less than the stand at large such trees are cut: 1 as the stand, 2 twice as much, 0 last. A tree is cut in proportion to its cell's number; all cells are scaled by one factor so that the cutting takes its per cent of the basal area (a cell cannot give more than it has). Fitted: read within the stands cut on record.">which trees</summary><div class="rxgrid" style="grid-template-columns: auto repeat(${sizeNames().length}, auto)"><span></span>${sizeNames().map(n => `<span>${esc(n.replace(' in and more', '+ in'))}</span>`).join('')}` +
+          PARTS.map(p => `<span title="${esc(((FILE.removal_parts || {})[p]) || p)}">${esc(p)}</span>${(m.take[p] || []).map((v, q) => `<input type="number" class="num rxt" min="0" max="${TAKE_MOST}" step="0.05" value="${g(v)}" data-rx="tk" data-k="${k}" data-p="${esc(p)}" data-s="${q}" data-i="${i}" data-r="${j}">`).join('')}`).join('') + '</div></details>' : '') + '</td>';
     };
     const rows = rs.map((r, j) => {
       const e = edited(r), f = r.fitted || {}, h = f.held_out || {};
@@ -221,7 +234,11 @@ const RxUI = (() => {
         undo: () => { const r = rule(), f = r.fitted; r.if = clone(f.if || {}); r.cut_a_year_pct = clone(f.cut_a_year_pct); r.removal = clone(f.removal); r.source = 'fitted'; },
         rate: () => { const r = rule(); r.cut_a_year_pct[inp.dataset.k] = inp.value === '' ? 0 : +inp.value; r.source = edited(r) ? 'edited' : 'fitted'; },
         share: () => { const r = rule(), k = inp.dataset.k; r.removal = r.removal || {}; if (inp.value === '') r.removal[k] = null; else r.removal[k] = Object.assign({ from: k === 'clearcut' ? 'across' : 'below' }, r.removal[k] || {}, { share_of_basal_area: +inp.value / 100 }); r.source = edited(r) ? 'edited' : 'fitted'; },
-        from: () => { const r = rule(), k = inp.dataset.k; r.removal = r.removal || {}; r.removal[k] = Object.assign({ share_of_basal_area: k === 'clearcut' ? 1 : 0.4 }, r.removal[k] || {}, { from: inp.value }); r.source = edited(r) ? 'edited' : 'fitted'; },
+        from: () => { const r = rule(), k = inp.dataset.k; r.removal = r.removal || {}; const m = r.removal[k] = Object.assign({ share_of_basal_area: k === 'clearcut' ? 1 : 0.4, from: 'across' }, r.removal[k] || {});
+                      if (inp.value === 'table') { const f = ((r.fitted || {}).removal || {})[k]; m.take = f && f.take ? clone(f.take) : flatTake(1); if (f && f.take && f.from) m.from = f.from; }      // the fitted table back (and its direction, which a table overrides), or every tree alike to start from
+                      else { delete m.take; m.from = inp.value; }
+                      r.source = edited(r) ? 'edited' : 'fitted'; },
+        tk: () => { const r = rule(), m = (r.removal || {})[inp.dataset.k]; if (!m || !m.take) return; m.take[inp.dataset.p][+inp.dataset.s] = inp.value === '' ? 0 : +inp.value; r.source = edited(r) ? 'edited' : 'fitted'; },
         co: () => bound(rule(), inp.dataset.f, 'over', inp.value), cu: () => bound(rule(), inp.dataset.f, 'up_to', inp.value),
         cp: () => { const r = rule(); r.if = r.if || {}; if (inp.value === '') delete r.if.planted; else r.if.planted = inp.value === '1'; },
         cm: () => { const r = rule(), f = inp.dataset.f; r.if = r.if || {}; const old = r.if[f] || {}, names = old.in || old.not_in || []; if (inp.value === '') delete r.if[f]; else r.if[f] = { [inp.value]: names }; },
@@ -231,7 +248,7 @@ const RxUI = (() => {
       }[what];
       if (!act) return;
       const isBtn = inp.tagName === 'BUTTON';
-      inp.addEventListener(isBtn ? 'click' : 'change', () => { if (!FILE && !isBtn) return; act(); render(); });
+      inp.addEventListener(isBtn ? 'click' : 'change', () => { if (!FILE && !isBtn) return; keepOpen(); act(); render(); });
     });
   }
   function bound(r, f, side, value) {

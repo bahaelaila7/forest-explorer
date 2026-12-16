@@ -87,6 +87,17 @@ with sync_playwright() as p:
     pg.fill('[data-rx=share][data-r="1"][data-k=thinning]', '35'); pg.dispatch_event('[data-rx=share][data-r="1"][data-k=thinning]', 'change'); time.sleep(0.2)
     pg.select_option('[data-rx=from][data-r="1"][data-k=thinning]', 'above'); time.sleep(0.3)
     m = mine()['rules'][1]['removal']['thinning']; check('the share a cutting takes and from where', abs(m['share_of_basal_area'] - 0.35) < 1e-12 and m['from'] == 'above' and rows()[1]['ed'], m)
+    if FILE['format'].endswith('/4'):                       # which trees a cutting takes: a table by the tree's part in the stand and its size (CONV C39)
+        cells = lambda r_: pg.evaluate("(r) => document.querySelectorAll(`[data-rx=tk][data-r=\"${r}\"][data-k=thinning]`).length", r_)
+        check('a rule with a table of which trees shows it (three parts by five sizes); one set to a direction shows none and carries none', cells(0) == 15 and cells(1) == 0 and 'take' not in m, (cells(0), cells(1)))
+        pg.select_option('[data-rx=from][data-r="1"][data-k=thinning]', 'table'); time.sleep(0.3); m = mine()['rules'][1]['removal']['thinning']
+        check('"by species and size" brings the fitted table back, and the rule is as fitted again but for its share', m.get('take') == thin[1]['removal']['thinning']['take'] and cells(1) == 15 and m['from'] == thin[1]['removal']['thinning']['from'], m.get('take'))
+        cell = '[data-rx=tk][data-r="1"][data-k=thinning][data-p="other hardwoods"][data-s="0"]'
+        pg.evaluate("(s) => { const d = document.querySelector(s).closest('details'); d.open = true; }", cell); pg.fill(cell, '2.5'); pg.dispatch_event(cell, 'change'); time.sleep(0.3); m = mine()['rules'][1]['removal']['thinning']
+        check('a changed cell travels with the plan, marks the rule, and the table stays open after the redraw', abs(m['take']['other hardwoods'][0] - 2.5) < 1e-12 and m['take']['leading species'] == thin[1]['removal']['thinning']['take']['leading species'] and rows()[1]['ed']
+              and pg.evaluate("(s) => document.querySelector(s).closest('details').open", cell), m['take'])
+        pg.select_option('[data-rx=from][data-r="1"][data-k=thinning]', 'above'); time.sleep(0.3); m = mine()['rules'][1]['removal']['thinning']
+        check('back to a direction: the table is gone from the plan', 'take' not in m and m['from'] == 'above' and cells(1) == 0, m)
     check('no clearcut in the thinning list; its kinds have a share to set', pg.evaluate("document.querySelectorAll('[data-rx=share][data-k=clearcut]').length") == 0 and 'clears the stand' not in pg.inner_text('.rxtab')
           and pg.evaluate("document.querySelectorAll('[data-rx=share][data-k=thinning]').length") == len(thin))
     pg.fill('[data-rx=rate][data-r="4"][data-k=partial]', '0'); pg.dispatch_event('[data-rx=rate][data-r="4"][data-k=partial]', 'change'); time.sleep(0.2)
