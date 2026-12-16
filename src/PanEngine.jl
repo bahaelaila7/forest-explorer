@@ -226,8 +226,9 @@ function bau_merge(logs)
                          "acres" => Dict(k => sum(v) / n for (k, v) in runs), "acres_min" => Dict(k => minimum(v) for (k, v) in runs), "acres_max" => Dict(k => maximum(v) for (k, v) in runs),
                          "units" => Dict(k => sum(Float64(at(l["cycles"][i]["units"], k, 0.0)) for l in logs) for k in KS))
     end
+    MS = unique(m -> string(get(m, "made", ""), get(m, "intervals", "")), [l["model"] for l in logs])      # the models the stands were cut by
     out = Dict{String,Any}("model" => a["model"], "replicates" => n, "period" => Int(a["period"]), "settings" => a["settings"], "kinds" => collect(KS),
-                     "generator" => String(get(a, "generator", "survival model")), "models_mixed" => length(unique(string(get(l["model"], "made", ""), get(l["model"], "intervals", "")) for l in logs)) > 1,
+                     "generator" => String(get(a, "generator", "survival model")), "models" => MS, "models_mixed" => length(MS) > 1,
                      "area_acres" => sum(Float64(l["area_acres"]) for l in logs), "units" => sum(Int(l["units"]) for l in logs), "cycles" => cycles)
     if haskey(a, "cut_by_rule")                                               # the prescriptions: by rule, summed over the stands
         cut = Dict{String,Any}(); at = Dict{String,Float64}()

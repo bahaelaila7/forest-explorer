@@ -391,7 +391,7 @@ const PanUI = (() => {
       <label>× rate</label><input type="number" class="num" min="0.1" max="10" step="0.1" value="${a.multiplier}" data-b="multiplier" data-i="${i}" title="multiply every rate (1 = as fitted; 1.2 = a fifth more cutting)">
       <label>runs</label><input type="number" class="num" min="1" max="30" step="1" value="${a.replicates}" data-b="replicates" data-i="${i}" title="which stand is cut is drawn at random: the result is the mean of this many runs, and the table shows the least and the most">
       <button class="rm" data-rm="${i}" title="remove">×</button>
-      <div class="baunote">Experimental. At the start of every cycle each stand is clearcut, thinned, partially harvested or otherwise cut with the probability the model gives for its age, its trees, its leading species, its owner and its place. Which trees go: the prescriptions’ cutting table of its owner class. A clearcut stand is planted or left to regenerate as the inventory records for such stands. Georgia and Florida, read on held-out inventory plots without a growth model: 1.04 cuttings expected for each one recorded (clearcuts 1.00, thinnings 1.06); on the years after 2017 1.21, too many.</div>`;
+      <div class="baunote">Experimental. At the start of every cycle each stand is cut or not, with the probability the model gives for its age, its trees, its owner and its place. Georgia and Florida: four kinds of cutting, the leading species counts too, and the prescriptions’ cutting table of the owner class says which trees go. Elsewhere the older model of eight States: three kinds, thinning from below and other cutting from above. A clearcut stand is planted or left to regenerate as the inventory records for such stands. The Georgia and Florida model on held-out inventory plots, without a growth model: 1.04 cuttings expected for each one recorded (clearcuts 1.00, thinnings 1.06); on the years after 2017 1.21 (thinnings 1.30), too many.</div>`;
   }
   function bauHTML(b) {
     if (b.generator === 'prescriptions') return RxUI.resultHTML(b);
@@ -406,7 +406,7 @@ const PanUI = (() => {
     return `<b>Business-as-usual harvest (experimental)</b>: acres cut per cycle${n > 1 ? `, mean of ${n} runs (least–most)` : ', one run'}
       <table class="bautab"><tr><th>years</th>${ks.map(k => `<th>${esc(k)}</th>`).join('')}<th>area cut per year</th></tr>${rows}</table>
       <div class="muted">of ${f(area)} simulated acres · owner: ${s.owner === 'map' ? 'from the ownership map' : esc(String(s.owner))}${s.reserved === true ? ', reserved' : ''} · ${s.level === 'long_run' ? 'long-run level' : 'level of the last five fitted years'}${s.multiplier && s.multiplier !== 1 ? ` × ${s.multiplier}` : ''}
-        · model fitted on ${(m.intervals || 0).toLocaleString()} inventory intervals (${esc((m.states || []).join(', '))}), ${esc(String(m.made || ''))}${b.models_mixed ? '; stands in and outside Georgia and Florida were cut by different models' : ''}</div>`;
+        · ${(b.models && b.models.length ? b.models : [m]).map(x => `model fitted on ${(x.intervals || 0).toLocaleString()} inventory intervals (${esc((x.states || []).join(', '))}), ${esc(String(x.made || ''))}`).join('; and ')}${b.models_mixed ? ': stands in and outside Georgia and Florida were cut by different models' : ''}</div>`;
   }
   function showBau(d) {
     const box = el('bauBox'); if (!box) return;
