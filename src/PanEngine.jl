@@ -217,15 +217,17 @@ function bau_merge(logs)
     logs = [l for l in logs if l !== nothing]
     isempty(logs) && return nothing
     a = logs[1]; n = Int(a["replicates"])
-    KS = haskey(a, "kinds") ? Tuple(String.(a["kinds"])) : BAU_KINDS            # the log names its own kinds (the prescriptions have four)
+    kinds_of(l) = haskey(l, "kinds") ? String.(collect(l["kinds"])) : collect(String.(BAU_KINDS))
+    KS = Tuple(unique(reduce(vcat, [kinds_of(l) for l in logs])))                # every log names its own kinds (stands in and outside Georgia and Florida are cut by different models)
+    at(d, k, none) = haskey(d, k) ? d[k] : none
     cycles = map(1:length(a["cycles"])) do i
-        runs = Dict(k => [sum(Float64(l["cycles"][i]["acres_runs"][k][r]) for l in logs) for r in 1:n] for k in KS)
+        runs = Dict(k => [sum(Float64(at(l["cycles"][i]["acres_runs"], k, zeros(n))[r]) for l in logs) for r in 1:n] for k in KS)
         Dict{String,Any}("cycle" => Int(a["cycles"][i]["cycle"]), "acres_runs" => runs,
                          "acres" => Dict(k => sum(v) / n for (k, v) in runs), "acres_min" => Dict(k => minimum(v) for (k, v) in runs), "acres_max" => Dict(k => maximum(v) for (k, v) in runs),
-                         "units" => Dict(k => sum(Float64(l["cycles"][i]["units"][k]) for l in logs) for k in KS))
+                         "units" => Dict(k => sum(Float64(at(l["cycles"][i]["units"], k, 0.0)) for l in logs) for k in KS))
     end
     out = Dict{String,Any}("model" => a["model"], "replicates" => n, "period" => Int(a["period"]), "settings" => a["settings"], "kinds" => collect(KS),
-                     "generator" => String(get(a, "generator", "survival model")),
+                     "generator" => String(get(a, "generator", "survival model")), "models_mixed" => length(unique(string(get(l["model"], "made", ""), get(l["model"], "intervals", "")) for l in logs)) > 1,
                      "area_acres" => sum(Float64(l["area_acres"]) for l in logs), "units" => sum(Int(l["units"]) for l in logs), "cycles" => cycles)
     if haskey(a, "cut_by_rule")                                               # the prescriptions: by rule, summed over the stands
         cut = Dict{String,Any}(); at = Dict{String,Float64}()

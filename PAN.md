@@ -70,7 +70,7 @@ restarted automatically if it dies, and uploaded parameter files are re-sent to 
    BA/TPA/SDI/DBH specifications act on Biomass Succession and PnET cohorts through the empirical
    (species, age, biomass) ↔ (TPA, QMD, BA, height) translation; HBAD tracks those variables directly.
    **`+ Business as usual` (Pan engines, experimental)**: one action per plan that cuts stands at random, at the yearly rates of the
-   harvest survival model fitted to FIA remeasurements of the eight Region 4 States (CONV, `conv/DECISIONS.md` C18; Pan
+   harvest survival model fitted to FIA remeasurements (stands in Georgia and Florida: that of the two States, four kinds of cutting, `conv/DECISIONS.md` C42; elsewhere that of the eight Region 4 States, C18; Pan
    `docs/scenario_engine.md` §3b). At the start of every cycle each stand is clearcut, thinned or otherwise cut with the probability
    the model gives for its age, its trees, its owner and its place; a clearcut is planted or left to regenerate as the inventory
    records for such stands. Fields: **owner** (private, national forest, other federal, state and local; or "as recorded" = the

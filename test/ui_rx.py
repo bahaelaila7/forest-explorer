@@ -114,6 +114,7 @@ with sync_playwright() as p:
     # the conditions
     pg.click('[data-rx=cond][data-r="2"]'); pg.wait_for_selector('.rxcond'); pg.fill('[data-rx=co][data-f=stand_age][data-r="2"]', '12'); pg.dispatch_event('[data-rx=co][data-f=stand_age][data-r="2"]', 'change'); time.sleep(0.3)
     pg.select_option('[data-rx=cm][data-f=forest_type][data-r="2"]', 'in'); time.sleep(0.3)
+    for nm in pg.evaluate("[...document.querySelectorAll('[data-rx=ct]:checked')].map(x => x.dataset.n)"): pg.uncheck('[data-rx=ct][data-n="%s"]' % nm); time.sleep(0.2)      # (the fitted rule may name some already)
     check('forest types: the file\'s groups to tick; a condition that names none is refused', pg.evaluate("document.querySelectorAll('[data-rx=ct]').length") == len(FILE['forest_types']) and 'names nothing' in pg.evaluate('PanUI.preflight(plan)'), pg.evaluate('PanUI.preflight(plan)'))
     for name in ('Loblolly / shortleaf pine group', 'Longleaf / slash pine group'): pg.check('[data-rx=ct][data-n="%s"]' % name); time.sleep(0.3)
     c = mine()['rules'][2]['if']; r = rows()
@@ -183,6 +184,8 @@ with sync_playwright() as p:
     check('a result: by kind (four), by rule (acres in it at the start, acres it cut), every change named', '4.00 %' not in html and all(k in html for k in ('partial', 'other cut', 'Harvest prescriptions', 'acres in it at the start', 'acres it cut over 5 yr', 'F9', 'changed for this run', 'family: F1, the order or the number of the rules', 'corporate: the planting step', '1.70 %', 'from the ownership map (family 600 ac, corporate 400 ac)', 'Georgia and Florida')), html[:300])
     check('a result names the lists whose factors were changed', 'the factors of thinning' in html)
     check('a result of the survival model still shows its own table', 'Business-as-usual harvest' in pg.evaluate('b => PanUI.bauHTML(b)', {'replicates': 1, 'period': 5, 'area_acres': 10, 'cycles': [{'cycle': 0, 'acres': {'clearcut': 1, 'thinning': 0, 'other cutting': 0}}], 'settings': {'owner': 'private'}, 'model': {}}))
+    four = pg.evaluate('b => PanUI.bauHTML(b)', {'replicates': 1, 'period': 5, 'area_acres': 10, 'kinds': ['clearcut', 'thinning', 'partial', 'other cut'], 'cycles': [{'cycle': 0, 'acres': {'clearcut': 1, 'thinning': 1, 'partial': 0.5, 'other cut': 0}}], 'settings': {'owner': 'private'}, 'model': {}})
+    check('the survival model with four kinds: a column for each, their sum a year', all(f'<th>{k}</th>' in four for k in ('clearcut', 'thinning', 'partial', 'other cut')) and 'other cutting' not in four and '5.00 %' in four, four[:400])
     hostile = pg.evaluate("(() => { const a = RxUI.fresh(); a.multiplier = '1\"><b id=x1>'; a.replicates = '5\"><b id=x2>'; const d = document.createElement('div'); d.innerHTML = RxUI.row(a, 0); return [!!d.querySelector('#x1'), !!d.querySelector('#x2'), d.querySelector('[data-b=multiplier]').value]; })()")
     check('numbers of a loaded plan are written as text, not as page code', hostile[0] is False and hostile[1] is False, hostile)
     check('no console errors', not errors, errors[:3])

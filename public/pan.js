@@ -359,7 +359,7 @@ const PanUI = (() => {
                       ['state and local', 'state and local'], ['recorded', 'as recorded for each inventory plot'],
                       ['map', 'from the ownership map (each stand its own)']];
   const BAU_LEVELS = [['recent', 'the last five years continue'], ['long_run', 'the long-run level']];
-  const BAU_KINDS = ['clearcut', 'thinning', 'other cutting'];
+  const BAU_KINDS = ['clearcut', 'thinning', 'other cutting'];      // a result that names no kinds (an older worker): the eight States' model
   function newBau() { return { kind: 'bau_harvest', label: 'Business as usual', owner: 'private', reserved: false, level: 'recent', multiplier: 1, replicates: 5 }; }
   function addBau() {
     if (plan.actions.some(a => a.kind === 'bau_harvest' || a.kind === 'rx_harvest')) return;      // one harvest generator per plan (the survival model or the prescriptions)
@@ -381,9 +381,9 @@ const PanUI = (() => {
     if (a.kind === 'rx_harvest') return RxUI.row(a, i);             // the other generator: prescriptions (rx.js)
     const opt = (items, sel) => items.map(([v, t]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${t}</option>`).join('');
     if (a.owner === 'map') RxUI.ensure(renderActions);          // whether the server has the ownership map comes with the rules file: ask for it (once), then draw the row again
-    return `<span class="tag harvest" title="Stands are cut at the yearly rates of the harvest survival model fitted to the forest inventory (FIA, eight southern States)">Business as usual</span>
+    return `<span class="tag harvest" title="Stands are cut at the yearly rates of the harvest survival model fitted to the forest inventory (FIA; in Georgia and Florida the model of those two States, elsewhere that of eight southern States)">Business as usual</span>
       ${RxUI.methodSelect(a, i)}
-      <label>owner</label><select data-b="owner" data-i="${i}" title="who owns the land: private land is cut far more often than public land. 'As recorded' takes each inventory plot's own owner, which is the owner of the plot the vegetation was taken from, not of this place. 'From the ownership map' reads the owner of each stand's own ground (family, corporate and timber-investment land are all private to this model).">${opt(BAU_OWNERS, a.owner)}</select>
+      <label>owner</label><select data-b="owner" data-i="${i}" title="who owns the land: private land is cut far more often than public land. 'As recorded' takes each inventory plot's own owner, which is the owner of the plot the vegetation was taken from, not of this place. 'From the ownership map' reads the owner of each stand's own ground (family, corporate and timber-investment land are cut at the same rates by this model, each with its own way of choosing the trees).">${opt(BAU_OWNERS, a.owner)}</select>
       ${a.owner === 'map' && !RxUI._state().OWNER_MAP ? '<div class="rxwarn">The ownership map is not on this server: choose an owner.</div>' : ''}
       ${a.owner === 'map' ? `<label>federal is</label><select data-b="federal_class" data-i="${i}" title="the map knows federal land as one class: which federal owner this model takes it for">${opt([['national forest', 'national forest'], ['other federal', 'other federal']], a.federal_class || 'national forest')}</select>` : ''}
       <label title="reserved land: withdrawn by law from timber production"><input type="checkbox" data-b="reserved" data-i="${i}"${a.reserved ? ' checked' : ''}> reserved</label>
@@ -391,22 +391,22 @@ const PanUI = (() => {
       <label>× rate</label><input type="number" class="num" min="0.1" max="10" step="0.1" value="${a.multiplier}" data-b="multiplier" data-i="${i}" title="multiply every rate (1 = as fitted; 1.2 = a fifth more cutting)">
       <label>runs</label><input type="number" class="num" min="1" max="30" step="1" value="${a.replicates}" data-b="replicates" data-i="${i}" title="which stand is cut is drawn at random: the result is the mean of this many runs, and the table shows the least and the most">
       <button class="rm" data-rm="${i}" title="remove">×</button>
-      <div class="baunote">Experimental. At the start of every cycle each stand is clearcut, thinned or otherwise cut with the probability the model gives for its age, its trees, its owner and its place. A clearcut stand is planted or left to regenerate as the inventory records for such stands. Checked on inventory plots over 15 years: as many clearcuts as recorded (0.99), fewer thinnings (0.77), all cutting 0.90.</div>`;
+      <div class="baunote">Experimental. At the start of every cycle each stand is clearcut, thinned, partially harvested or otherwise cut with the probability the model gives for its age, its trees, its leading species, its owner and its place. Which trees go: the prescriptions’ cutting table of its owner class. A clearcut stand is planted or left to regenerate as the inventory records for such stands. Georgia and Florida, read on held-out inventory plots without a growth model: 1.04 cuttings expected for each one recorded (clearcuts 1.00, thinnings 1.06); on the years after 2017 1.21, too many.</div>`;
   }
   function bauHTML(b) {
     if (b.generator === 'prescriptions') return RxUI.resultHTML(b);
-    const n = b.replicates || 1, area = b.area_acres || 0, P = b.period || 1;
+    const n = b.replicates || 1, area = b.area_acres || 0, P = b.period || 1, ks = b.kinds && b.kinds.length ? b.kinds : BAU_KINDS;
     const f = x => x >= 100 ? Math.round(x).toLocaleString() : String(Math.round(x * 10) / 10);
     const cell = (c, k) => f(c.acres[k]) + (n > 1 ? ` <span class="muted">(${f(c.acres_min[k])}–${f(c.acres_max[k])})</span>` : '');
     const rows = b.cycles.map(c => {
-      const total = BAU_KINDS.reduce((s, k) => s + c.acres[k], 0);
-      return `<tr><td>+${c.cycle * P} to ${(c.cycle + 1) * P} yr</td>${BAU_KINDS.map(k => `<td>${cell(c, k)}</td>`).join('')}<td>${area > 0 ? (100 * total / area / P).toFixed(2) + ' %' : '–'}</td></tr>`;
+      const total = ks.reduce((s, k) => s + c.acres[k], 0);
+      return `<tr><td>+${c.cycle * P} to ${(c.cycle + 1) * P} yr</td>${ks.map(k => `<td>${cell(c, k)}</td>`).join('')}<td>${area > 0 ? (100 * total / area / P).toFixed(2) + ' %' : '–'}</td></tr>`;
     }).join('');
     const s = b.settings || {}, m = b.model || {};
     return `<b>Business-as-usual harvest (experimental)</b>: acres cut per cycle${n > 1 ? `, mean of ${n} runs (least–most)` : ', one run'}
-      <table class="bautab"><tr><th>years</th><th>clearcut</th><th>thinning</th><th>other cutting</th><th>area cut per year</th></tr>${rows}</table>
+      <table class="bautab"><tr><th>years</th>${ks.map(k => `<th>${esc(k)}</th>`).join('')}<th>area cut per year</th></tr>${rows}</table>
       <div class="muted">of ${f(area)} simulated acres · owner: ${s.owner === 'map' ? 'from the ownership map' : esc(String(s.owner))}${s.reserved === true ? ', reserved' : ''} · ${s.level === 'long_run' ? 'long-run level' : 'level of the last five fitted years'}${s.multiplier && s.multiplier !== 1 ? ` × ${s.multiplier}` : ''}
-        · model fitted on ${(m.intervals || 0).toLocaleString()} inventory intervals (${esc((m.states || []).join(', '))}), ${esc(String(m.made || ''))}</div>`;
+        · model fitted on ${(m.intervals || 0).toLocaleString()} inventory intervals (${esc((m.states || []).join(', '))}), ${esc(String(m.made || ''))}${b.models_mixed ? '; stands in and outside Georgia and Florida were cut by different models' : ''}</div>`;
   }
   function showBau(d) {
     const box = el('bauBox'); if (!box) return;
