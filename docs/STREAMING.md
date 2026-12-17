@@ -8,26 +8,40 @@ The page reads its data in pieces from files on a static host; the browser does 
 | Bundle | Command (in `scripts/stream/`) | Size |
 |---|---|---|
 | stands of every county | `bundle_stands.sh` | 2.34 GB |
-| TreeMap 2022, Georgia and Florida | `build_source.py treemap <treemap folder> $D/fe_units/gafl_2022/ids.tif $OUT/treemap2022.zip` | 0.60 GB |
-| AlphaEarth map, measured stand tables | `build_source.py source $D/fe_raster/gafl_2022 $OUT/ae-gafl-2022.zip` | 0.39 GB |
-| AlphaEarth map, stand statistics | `build_source.py source $D/fe_units/gafl_2022 $OUT/aes-gafl-2022.zip` | 2.15 GB |
-| the same, Baker County 2025 | `build_source.py source $D/fe_units/baker_2025 $OUT/aes-baker-2025.zip` | 0.08 GB |
-| FIA plots and trajectories | `build_fia.py $OUT/fia_plots.zip curated=<fia_truth_r4.duckdb> nimiwae=<nimiwae_ga.duckdb> nimiwae_draw=... nimiwae_tg=...` | 0.14 GB |
-| prototype layers | `bundle_prototypes.py <public folder> $OUT/prototypes.zip` | 0.11 GB |
+| TreeMap 2022, Georgia and Florida | `ORDER=10 build_source.py treemap <treemap folder> $D/fe_units/gafl_2022/ids.tif $OUT` | 0.60 GB |
+| AlphaEarth map, measured stand tables | `ORDER=20 build_source.py source $D/fe_raster/gafl_2022 $OUT` | 0.39 GB |
+| AlphaEarth map, stand statistics | `ORDER=30 build_source.py source $D/fe_units/gafl_2022 $OUT` | 2.15 GB |
+| the same, Baker County 2025 | `ORDER=40 build_source.py source $D/fe_units/baker_2025 $OUT` | 0.08 GB |
+| FIA plots and trajectories | `build_fia.py $OUT curated=<fia_truth_r4.duckdb> nimiwae=<nimiwae_ga.duckdb> nimiwae_draw=... nimiwae_tg=...` | 0.14 GB |
+| prototype layers | `bundle_prototypes.py <public folder> $OUT` | 0.11 GB |
 
 The large rasters compress slowly on one thread: `build_source.py rasters` makes them on another machine (THREADS=n), then give their folder as the last argument.
 
-## 2. Try it here
+## 2. What a bundle says of itself
+The page names no layer. It lists the zips at the place it is given and reads the `bundle.json` in each:
+
+```
+{"format": 1, "id": "aes-gafl-2022", "version": "2026-12-17", "type": "raster", "title": "...", "order": 30,
+ "attributes": [{"name": "balive", "label": "Live basal area", "units": "ft2/ac", "lo": 0, "hi": 250, "cmap": "viridis"}, ...]}
+```
+
+- The file is called `<id>_v<version>.zip`. The version is the day it was made (`VERSION=2026-12-17b` for a second one of a day). Of one id the newest counts; remove the newest from the host and the one before shows again.
+- `type`: `raster` (a map to colour, to summarise an area on), `stands` (polygons by county and as tiles), `fia` (plots and trajectories), `prototypes` (any GeoJSON or picture layers; `proto/manifest.json` in it holds their titles, colours and fields).
+- `order`: the place in the list, the least first. `attributes`: the numbers a raster can be coloured by. `colors` (stands): numbers of the stands which the page does not know of itself, `{name, label, units, lo, hi}`.
+- **No change of the page is needed** for a new version, a new raster, a further stand map (a TreeMap one beside a generated one), a new number to colour by, or new prototype layers. A new TYPE of layer, or other members inside a known type, needs the page to learn it; a bundle of a type or format it does not know is passed over.
+
+## 3. Try it here
 `python3 -I scripts/stream/range_server.py $OUT 9009` (the stand-in for the bucket) and `python3 -I scripts/stream/range_server.py public 9010` (the page), then open `http://localhost:9010/index.html?data=data.local.json`. A service worker needs https or localhost.
 
-## 3. Put it on a host
-Data to Science: make the preview (`preview.tif`, a small picture of the basal area, made with the bundles), then run `scripts/stream/upload_d2s.py $OUT` in your own terminal (its head says how). Start with one small bundle (`--only aes-baker-2025.zip`) to see that the site takes it. Then press Publish on the project's page; the zips are copied to the public bucket only where the raw data are linked to the data product.
+## 4. Put it on a host
+**Data to Science.** Make `preview.tif` (a small picture of the basal area, kept beside the bundles), then run `scripts/stream/upload_d2s.py $OUT` in your own terminal (its head says how). Start with one small bundle (`--only aes-baker-2025_v2026-12-17.zip`) to see that the site takes it. Then press Publish on the project's page; the zips are copied to the public bucket only where the raw data are linked to the data product. Open the page with `?project=<the project's id>` (the long code in the project's address), or write `{"mode": "stream", "project": "<id>"}` in `public/data.json`.
+After a new version: upload it (the same command sends only what is not there). Whether the site copies it to the bucket by itself or wants Publish pressed again is not known yet.
 
-Any host that answers byte ranges to other origins will do. Then write its address and the files' paths in `public/data.json` (as `data.local.json`, `"mode": "stream"`), and serve `public/` from any static site over https.
-
-After Publish, `python3 scripts/stream/point_at_d2s.py <project page address> $OUT` finds the bundles in the bucket and writes `public/data.d2s.json`; open the page with `?data=data.d2s.json`.
+**Any other host** that answers byte ranges to other origins: `{"mode": "stream", "list": "<address of an S3 listing>"}`, or without a listing `{"mode": "stream", "base": "<address>", "files": ["<zip>", ...]}`. Serve `public/` from any static site over https.
 
 ## Tests
+- `node test/stream_catalogue.js`: which bundles the page takes (versions, strangers, unknown types).
+- `python3 -I test/test_upload_d2s.py`: the upload against a stand-in for d2spy.
 - `node test/stream_zipstore.js <url of a zip> <folder> <names>`: pieces of members, byte for byte.
 - `julia --project=. --threads=1 test/stream_reference.jl REF`, then `node test/stream_engine.js REF http://127.0.0.1:9009/`: the browser's answers against the server's functions.
 - `test/ui_stream.py <bundles folder> [shots]`: the real page in headless Chromium.

@@ -3,7 +3,7 @@
   python scripts/stream/upload_d2s.py FOLDER                                 the plan
   python scripts/stream/upload_d2s.py FOLDER --go [--only NAME.zip ...]      create the project if it is not there, send what is not there yet
 What is sent: every .zip of FOLDER as raw data of one "flight", and preview.tif as its data product (the site publishes a project only when it has one).
-A file already there under its name is left alone, so a broken-off run is started again with the same line. Nothing is published by this script: that
+Every bundle has its version in its name (<id>_v<day>.zip), so a new version is a new file beside the old, and the page takes the newest. A file already there under its name is left alone, so a broken-off run is started again with the same line. Nothing is published by this script: that
 is the Publish button of the project's page, where the licence is chosen too. Needs: pip install d2spy==0.4.5"""
 import argparse, datetime, os, sys, time
 TITLE = "Forest Explorer: Georgia and Florida"; FLIGHT = "Forest Explorer data 2022"

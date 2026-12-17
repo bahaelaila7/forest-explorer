@@ -1,8 +1,8 @@
 """One raster vegetation source of Forest Explorer as a bundle for the streamed version: the files the browser reads by byte range, then one zip.
-  python -I scripts/stream/build_source.py treemap TREEMAP_FOLDER LIKE.tif OUT.zip   TreeMap 2022, cut to the grid of LIKE.tif (the region's own)
-  python -I scripts/stream/build_source.py source  SOURCE_FOLDER OUT.zip [RASTERS]   a source of standmap (fe_raster/<run>, fe_units/<run>)
+  python -I scripts/stream/build_source.py treemap TREEMAP_FOLDER LIKE.tif FOLDER    TreeMap 2022, cut to the grid of LIKE.tif (the region's own)
+  python -I scripts/stream/build_source.py source  SOURCE_FOLDER FOLDER [RASTERS]    a source of standmap (fe_raster/<run>, fe_units/<run>)
   python -I scripts/stream/build_source.py rasters SOURCE_FOLDER RASTERS             only the source's GeoTIFFs, made elsewhere for the line above
-  (THREADS=n for the compression, default 1; needs rasterio, numpy, dbfread)
+  (ORDER=n its place in the page's list, default 50: the least is the page's first; VERSION: pack_zip.py; THREADS=n for the compression, default 1; needs rasterio, numpy, dbfread)
 In the zip: meta.json (the source's entry of /api/meta); ids.tif; for a source of plots or stand tables plots.json.gz (its display attributes, its
 totals an acre, and its live trees by species and 2-inch class an acre, as Aggregate.jl tallies them); for a source of micro-stand statistics
 attr_<name>.tif (each display attribute as a colour step, 0 to 253 over the range of ATTRS, 255 none) and what its area summary needs
@@ -114,12 +114,13 @@ def source(folder, made, tmp):
 
 def main(argv):
     if argv[0] == "rasters": os.makedirs(argv[2], exist_ok=True); print(rasters(argv[1], argv[2])); return
-    out = argv[3] if argv[0] == "treemap" else argv[2]; os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True); tmp = tempfile.mkdtemp(prefix="build_", dir=os.path.dirname(os.path.abspath(out)))
+    out = argv[3] if argv[0] == "treemap" else argv[2]; os.makedirs(out, exist_ok=True); tmp = tempfile.mkdtemp(prefix="build_", dir=out)
     try:
         meta, t, members = treemap(argv[1], argv[2], tmp) if argv[0] == "treemap" else source(argv[1], argv[3] if len(argv) > 3 else None, tmp)
         p = os.path.join(tmp, "meta.json"); json.dump(meta, open(p, "w"), ensure_ascii=False); members = [("meta.json", p, False)] + members
         if t is not None: p = os.path.join(tmp, "plots.json"); json.dump(t, open(p, "w"), ensure_ascii=False, separators=(",", ":")); members.append(("plots.json", p, True))
-        print(f"{out}: {len(members)} members, {pack(out, members):,} bytes")
+        every = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "attributes.json")))
+        pack(out, dict(id=meta["id"], type="raster", title=meta["name"], order=int(os.environ.get("ORDER", 50)), attributes=[a for a in every if meta.get("attrs") is None or a["name"] in meta["attrs"]]), members)
         for n, p, q in members: print(f"  {n}{'.gz' if q else ''}  {os.path.getsize(p):,}{' before gzip' if q else ''}")
     finally: shutil.rmtree(tmp)
 

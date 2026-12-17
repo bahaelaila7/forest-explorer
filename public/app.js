@@ -33,7 +33,7 @@ const RASTER_SRC = 'treemap';
 /* the streamed version (data.json, stream/register.js): maps and summaries from a static host, answered by the service worker (sw.js) */
 const streamed = () => (window.FE_DATA || {}).mode === 'stream', NO_ENGINE = 'maps and summaries only: no simulation in this version yet';
 async function boot() {
-  const meta = await fetch('/api/meta').then(r=>r.json());
+  const meta = await fetch('/api/meta').then(r=>r.json()); if (meta.error) throw new Error(meta.error);
   const list = await fetch('/api/attrs').then(r=>r.json());
   list.forEach(a => attrs[a.name] = a);
   curAttr = meta.default_attr;

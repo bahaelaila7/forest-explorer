@@ -128,7 +128,7 @@ class Source {
   async units() { return this.once('units', async () => { const [j, centre, G, c, stems, ba] = await Promise.all([this.z.text('units.json'), ...['head_centre', 'head_G', 'head_c', 'bank_stems', 'bank_ba'].map(n => this.floats(n + '.f32'))]); return { ...JSON.parse(j), centre, G, c, stems, ba }; }); }
   /* the colours of one tile (RGBA words); null: nothing there */
   async tile(attr, z, x, y) {
-    const spec = this.attrs.find(a => a.name === attr) || this.attrs.find(a => a.name === 'carbon_l'), m = await this.meta(); let lut;
+    const spec = this.attrs.find(a => a.name === attr) || this.attrs.find(a => a.name === 'carbon_l'), m = await this.meta(); let lut; if (!spec) return null;
     if (m.kind === 'units') {
       if (!(m.attrs || []).includes(spec.name)) return null;
       lut = await this.once('lut ' + spec.name, async () => { const t = new Uint32Array(256); for (let i = 0; i <= 253; i++) t[i] = colour(spec.cmap, i / 253); return t; });

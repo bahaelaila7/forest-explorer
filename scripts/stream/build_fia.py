@@ -2,7 +2,7 @@
 reference of the fixed colours): <name>.summary.json.gz, one entry a plot (its published, FIA-shifted coordinates, its counts, the values its trees
 take for every filter) and where its trees stand in <name>.trees: one gzip piece a plot, its tree records in columns, in the server's order
 (subplot, tree, selected age, date). Read-only on the databases; one thread.
-  python -I scripts/stream/build_fia.py OUT.zip curated=<fia_truth_r4.duckdb> [nimiwae=<nimiwae_ga.duckdb> ...]      (needs duckdb, numpy)"""
+  python -I scripts/stream/build_fia.py FOLDER curated=<fia_truth_r4.duckdb> [nimiwae=<nimiwae_ga.duckdb> ...]      (needs duckdb, numpy)"""
 import datetime, gzip, json, math, os, shutil, sys, tempfile
 import duckdb
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -75,7 +75,7 @@ def trees(con, keys, path):
 
 
 def main(argv):
-    out, sources = argv[0], [a.split("=", 1) for a in argv[1:]]; folder = os.path.dirname(os.path.abspath(out)); os.makedirs(folder, exist_ok=True); tmp = tempfile.mkdtemp(prefix="fia_", dir=folder); members = []
+    out, sources = argv[0], [a.split("=", 1) for a in argv[1:]]; os.makedirs(out, exist_ok=True); tmp = tempfile.mkdtemp(prefix="fia_", dir=out); members = []
     try:
         index = dict(sources=[s for s, _ in sources], cols=COLS)
         for s, db in sources:
@@ -85,7 +85,7 @@ def main(argv):
             p = os.path.join(tmp, s + ".summary.json"); json.dump(S, open(p, "w"), separators=(",", ":"), ensure_ascii=False); members += [(s + ".summary.json", p, True), (s + ".trees", os.path.join(tmp, s + ".trees"), False)]
             print(f"{s}: {len(S['key']):,} plots, {n:,} tree records, {S['ends'][-1]:,} bytes", flush=True)
         p = os.path.join(tmp, "index.json"); json.dump(index, open(p, "w"), separators=(",", ":")); members = [("index.json", p, True)] + members
-        print(f"{out}: {pack(out, members):,} bytes")
+        pack(out, dict(id="fia-plots", type="fia", title="FIA plots and the trajectories of their trees", order=10), members)
     finally: shutil.rmtree(tmp)
 
 

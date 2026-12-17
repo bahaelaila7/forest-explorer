@@ -1,23 +1,21 @@
 /* The service worker of the STREAMED Forest Explorer (data.json: "mode": "stream"): it answers the addresses that the server answers otherwise
-   (/countystands/..., /tiles/..., /api/...) from files on a static host, read in pieces by byte range. The page is the same in both modes; with a
+   (/countystands/..., /tiles/..., /api/...) from files on a static host, read in pieces by byte range; which files there are it finds itself (stream/catalogue.js). The page is the same in both modes; with a
    server ("mode": "server") this worker is not registered. What needs an engine is not answered here: 501, with the reason. */
-importScripts('/stream/zipstore.js', '/stream/tiff.js', '/stream/engine.js', '/stream/fia.js');
-const CFG_URL = new URL(self.location.href).searchParams.get('cfg') || '/data.json';
-let cfg = null, attrs = null, fia = null; const stores = new Map(), sources = new Map();
-const config = () => cfg || (cfg = fetch(CFG_URL, { cache: 'no-cache' }).then(r => r.json()).catch(e => { cfg = null; throw e; }));
-async function store(bundle) {                                    // a bundle of data.json: one zip on the host
-  const c = await config(), f = (c.bundles || {})[bundle]; if (!f) return null;
-  const url = new URL(f, c.base || self.location.origin).href; if (!stores.has(url)) stores.set(url, new ZipStore(url)); return stores.get(url);
-}
+importScripts('/stream/zipstore.js', '/stream/tiff.js', '/stream/engine.js', '/stream/fia.js', '/stream/catalogue.js');
+const cfg = JSON.parse(new URL(self.location.href).searchParams.get('cfg') || '{}');       // where the bundles are (stream/register.js)
+let cat = null, fia = null; const stores = new Map(), sources = new Map();
+const storeOf = url => { if (!stores.has(url)) stores.set(url, new ZipStore(url)); return stores.get(url); };
+/* the bundles there are, read anew when a page starts (/api/meta), so that a new version shows without a change here */
+const bundles = async type => { const all = await (cat || (cat = catalogue(cfg, storeOf).catch(e => { cat = null; throw e; }))); return type ? all.filter(b => b.type === type) : all; };
 const json = (o, status = 200) => new Response(typeof o === 'string' ? o : JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
 const missing = what => json({ error: what }, 404);
 const needsEngine = () => json({ error: 'this version of Forest Explorer reads its maps from afar and has no simulation engine yet' }, 501);
 
-const getAttrs = () => attrs || (attrs = fetch('/stream/attrs.json').then(r => r.json()).catch(e => { attrs = null; throw e; }));
-/* the raster vegetation sources, in data.json's order (the first is the page's default): "sources": [a bundle's name, ...] */
-async function source(name) { if (!sources.has(name)) { const z = await store(name); if (!z) throw new Error(`no bundle ${name} in data.json`); sources.set(name, new Source(z, await getAttrs())); } return sources.get(name); }
+/* the numbers the maps can be coloured by: those the raster bundles declare, in their order */
+async function getAttrs() { const out = new Map(); for (const b of await bundles('raster')) for (const a of b.attributes || []) if (!out.has(a.name)) out.set(a.name, a); return [...out.values()]; }
+const source = b => { if (!sources.has(b.url)) sources.set(b.url, new Source(b.store, b.attributes || [])); return sources.get(b.url); };
 async function metas() {                                          // a source whose file cannot be read is left out, so that the others still show
-  const c = await config(), got = await Promise.all((c.sources || []).map(async n => { try { const s = await source(n); return { s, m: await s.meta() }; } catch (e) { console.error('source ' + n, e); return null; } })); return got.filter(Boolean);
+  const got = await Promise.all((await bundles('raster')).map(async b => { try { const s = source(b), m = await s.meta(); return { s, m: { ...m, version: b.version } }; } catch (e) { console.error('source ' + b.id, e); return null; } })); return got.filter(Boolean);
 }
 async function pick(id) { const all = await metas(), f = id ? all.find(x => x.m.id === id) : all[0]; if (!f) throw new Error(`unknown vegetation source "${id || ''}"`); return f.s; }
 async function landSource(id) { const all = await metas(), f = id ? all.find(x => x.m.id === id && x.m.land) : all.filter(x => x.m.land).sort((a, b) => a.m.id < b.m.id ? -1 : 1)[0]; return f && f.s; }
@@ -26,8 +24,10 @@ async function png(px) {
   return new Response(await c.convertToBlob({ type: 'image/png' }), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
 }
 async function meta() {
-  const base = await fetch('/stream/meta.json').then(r => r.json()), all = await metas(); if (all[0]) base.nplots_total = all[0].m.plots || 0;
-  return json({ ...base, sources: all.map(x => x.m) });
+  cat = null; const there = await bundles(); if (!there.length) return json({ error: 'no layer of Forest Explorer was found at ' + (cfg.list || 'the given addresses') + ' (is the project published, with its raw data linked?)' }, 404);
+  const all = (await metas()).map(x => x.m), names = (await getAttrs()).map(a => a.name), edge = (k, f) => f(...all.map(m => (m.bounds || m.range)[k]));
+  const bounds = all.length ? { west: edge('west', Math.min), south: edge('south', Math.min), east: edge('east', Math.max), north: edge('north', Math.max) } : { west: -88.2, south: 24.2, east: -78.3, north: 35.4 };
+  return json({ default_attr: names.includes('carbon_l') ? 'carbon_l' : names[0], bounds, nplots_total: all.length ? all[0].plots || 0 : 0, sources: all, engines: [], pan: null });
 }
 /* an area of interest: the summary of a drawn polygon (JSON), or the polygons of an uploaded GeoJSON file in longitude and latitude */
 async function aoi(req) {
@@ -41,17 +41,22 @@ async function aoi(req) {
   return json(await (await pick(src)).summary(g));
 }
 async function fiaPlots(what, req, url) {
-  const z = await store('fia'); if (!z) return missing('no FIA plots in this data set'); if (!fia) fia = new FiaPlots(z); const q = url.searchParams;
+  const [f] = await bundles('fia'); if (!f) return missing('no FIA plots in this data set'); if (!fia || fia.z !== f.store) fia = new FiaPlots(f.store); const q = url.searchParams;
   if (what === 'options') return json(await fia.options(q.get('source'))); if (what === 'locate') return json(await fia.locate(q.get('source'), (q.get('key') || '').trim()));
   const b = req.method === 'POST' ? await req.json() : Object.fromEntries(q); return what === 'points' ? json(await fia.points(b)) : json(await fia.trajectories(b));
 }
 
-async function prototypes(name) {                                 // public/proto and the prototype area of the stands, as the server's static files
-  const z = await store('prototypes'); if (!z || !(await z.has(name) || await z.has(name + '.gz'))) return missing(`no ${name} in this data set`);
-  return name.endsWith('.png') ? new Response(await z.whole(name), { headers: { 'Content-Type': 'image/png' } }) : json(await z.text(name));
+/* public/proto and the prototype area of the stands, as the server's static files: every bundle of prototypes, their lists of layers joined */
+async function prototypes(name) {
+  const all = await bundles('prototypes'), inIt = async b => (await b.store.has(name)) || b.store.has(name + '.gz');
+  if (name === 'proto/manifest.json') { const ms = await Promise.all(all.map(async b => JSON.parse(await b.store.text(name)))); return ms.length ? json({ ...ms[0], layers: ms.flatMap(m => m.layers) }) : missing('no prototype layers in this data set'); }
+  for (const b of all) if (await inIt(b)) return name.endsWith('.png') ? new Response(await b.store.whole(name), { headers: { 'Content-Type': 'image/png' } }) : json(await b.store.text(name));
+  return missing(`no ${name} in this data set`);
 }
-async function countyStands(file, req) {
-  const z = await store('stands'); if (!z) return missing('no stands in this data set');
+/* the stand maps: /countystands/maps.json lists them; /countystands/<map's id>/<file>, or without the id the first one's */
+async function countyStands(map, file, req) {
+  const all = await bundles('stands'); if (!map && file === 'maps.json') return json(all.map(({ id, title, version, colors }) => ({ id, title, version, colors: colors || [] })));
+  const b = map ? all.find(x => x.id === map) : all[0]; if (!b) return missing('no such stands in this data set'); const z = b.store;
   if (file.endsWith('.pmtiles')) {                                 // the tiled stands: the reader (pmtiles.js) asks for one range at a time
     const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get('Range') || ''); if (!m) return json({ error: 'read by byte range only' }, 400);
     const n = await z.size(file), a = +m[1]; if (a >= n) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${n}` } });
@@ -64,7 +69,7 @@ async function countyStands(file, req) {
 
 async function answer(req, url) {
   const p = url.pathname; let m;
-  if ((m = /^\/countystands\/([\w.]+)$/.exec(p))) return countyStands(m[1], req);
+  if ((m = /^\/countystands\/(?:([a-z0-9-]+)\/)?([\w.]+)$/.exec(p))) return countyStands(m[1], m[2], req);
   if (p.startsWith('/proto/') || p.startsWith('/stands/')) return prototypes(p.slice(1));
   if (p === '/api/meta') return meta(); if (p === '/api/attrs') return json(await getAttrs());
   if ((m = /^\/tiles\/(\w+)\/(\d+)\/(\d+)\/(\d+)/.exec(p))) return png(await (await pick(url.searchParams.get('source'))).tile(m[1], +m[2], +m[3], +m[4]));

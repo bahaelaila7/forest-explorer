@@ -164,3 +164,10 @@ Goal: Forest Explorer reads its data from Purdue's Data to Science, every layer,
 
 ## DD20 — Areas were read one pixel off (2026-12-17, a fix)
 `Raster.aoi_tally` and `aoi_sites` read the raster from column + 1, row + 1 (ArchGDAL's offsets count from 0), against a mask that was in place: every area summary and every simulated area held the pixels 30 m east and 30 m south of the polygon. Found by the comparison of DD19, confirmed with rasterio: on four areas the pixel counts were 0.02 to 0.9 % off and now agree exactly. The map tiles were never affected.
+
+## DD21 — Layers declare themselves; versions in the files' names (2026-12-17)
+So that new data do not need a new page. DD19's settings listed every bundle by name; now they say only where the bundles are (a project's id).
+- Every zip holds `bundle.json`: id, version, type, title, order, and what it can be coloured by. The file is `<id>_v<version>.zip`; of one id the page takes the newest (`stream/catalogue.js`, from the bucket's own listing). Format in `docs/STREAMING.md` section 2.
+- Why inside each zip and not one list for all: Data to Science gives every file another name in the public bucket, so a list could not name the files; and one more file would have to be kept in step with the rest.
+- Several stand maps stand side by side (`/countystands/maps.json`, `/countystands/<id>/...`); with a server the one map is as before.
+- Needs the page still: a new TYPE of layer.

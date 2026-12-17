@@ -1,7 +1,7 @@
 """A stand-in for the public bucket, to develop and test against: files of a folder by GET and HEAD, whole or by ONE byte range (a-b, a-, or the
-last n: -n), open to pages of every origin, as the bucket of Data to Science answers. Not for the network: 127.0.0.1 only.
+last n: -n), and the list of them (/?list-type=2&prefix=...), open to pages of every origin, as the bucket of Data to Science answers. Not for the network: 127.0.0.1 only.
   python -I scripts/stream/range_server.py FOLDER [PORT=9009]"""
-import http.server, mimetypes, os, re, sys
+import http.server, mimetypes, os, re, sys, urllib.parse
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -11,6 +11,11 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_OPTIONS(s): s._head(200, {"Content-Length": "0"})
     def do_HEAD(s): s.do_GET(False)
     def do_GET(s, body=True):
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(s.path).query)
+        if "list-type" in q:
+            names = sorted(n for n in os.listdir(s.root) if n.startswith(q.get("prefix", [""])[0]) and os.path.isfile(os.path.join(s.root, n)))
+            b = ('<?xml version="1.0"?><ListBucketResult>' + "".join(f"<Contents><Key>{n}</Key><Size>{os.path.getsize(os.path.join(s.root, n))}</Size></Contents>" for n in names) + "</ListBucketResult>").encode()
+            s._head(200, {"Content-Type": "application/xml", "Content-Length": str(len(b))}); return body and s.wfile.write(b)
         p = os.path.realpath(os.path.join(s.root, s.path.split("?")[0].lstrip("/")))
         if not p.startswith(os.path.realpath(s.root) + os.sep) or not os.path.isfile(p): return s._head(404, {"Content-Length": "0"})
         n = os.path.getsize(p); a, b, code = 0, n - 1, 200; r = s.headers.get("Range"); extra = {"Content-Type": mimetypes.guess_type(p)[0] or "binary/octet-stream"}

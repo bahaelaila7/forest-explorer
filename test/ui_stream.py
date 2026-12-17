@@ -3,9 +3,9 @@
 bucket (scripts/stream/range_server.py), no Forest Explorer server anywhere. Needs the bundles (scripts/stream/*) in a folder.
   (from the repo root, the paths absolute, as test/ui_stand_tiles.py)  ... .uivenv/bin/python apps/forest-explorer/test/ui_stream.py BUNDLES [shots dir]
 PASS / FAIL lines, exit code 1 on any FAIL."""
-import json, os, struct, sys, threading, time, zlib
+import atexit, gzip, json, os, shutil, struct, sys, tempfile, threading, time, zipfile, zlib
 from playwright.sync_api import sync_playwright
-HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.dirname(HERE); sys.path.insert(0, os.path.join(APP, 'scripts', 'stream')); import range_server as R
+HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.dirname(HERE); sys.path.insert(0, os.path.join(APP, 'scripts', 'stream')); import pack_zip as P, range_server as R
 SHOTS = sys.argv[2] if len(sys.argv) > 2 else None; ok = True; hits = []
 
 
@@ -22,7 +22,14 @@ def host(folder, port, note=False):
 
 raw = b''.join(b'\x00' + bytes((205, 208, 203)) * 256 for _ in range(256)); chunk = lambda k, d: struct.pack('>I', len(d)) + k + d + struct.pack('>I', zlib.crc32(k + d) & 0xffffffff)
 GREY = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 256, 256, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b'')      # the background maps of other sites, plain grey here
-host(sys.argv[1], 9109, True); host(os.path.join(APP, 'public'), 9110); cfg = json.load(open(os.path.join(APP, 'public', 'data.local.json'))); cfg['base'] = 'http://127.0.0.1:9109/'
+# the bundles, and beside them what a page not changed must take: a further stand map with a number of its own, an older version, a stranger's zip
+far = tempfile.mkdtemp(dir=sys.argv[1]); atexit.register(shutil.rmtree, far); [os.link(os.path.join(sys.argv[1], f), os.path.join(far, f)) for f in os.listdir(sys.argv[1]) if f.endswith('.zip')]
+with zipfile.ZipFile(next(os.path.join(far, f) for f in os.listdir(far) if f.startswith('stands-gafl-2022_v'))) as z: fc = json.loads(gzip.decompress(z.read('12003.geojson.gz'))); ix = json.loads(gzip.decompress(z.read('index.json.gz')))
+fc['features'] = fc['features'][:400]; [f['properties'].update(SITE=i % 7) for i, f in enumerate(fc['features'])]; ix['counties'] = [c for c in ix['counties'] if c['geoid'] == '12003']
+for n, v in (('12003.geojson', fc), ('index.json', ix)): json.dump(v, open(os.path.join(far, n), 'w'))
+P.pack(far, dict(id='stands-test', version='2026-12-18', type='stands', title='Another stand map', order=20, colors=[dict(name='SITE', label='site class', units='', lo=0, hi=6)]), [(n, os.path.join(far, n), True) for n in ('12003.geojson', 'index.json')])
+P.pack(far, dict(id='treemap2022', version='2020-01-01', type='raster', title='old', order=1, attributes=[]), []); zipfile.ZipFile(os.path.join(far, 'stranger.zip'), 'w').writestr('photo.txt', 'x')
+host(far, 9109, True); host(os.path.join(APP, 'public'), 9110); cfg = {'mode': 'stream', 'list': 'http://127.0.0.1:9109/?list-type=2'}
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']); ctx = b.new_context(viewport={'width': 1500, 'height': 950}); errors, asked = [], []
     ctx.route(lambda u: '127.0.0.1' not in u, lambda r: r.fulfill(body=GREY, content_type='image/png', headers={'Access-Control-Allow-Origin': '*'})); ctx.route('**/data.local.json', lambda r: r.fulfill(json=cfg)); pg = ctx.new_page()
@@ -43,6 +50,8 @@ with sync_playwright() as p:
     check('the stands of every county are drawn from the far file', True, f"{pg.evaluate('map.queryRenderedFeatures({layers: [`stands-fill`]}).length')} in view"); shot('stands')
     pg.evaluate("(() => { const e = document.getElementById('stOn'); e.checked = false; e.dispatchEvent(new Event('change')); })()"); pg.select_option('#stArea', 'county:12003'); pg.evaluate("(() => { const e = document.getElementById('stOn'); e.checked = true; e.dispatchEvent(new Event('change')); })()")
     pg.wait_for_function("map.getSource('stands') && map.getSource('stands').type === 'geojson'", timeout=60000); time.sleep(2); check("one county's stands load", 'ha forest land' in pg.inner_text('#stStatus'), pg.inner_text('#stStatus')); pg.evaluate("(() => { const e = document.getElementById('stOn'); e.checked = false; e.dispatchEvent(new Event('change')); })()")
+    pg.evaluate("(() => { const e = document.getElementById('stOn'); e.checked = false; e.dispatchEvent(new Event('change')); })()"); pg.select_option('#stArea', 'stands-test:county:12003'); pg.select_option('#stColor', 'SITE'); pg.evaluate("(() => { const e = document.getElementById('stOn'); e.checked = true; e.dispatchEvent(new Event('change')); })()")
+    pg.wait_for_function("map.getSource('stands') && map.querySourceFeatures('stands').some(f => f.properties.SITE != null)", timeout=60000); check('a further stand map, with a number the page did not know, needs no change of the page', '400' in pg.inner_text('#stStatus') and 'Another stand map' in pg.inner_html('#stArea'), pg.inner_text('#stStatus')); pg.evaluate("(() => { const e = document.getElementById('stOn'); e.checked = false; e.dispatchEvent(new Event('change')); })()")
     # the maps
     for src in ('treemap2022', 'ae-gafl-2022', 'aes-gafl-2022'):
         pg.evaluate("s => { document.getElementById('source').value = s; document.getElementById('source').dispatchEvent(new Event('change')); const e = document.getElementById('showAttr'); if (!e.checked) { e.checked = true; e.dispatchEvent(new Event('change')); } }", src); time.sleep(0.5); k = len(asked); go(-82.38, 30.26, 11); pg.wait_for_function("map.areTilesLoaded()", timeout=60000); time.sleep(1)

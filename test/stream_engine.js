@@ -5,11 +5,11 @@
    colours (within 3 of 255 a channel) on at least 99.5 % of its pixels at zoom 12 and nearer, and on at least 90 % further out, where which pixel
    stands for its neighbours depends on the overviews. TreeMap's overviews are made again on the cut grid, so further out its tiles are compared as a
    whole: the pixels drawn within 2 %, the average colour within 3 of 255. */
-const fs = require('fs'), path = require('path'), { ZipStore } = require('../public/stream/zipstore.js'), { Source } = require('../public/stream/engine.js'), { FiaPlots } = require('../public/stream/fia.js');
-const [dir, host] = process.argv.slice(2), attrs = JSON.parse(fs.readFileSync(path.join(__dirname, '../public/stream/attrs.json'))), cases = JSON.parse(fs.readFileSync(path.join(dir, 'cases.json')));
+const fs = require('fs'), path = require('path'), { ZipStore } = require('../public/stream/zipstore.js'), { Source } = require('../public/stream/engine.js'), { FiaPlots } = require('../public/stream/fia.js'), { catalogue } = require('../public/stream/catalogue.js');
+const [dir, host] = process.argv.slice(2), attrs = JSON.parse(fs.readFileSync(path.join(__dirname, '../scripts/stream/attributes.json'))), cases = JSON.parse(fs.readFileSync(path.join(dir, 'cases.json')));
 let bad = 0, asked = 0, bytes = 0; const check = (n, ok, d = '') => { console.log((ok ? 'PASS  ' : 'FAIL  ') + n + (d ? '  ' + d : '')); if (!ok) bad++; };
 const store = f => new ZipStore(new URL(f, host).href, async (u, o) => { const r = await fetch(u, o); asked++; bytes += +r.headers.get('content-length'); return r; });
-const sources = Object.fromEntries([...new Set(cases.map(c => c.source).filter(Boolean))].map(n => [n, new Source(store(n + '.zip'), attrs)])), fia = new FiaPlots(store('fia_plots.zip')), read = (k, n) => JSON.parse(fs.readFileSync(path.join(dir, `${k}_${n}.json`)));
+const sources = {}; let fia; const read = (k, n) => JSON.parse(fs.readFileSync(path.join(dir, `${k}_${n}.json`)));
 function differ(a, b, tol, at = '') {                              // the first place where two answers differ, or null
   if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= tol * Math.max(Math.abs(a), Math.abs(b), 1e-9) ? null : `${at}: ${a} for ${b}`;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b ? null : `${at}: ${JSON.stringify(a)} for ${JSON.stringify(b)}`;
@@ -17,6 +17,7 @@ function differ(a, b, tol, at = '') {                              // the first 
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = differ(a[k] === undefined ? null : a[k], b[k] === undefined ? null : b[k], tol, at + '.' + k); if (d) return d; } return null;
 }
 (async () => {
+  for (const b of await catalogue({ list: new URL('/?list-type=2', host).href }, store)) if (b.type === 'raster') sources[b.id] = new Source(b.store, b.attributes); else if (b.type === 'fia') fia = new FiaPlots(b.store);
   const land = { n: 0, bad: 0 }, near = [], far = [], traj = { n: 0, sampled: 0, bad: [] };
   for (const c of cases) {
     if (c.kind === 'tile') {
