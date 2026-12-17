@@ -53,9 +53,10 @@ function _source_start(app, engine, cns)
     (; cns = have, cohorts = Dict{String,Any}(cn => _table_rows(T.stands[cn]) for cn in have), stand_age = Dict(cn => Float64(r.age) for (cn, r) in rec if get(r, :age, nothing) !== nothing),
        planted_chance = Dict(cn => Float64(r.planted_chance) for (cn, r) in rec), measured = true, note = n == 0 ? nothing : "$n of $(length(cns)) TreeMap plots have no stand table (the tables are of the plots on the map of Georgia and Florida); they were not simulated")
 end
+const _MEASURED = "initial vegetation: TreeMap 2022 CONUS (each FIA plot's trees as measured, in 1997 to 2022, standing for the ground in 2022 as TreeMap means them; ages read from diameters)"
 const _GENERATED = "initial vegetation: generative stand cohorts (TreeMap-independent)"
 "The engine's notes, its words for a stand table replaced where the tables are TreeMap's measured trees."
-_start_notes(s, w) = s.measured ? String[(s.note === nothing ? String[] : [s.note]); [startswith(x, _GENERATED) ? "initial vegetation: TreeMap 2022 CONUS (the measured trees of each FIA plot; ages read from diameters)" * x[ncodeunits(_GENERATED)+1:end] : x for x in w]] : w
+_start_notes(s, w) = s.measured ? String[(s.note === nothing ? String[] : [s.note]); [startswith(x, _GENERATED) ? _MEASURED * replace(x[ncodeunits(_GENERATED)+1:end], "state of" => "started in") : x for x in w]] : w
 "The engine's note on the initial vegetation, worded for a raster source of cohort tables (the worker words it for the stand layer's cohorts)."
 function _source_notes(app::App, warnings)
     (app.cohorts === nothing && app.units === nothing) && return warnings
