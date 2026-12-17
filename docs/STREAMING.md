@@ -25,6 +25,8 @@ Data to Science: make the preview (`preview.tif`, a small picture of the basal a
 
 Any host that answers byte ranges to other origins will do. Then write its address and the files' paths in `public/data.json` (as `data.local.json`, `"mode": "stream"`), and serve `public/` from any static site over https.
 
+After Publish, `python3 scripts/stream/point_at_d2s.py <project page address> $OUT` finds the bundles in the bucket and writes `public/data.d2s.json`; open the page with `?data=data.d2s.json`.
+
 ## Tests
 - `node test/stream_zipstore.js <url of a zip> <folder> <names>`: pieces of members, byte for byte.
 - `julia --project=. --threads=1 test/stream_reference.jl REF`, then `node test/stream_engine.js REF http://127.0.0.1:9009/`: the browser's answers against the server's functions.
