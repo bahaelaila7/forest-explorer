@@ -30,6 +30,8 @@ window.addEventListener('unhandledrejection', e => { try { status.textContent = 
 let map, attrs = {}, curAttr = 'carbon_l';
 const RASTER_SRC = 'treemap';
 
+/* the streamed version (data.json, stream/register.js): maps and summaries from a static host, answered by the service worker (sw.js) */
+const streamed = () => (window.FE_DATA || {}).mode === 'stream', NO_ENGINE = 'maps and summaries only: no simulation in this version yet';
 async function boot() {
   const meta = await fetch('/api/meta').then(r=>r.json());
   const list = await fetch('/api/attrs').then(r=>r.json());
@@ -56,7 +58,7 @@ async function boot() {
     updateBare(false);
   }
   const src0=(meta.sources||[])[0], eng0=(meta.engines||[])[0];
-  el('subline').textContent = [src0&&src0.detail, eng0&&('engine: '+eng0.name)].filter(Boolean).join(' · ');
+  el('subline').textContent = [src0&&src0.detail, streamed() ? NO_ENGINE : eng0&&('engine: '+eng0.name)].filter(Boolean).join(' · ');
 
   const EMPTY = {type:'FeatureCollection',features:[]};
   map = new maplibregl.Map({
@@ -202,7 +204,7 @@ function setDataSource(id){
   if (info.pan_only && typeof PanUI !== 'undefined' && !PanUI.isPan()) {                            // stand tables, not FIA plots: the Pan engines
     const o = [...el('engine').options].find(x => x.value.startsWith('pan-') && !x.disabled); if (o) PanUI.setEngine(o.value, true);
   }
-  el('subline').textContent = [info.detail, 'engine: ' + (el('engine').selectedOptions[0] ? el('engine').selectedOptions[0].textContent : '')].filter(Boolean).join(' · ');
+  el('subline').textContent = [info.detail, streamed() ? NO_ENGINE : 'engine: ' + (el('engine').selectedOptions[0] ? el('engine').selectedOptions[0].textContent : '')].filter(Boolean).join(' · ');
   if (info.bounds && !currentAoiGeom) map.fitBounds([[info.bounds.west,info.bounds.south],[info.bounds.east,info.bounds.north]], {padding:30, duration:600});
   setStatus('data source: ' + (info.name || id) + (info.pan_only ? ' (Pan engines only)' : ''));
   if (currentAoiGeom) submitAoiUnion();                                              // the polygons stay; their summary and their vegetation are of the new source
@@ -982,4 +984,4 @@ function renderCompare(){
      <div style="margin-top:14px">${compareTableHTML()}</div>`;
 }
 
-boot().catch(err => { console.error(err); try { status.textContent = 'startup error: ' + err.message; } catch(_){} });
+(window.FE_READY || Promise.resolve()).then(boot).catch(err => { console.error(err); try { status.textContent = 'startup error: ' + err.message; } catch(_){} });

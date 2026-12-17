@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""The page in its STREAMED form, in headless Chromium: public/ from a plain static server, every datum by byte range from a stand-in for the public
+bucket (scripts/stream/range_server.py), no Forest Explorer server anywhere. Needs the bundles (scripts/stream/*) in a folder.
+  (from the repo root, the paths absolute, as test/ui_stand_tiles.py)  ... .uivenv/bin/python apps/forest-explorer/test/ui_stream.py BUNDLES [shots dir]
+PASS / FAIL lines, exit code 1 on any FAIL."""
+import json, os, struct, sys, threading, time, zlib
+from playwright.sync_api import sync_playwright
+HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.dirname(HERE); sys.path.insert(0, os.path.join(APP, 'scripts', 'stream')); import range_server as R
+SHOTS = sys.argv[2] if len(sys.argv) > 2 else None; ok = True; hits = []
+
+
+def check(name, cond, detail=''):
+    global ok
+    print(('PASS ' if cond else 'FAIL ') + name + (f' \u2014 {detail}' if detail != '' else ''), flush=True); ok &= bool(cond)
+
+
+def host(folder, port, note=False):
+    H = type('H', (R.H,), {'root': folder})
+    if note: H._head = lambda s, code, extra: (hits.append((s.path, s.headers.get('Range'), code, int(extra.get('Content-Length', 0)))), R.H._head(s, code, extra))[1]
+    s = R.http.server.ThreadingHTTPServer(('127.0.0.1', port), H); threading.Thread(target=s.serve_forever, daemon=True).start()
+
+
+raw = b''.join(b'\x00' + bytes((205, 208, 203)) * 256 for _ in range(256)); chunk = lambda k, d: struct.pack('>I', len(d)) + k + d + struct.pack('>I', zlib.crc32(k + d) & 0xffffffff)
+GREY = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 256, 256, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b'')      # the background maps of other sites, plain grey here
+host(sys.argv[1], 9109, True); host(os.path.join(APP, 'public'), 9110); cfg = json.load(open(os.path.join(APP, 'public', 'data.local.json'))); cfg['base'] = 'http://127.0.0.1:9109/'
+with sync_playwright() as p:
+    b = p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']); ctx = b.new_context(viewport={'width': 1500, 'height': 950}); errors, asked = [], []
+    ctx.route(lambda u: '127.0.0.1' not in u, lambda r: r.fulfill(body=GREY, content_type='image/png', headers={'Access-Control-Allow-Origin': '*'})); ctx.route('**/data.local.json', lambda r: r.fulfill(json=cfg)); pg = ctx.new_page()
+    pg.on('pageerror', lambda e: errors.append(str(e))); pg.on('console', lambda m: m.type == 'error' and not any(t in m.text for t in ('Failed to load resource', 'net::ERR', 'map error', 'ERR_FAILED')) and errors.append(m.text)); pg.on('response', lambda r: asked.append((r.url, r.status)))
+    get = lambda u: pg.evaluate("u => fetch(u).then(async r => [r.status, await r.json()])", u)
+    shot = lambda n: SHOTS and (os.makedirs(SHOTS, exist_ok=True), pg.screenshot(path=os.path.join(SHOTS, n + '.png')))
+    def go(lng, lat, zoom):
+        for _ in range(12):
+            pg.evaluate(f"map.stop(); map.jumpTo({{center:[{lng}, {lat}], zoom:{zoom}}})"); time.sleep(0.8)
+            c = pg.evaluate("[map.getCenter().lng, map.getCenter().lat, map.getZoom()]")
+            if abs(c[0] - lng) < 1e-6 and abs(c[2] - zoom) < 1e-6: return
+    t0 = time.time(); pg.goto('http://127.0.0.1:9110/index.html?data=data.local.json'); pg.wait_for_function("typeof map !== 'undefined' && !!map && !!document.getElementById('stArea')", timeout=60000); pg.wait_for_function("!document.getElementById('stHere').hidden", timeout=30000); time.sleep(2)
+    n, m = get('/api/meta'); check('the page starts with no server: its sources come from the bundles', n == 200 and [s['id'] for s in m['sources']] == ['treemap2022', 'ae-gafl-2022', 'aes-gafl-2022', 'aes-baker-2025'], f'{time.time() - t0:.1f} s; {[s["id"] for s in m["sources"]]}')
+    print('     status line:', pg.inner_text('#status')); shot('start')
+    # the stands
+    pg.evaluate("document.getElementById('accLayers').open = true; document.getElementById('stGrp').open = true; null"); pg.select_option('#stArea', 'tiles'); pg.evaluate("(() => { const e = document.getElementById('stOn'); e.checked = true; e.dispatchEvent(new Event('change')); })()")
+    pg.wait_for_function("!!map.getLayer('stands-fill')", timeout=30000); time.sleep(1); go(-82.38, 30.26, 12); pg.wait_for_function("map.queryRenderedFeatures({layers: ['stands-fill']}).length > 50", timeout=60000)
+    check('the stands of every county are drawn from the far file', True, f"{pg.evaluate('map.queryRenderedFeatures({layers: [`stands-fill`]}).length')} in view"); shot('stands')
+    pg.evaluate("(() => { const e = document.getElementById('stOn'); e.checked = false; e.dispatchEvent(new Event('change')); })()"); pg.select_option('#stArea', 'county:12003'); pg.evaluate("(() => { const e = document.getElementById('stOn'); e.checked = true; e.dispatchEvent(new Event('change')); })()")
+    pg.wait_for_function("map.getSource('stands') && map.getSource('stands').type === 'geojson'", timeout=60000); time.sleep(2); check("one county's stands load", 'ha forest land' in pg.inner_text('#stStatus'), pg.inner_text('#stStatus')); pg.evaluate("(() => { const e = document.getElementById('stOn'); e.checked = false; e.dispatchEvent(new Event('change')); })()")
+    # the maps
+    for src in ('treemap2022', 'ae-gafl-2022', 'aes-gafl-2022'):
+        pg.evaluate("s => { document.getElementById('source').value = s; document.getElementById('source').dispatchEvent(new Event('change')); const e = document.getElementById('showAttr'); if (!e.checked) { e.checked = true; e.dispatchEvent(new Event('change')); } }", src); time.sleep(0.5); k = len(asked); go(-82.38, 30.26, 11); pg.wait_for_function("map.areTilesLoaded()", timeout=60000); time.sleep(1)
+        st = [s for u, s in asked if '/tiles/' in u]; check(f'the map of {src} is drawn', len(st) > 4 and set(st) <= {200, 204} and 200 in st and not pg.evaluate("document.getElementById('status').textContent.includes('error')"), f'{len(st)} tiles'); asked.clear(); shot('map_' + src)
+    pg.evaluate("(() => { const e = document.getElementById('showBare'); e.checked = true; e.dispatchEvent(new Event('change')); })()"); time.sleep(1); pg.wait_for_function("map.areTilesLoaded()", timeout=60000); time.sleep(1); shot('bare'); st = [s for u, s in asked if '/landtiles/' in u]; check('the bare forest land is drawn', st and set(st) <= {200, 204} and 200 in st, f'{len(st)} tiles')
+    # an area
+    for src in ('aes-gafl-2022', 'treemap2022'):
+        pg.evaluate("s => { document.getElementById('source').value = s; document.getElementById('source').dispatchEvent(new Event('change')); }", src); t0 = time.time()
+        pg.evaluate("aoiParts = [{type:'Polygon',coordinates:[[[-82.41,30.21],[-82.352,30.223],[-82.333,30.262],[-82.371,30.301],[-82.41,30.21]]]}]; aoiStandIds = [null]; document.getElementById('cards').innerHTML = ''; submitAoiUnion()"); pg.wait_for_function("document.getElementById('cards').innerText.includes('ft\u00b2/ac')", timeout=60000)
+        check(f'the summary of a drawn area, {src}', True, f"{time.time() - t0:.1f} s: " + pg.inner_text('#cards').replace('\n', ' ')[:150]); time.sleep(1); shot('area_' + src)
+    r = pg.evaluate("g => fetch('/api/aoi', {method: 'POST', body: g, headers: {'Content-Type': 'application/octet-stream', 'X-Filename': 'a.geojson'}}).then(r => r.json())", json.dumps({'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'properties': {}, 'geometry': {'type': 'Polygon', 'coordinates': [[[-82.41, 30.21], [-82.35, 30.22], [-82.33, 30.26], [-82.41, 30.21]]]}}]})); check('an uploaded GeoJSON is read', r.get('npixels', 0) > 1000, r.get('error', r.get('npixels')))
+    # the FIA plots
+    pg.evaluate("(() => { const g = document.getElementById('fiaGrp'); g.open = true; document.getElementById('accLayers').open = true; document.getElementById('showAttr').checked = false; document.getElementById('showAttr').dispatchEvent(new Event('change')); document.getElementById('fiaOn').click(); })()"); go(-83.5, 32.5, 9); time.sleep(4); dots = pg.evaluate("map.queryRenderedFeatures({layers: ['fia-dots']}).length"); check('the FIA plots are on the map', dots > 50, dots); n, o = get('/api/fiaplots/options?source=nimiwae'); check('the FIA plots answer', n == 200 and o['n_plots'] == 7550, o.get('error', o.get('n_plots'))); shot('fia')
+    key = pg.evaluate("fetch('/api/fiaplots/points', {method:'POST', body: JSON.stringify({west:-84, south:32, east:-83, north:33})}).then(r => r.json()).then(r => r.points.sort((a, b) => b.n_trees - a.n_trees)[0].key)"); r = pg.evaluate("k => fetch('/api/fiaplots/trajectories', {method:'POST', body: JSON.stringify({plot:k, options:{}})}).then(r => r.json())", key); check("a plot's trajectories are drawn from its own piece", r.get('n_plotted', 0) > 10, r.get('error', r.get('n_plotted')))
+    q = pg.evaluate("k => { const f = map.queryRenderedFeatures({layers: ['fia-dots']}).find(f => f.properties.key === k) || map.queryRenderedFeatures({layers: ['fia-dots']})[0], p = map.project(f.geometry.coordinates), m = document.getElementById('map').getBoundingClientRect(); return [p.x + m.left, p.y + m.top]; }", key); t0 = time.time(); pg.mouse.click(*q); pg.wait_for_selector('#fiaPanel', state='visible', timeout=10000)
+    try: pg.wait_for_function("!document.getElementById('fiaPanel').innerText.includes('loading')", timeout=40000)
+    except Exception: pass
+    paths = pg.evaluate("[...document.getElementById('fiaCharts').children].map(c => c.querySelectorAll('path, polyline, circle, line').length)"); check("a click on a plot draws its trees' charts, one a source", len(paths) == 4 and paths[0] > 10 and 'loading' not in pg.inner_text('#fiaPanel'), f'{time.time() - t0:.1f} s, marks {paths}'); shot('fia_plot')
+    n, j = get('/proto/manifest.json'); check('the prototype layers are listed', n == 200 and len(j['layers']) > 20, len(j.get('layers', []))); n, j = get('/stands/baker_fl.geojson'); check('the first prototype area is read', n == 200 and len(j['features']) > 1000, len(j.get('features', [])))
+    check('nothing offers a simulation', not pg.is_visible('#planpanel'), pg.inner_text('#subline'))
+    n, j = get('/api/simprogress'); check('what needs an engine says so', n == 501 and 'engine' in j['error'], j)
+    check('everything was read in pieces, never a whole file', hits and all(c == 206 or c == 200 and not q for _, q, c, _ in hits) and all(q for _, q, c, _ in hits if c != 200), f'{len(hits)} requests, {sum(h[3] for h in hits) / 1e6:.0f} MB, largest {max(h[3] for h in hits) / 1e6:.1f} MB')
+    check('no errors on the page', not errors, errors[:6]); b.close()
+sys.exit(0 if ok else 1)

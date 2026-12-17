@@ -153,3 +153,14 @@ where each scenario ends (table) → harvest scheduling → engines.
 
 **Test.** `test/ui_offline.py`: the real page in headless Chromium with the real map library and no server (files from disk, the
 API from `mock_pan.js`, generated tiles): 29 checks of DD15 to DD18.
+
+## DD19 — The same page without a server: data streamed from a static host (2026-12-17)
+Goal: Forest Explorer reads its data from Purdue's Data to Science, every layer, with no server of ours in between; later it is a PWA with the engines in the browser.
+- **One page, two modes.** `public/data.json` says `{"mode": "server"}` (as before: nothing changes) or `{"mode": "stream", "base": <host>, "bundles": {...}, "sources": [...]}`. Streamed, a service worker (`sw.js`) answers the addresses the server answers (`/countystands`, `/tiles`, `/landtiles`, `/landat`, `/api/aoi`, `/api/fiaplots/*`, `/api/meta`, `/proto`). Chosen over a second version of the page (two to keep in step) and over changing every `fetch` in the page.
+- **Bundles**: zips whose members are stored uncompressed, so a piece of a member is a byte range of the zip. Data to Science takes `.tif` and `.zip`, copies a published project's files unchanged to a public bucket, and that bucket answers byte ranges to pages of any origin (checked 2026-12-17). Built by `scripts/stream/` (docs: `docs/STREAMING.md`).
+- **The browser computes** the tiles, the summaries of areas and the plots' charts by the server's rules (`public/stream/*.js`). Test: `test/stream_reference.jl` records the server's own answers, `test/stream_engine.js` compares; `test/ui_stream.py` runs the real page.
+- **What differs from the server**: TreeMap is cut to Georgia and Florida and its overviews are made again on that cut; where a plot has more trees than the chart shows, another fixed sample is drawn; a zipped shapefile is not read yet (GeoJSON is); no simulation (its panel is hidden).
+- **Left out on purpose**: our own estimates of where the plots stand. The plots carry the coordinates FIA publishes.
+
+## DD20 — Areas were read one pixel off (2026-12-17, a fix)
+`Raster.aoi_tally` and `aoi_sites` read the raster from column + 1, row + 1 (ArchGDAL's offsets count from 0), against a mask that was in place: every area summary and every simulated area held the pixels 30 m east and 30 m south of the polygon. Found by the comparison of DD19, confirmed with rasterio: on four areas the pixel counts were 0.02 to 0.9 % off and now agree exactly. The map tiles were never affected.
