@@ -91,7 +91,7 @@ with sync_playwright() as p:
     popup = lambda: pg.evaluate("(() => { const e = document.querySelector('.stpop'); return e ? [e.querySelector('b').textContent, [...e.querySelectorAll('tr')].map(r => [...r.children].map(c => c.textContent))] : null; })()")
     start()
     opts = pg.evaluate("[...document.getElementById('stArea').querySelectorAll('option')].map(o => [o.value, o.textContent])")
-    check('the tiled layer is offered beside the counties, after the first area', opts[1] == ['tiles', 'All counties — 168 stands (tiles)'] and ['county:12001', 'Made 12001 County, FL'] in opts, opts[:4])
+    check('the tiled layer is offered beside the counties, before every other area', opts[0] == ['tiles', 'All counties — 168 stands (tiles)'] and ['county:12001', 'Made 12001 County, FL'] in opts, opts[:4])
     pg.select_option('#stArea', 'tiles'); pg.evaluate("(() => { const e = document.getElementById('stOn'); if (!e.checked) { e.checked = true; e.dispatchEvent(new Event('change')); } })()")
     pg.wait_for_function("!!map.getSource('stands') && !!map.getLayer('stands-fill') && !!map.getLayer('stands-ov-fill')", timeout=30000); pg.wait_for_function("!map.isMoving()", timeout=30000); time.sleep(1.0)
     src = pg.evaluate("[map.getSource('stands').type, map.getLayer('stands-fill').sourceLayer, map.getLayer('stands-fill').minzoom, map.getLayer('stands-ov-fill').maxzoom]")

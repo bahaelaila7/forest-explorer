@@ -275,11 +275,12 @@ const StandsUI = (() => {
        <tr><td>volume</td><td>${f1(m('volume'))} ft³/ac</td></tr><tr><td>removed volume</td><td>${f1(cy.removed_volume)} ft³ (stand total)</td></tr></table></div>`).addTo(map);
   }
 
-  /* the areas' options: the prototype areas first, then the counties by State */
+  /* the areas' options: the stand maps with all their counties first, then the prototype areas, then the counties by State */
   function areaOptions() {
     const opt = a => `<option value="${esc(a.id)}"${a.id === S.area.id ? ' selected' : ''}>${esc(a.label)}</option>`;
     const groups = [...new Map(AREAS.filter(a => a.state).map(a => [a.pre + a.state, a])).values()].sort((a, b) => a.nth - b.nth || (a.state < b.state ? -1 : 1));
-    return AREAS.filter(a => !a.state).map(opt).join('') + groups.map(g => `<optgroup label="${esc(g.state)} — stands by county${g.map ? ': ' + esc(g.map) : ''}">${AREAS.filter(a => a.state === g.state && a.pre === g.pre).map(opt).join('')}</optgroup>`).join('');
+    const all = AREAS.filter(a => a.tiles).sort((a, b) => a.nth - b.nth);
+    return (all.length ? `<optgroup label="All counties">${all.map(opt).join('')}</optgroup>` : '') + AREAS.filter(a => !a.state && !a.tiles).map(opt).join('') + groups.map(g => `<optgroup label="${esc(g.state)} — stands by county${g.map ? ': ' + esc(g.map) : ''}">${AREAS.filter(a => a.state === g.state && a.pre === g.pre).map(opt).join('')}</optgroup>`).join('');
   }
   /* the county whose bounds hold a point (the smallest such bounds: counties' boxes overlap), or nothing */
   function countyAt(lng, lat) {
@@ -290,10 +291,16 @@ const StandsUI = (() => {
     }
     return best;
   }
+  /* a stand map shows what it is made of: its basal area by the source that its record names (sw.js), and, where that source can be simulated, that source as the data source */
+  function ownNumbers(a) {
+    const m = maps[a.nth || 0]; if (!streamed() || !m || !m.source) return; const c = m.source.startsWith('treemap') ? 'BALIVE' : 'AE_BA';
+    S.color = c; $('stColor').value = c; legend();
+    const s = SOURCES.find(x => x.id === m.source); if (s && s.runs && dataSource !== s.id) { const on = $('showAttr').checked; $('source').value = s.id; setDataSource(s.id); if ($('showAttr').checked !== on) { $('showAttr').checked = on; $('showAttr').dispatchEvent(new Event('change')); } }
+  }
   function setArea(a, fit, show = false) {                       // show: turn the layer on when it is off (the select alone does not)
     if (!a) return;
-    if ((a.pre || '') !== (S.area.pre || '')) standPartsToPatches();
-    S.area = a; S.data = null; $('stArea').value = a.id; about();   // (the stands already among the AOI's polygons stay: the AOI holds their outlines)
+    const other = (a.pre || '') !== (S.area.pre || ''); if (other) standPartsToPatches();
+    S.area = a; if (other) ownNumbers(a); S.data = null; $('stArea').value = a.id; about();   // (the stands already among the AOI's polygons stay: the AOI holds their outlines)
     if (S.on) { removeLayers(); toggle(true, fit); } else if (show) { $('stOn').checked = true; toggle(true, fit); }
   }
   /* every stand map's areas: all its counties as one tiled layer, then county by county. The first map's ids are plain, a further one's begin with its own */
@@ -306,7 +313,7 @@ const StandsUI = (() => {
     const several = maps.length > 1;
     await Promise.all(maps.map(async (m, nth) => {
       const of = { nth, pre: nth ? m.id + ':' : '', base: m.id ? `/countystands/${m.id}/` : '/countystands/', map: several ? m.title : '' }, [ix, rec] = await Promise.all([get(of.base + 'index.json'), typeof pmtiles !== 'undefined' ? get(of.base + 'stand_tiles.json') : null]);
-      if (rec && rec.file && rec.layer && Array.isArray(rec.bounds)) AREAS.splice(1 + AREAS.filter(a => a.tiles && a.nth < nth).length, 0, { ...of, id: of.pre + TILES_ID, label: `All counties — ${rec.stands.toLocaleString()} stands (tiles)` + (several ? ': ' + m.title : ''), tiles: true, rec });
+      if (rec && rec.file && rec.layer && Array.isArray(rec.bounds)) AREAS.splice(1 + AREAS.filter(a => a.tiles && a.nth < nth).length, 0, { ...of, id: of.pre + TILES_ID, label: several ? `${m.title} — ${rec.stands.toLocaleString()} stands` : `All counties — ${rec.stands.toLocaleString()} stands (tiles)`, tiles: true, rec });
       for (const c of (ix && ix.counties) || []) AREAS.push({ ...of, id: of.pre + 'county:' + c.geoid, label: `${c.name} County, ${c.state}`, url: `${of.base}${c.geoid}.geojson`, bounds: c.bounds, state: c.state, stands: c.stands });
       if (ix && (ix.counties || []).length) $('stHere').hidden = false; $('stArea').innerHTML = areaOptions();
     }));
@@ -342,7 +349,7 @@ const StandsUI = (() => {
       S.color = e.target.value; if (map.getLayer(L_FILL)) map.setPaintProperty(L_FILL, 'fill-color', colorExpr());
       if (map.getLayer(L_OVF)) map.setPaintProperty(L_OVF, 'fill-color', colorExpr(true)); legend();
     });
-    $('stArea').addEventListener('change', e => setArea(AREAS.find(a => a.id === e.target.value), true));
+    $('stArea').addEventListener('change', e => { const a = AREAS.find(x => x.id === e.target.value); setArea(a, true, !!(a && a.tiles)); });      // (a map of all counties is chosen to be seen)
     $('stHere').addEventListener('click', () => {
       const c = map.getCenter(), a = countyAt(c.lng, c.lat);
       if (!a) { say('no county with a stands layer at the centre of the map'); return; }
