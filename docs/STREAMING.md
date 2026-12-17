@@ -63,6 +63,11 @@ Nothing leaves the browser but the byte ranges it asks of the data.
 Differences from the local Explorer: no FVSjl, no HBAD 1 to 3; the ecoregion is read from a 30 m raster of EPA's polygons (the server asks the polygons
 themselves: they can differ within 30 m of a border); the soil is kept to 0.0001 of volume.
 
+## 6. As an app, and without a network
+The page can be installed from the browser's menu (`manifest.webmanifest`, `icons/`). Its own files and the engine are kept at the first visit, so it opens
+without a network; the maps and the trees need one. A zipped shapefile (NAD 83 or WGS 84; longitude and latitude, State Plane, UTM, Albers, Lambert, Web
+Mercator) is read in the browser (`stream/shapefile.js`).
+
 ## Tests
 - `node test/stream_catalogue.js`: which bundles the page takes (versions, strangers, unknown types).
 - `node test/stream_png.js OUT.png`: the tiles' PNG writer (no canvas: browsers guarding against fingerprinting scramble it in a worker).
@@ -71,3 +76,5 @@ themselves: they can differ within 30 m of a border); the soil is kept to 0.0001
 - `julia --project=. --threads=1 test/stream_reference.jl REF`, then `node test/stream_engine.js REF http://127.0.0.1:9009/`: the browser's answers against the server's functions.
 - `test/ui_stream.py <bundles folder> [shots]`: the real page in headless Chromium.
 - `node test/stream_sim.js http://127.0.0.1:9009 <workspace> 12003 13049`: the trees, the ground and the sums of a run against the files they were made from, without the engine.
+- `<python with geopandas> -I test/stream_upload.py`: uploaded shapefiles in ten coordinate systems against PROJ.
+- `test/ui_sim.py BUNDLES SHOTS` (as `ui_stream.py`): the published form of the page, in a subfolder: runs, both harvest models, climate, pictures, report, upload, no network, missing files.

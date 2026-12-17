@@ -6,7 +6,7 @@ const cfg = JSON.parse(new URL(self.location.href).searchParams.get('cfg') || '{
 let cat = null, fia = null; const stores = new Map(), sources = new Map();
 const storeOf = url => { if (!stores.has(url)) stores.set(url, new ZipStore(url)); return stores.get(url); };
 /* the bundles there are, read anew when a page starts (/api/meta), so that a new version shows without a change here */
-const bundles = async type => { const all = await (cat || (cat = catalogue(cfg, storeOf).catch(e => { cat = null; throw e; }))); return type ? all.filter(b => b.type === type) : all; };
+const bundles = async type => { const all = await (cat || (cat = catalogue(cfg, storeOf).catch(e => { cat = null; throw e instanceof TypeError ? new Error('the maps cannot be reached: is there a network? (' + e.message + ')') : e; }))); return type ? all.filter(b => b.type === type) : all; };
 const json = (o, status = 200) => new Response(typeof o === 'string' ? o : JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
 const missing = what => json({ error: what }, 404);
 const needsEngine = () => json({ error: 'this version of Forest Explorer has no such engine: it runs in the browser alone' }, 501);

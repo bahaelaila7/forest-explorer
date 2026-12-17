@@ -173,3 +173,16 @@ So that new data do not need a new page. DD19's settings listed every bundle by 
 - Needs the page still: a new TYPE of layer.
 
 **DD21, later the same day:** the streamed page opens on the Georgia and Florida stand map cut on the generated vegetation, all counties as tiles, coloured by its basal area, with the data source that map names (`source` in its `bundle.json`). That source is `ae-gafl-2022`: the stands' numbers were read from its measured tables (60 stands each of Baker, FL and Charlton, GA: 1 ft²/ac apart in the median; against the statistics source `aes-gafl-2022` 6 to 7). The raster itself starts off, under the stands. With two stand maps the stands chosen on one become plain patches when the other is shown: the two number their stands alike.
+
+## DD22 — Simulations in the browser (2026-12-17)
+The engines are written anew in Rust and compiled to WebAssembly (Pan repository, branch `engine-wasm`, `docs/WASM_ENGINES.md`), HBAD4P+S first. The page asks
+for a run as it asks the server; a background thread answers instead (`stream/sim_worker.js`), by the rules of `src/Server.jl`. What the server takes from its
+disk (ecoregion, owner, site class, soil, climate, the trees of every stand) comes from two new kinds of bundle, `place` and `trees`. Not here: FVSjl, HBAD 1 to 3.
+- Compared with the Julia: 36 whole runs, every number within a relative 1e-12 (accepted: 1e-6), on the `.wasm` itself.
+- Random draws have a key that both languages can make, so a run here and a run of the local Explorer differ in their draws, not in their chances, until the
+  branch `engine-wasm` is merged into the local engine.
+- The default parameter set here is the roster in use (H33, lane mixing 0.2); the local Explorer still starts with the older file of 12-14.
+- Without the two kinds of bundle the page says what is missing and shows maps and summaries.
+
+**The same day:** choosing a stand no longer replaces the stands of all counties by its own county (both forms of the page): its whole outline is read from the
+county's file beside the map. Stands inside a drawn polygon can be chosen over all counties too, up to six counties under the polygon.
