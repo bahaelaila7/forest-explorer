@@ -1,7 +1,7 @@
 """The engine's own files into the page (public/engine/): the WebAssembly module, the tables it is given, the parameter sets and samples of the engines it holds.
   python -I scripts/stream/bring_engine.py [PAN_REPO=<workspace>/landis_wasm] [HBAD4P_SET.yaml]      (build the module first: PAN_REPO/wasm/build.sh)
 engines.json names the engines for the page; their words are those of src/PanEngine.jl, so both versions of the page say the same."""
-import json, os, re, shutil, subprocess, sys
+import gzip, json, os, re, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.normpath(os.path.join(HERE, "..", "..")); WS = os.environ.get("WORKSPACE") or os.path.normpath(os.path.join(APP, "..", "..", ".."))
 repo = sys.argv[1] if len(sys.argv) > 1 else os.path.join(WS, "landis_wasm"); roster = sys.argv[2] if len(sys.argv) > 2 else os.path.join(WS, "landis_hbad4", "results", "hbad4p", "roster", "gafl_hbad4p_h33s2_k02.yaml")
@@ -15,7 +15,8 @@ def put(src, *to): p = os.path.join(OUT, *to); os.makedirs(os.path.dirname(p), e
 
 shutil.rmtree(OUT, ignore_errors=True)
 put(os.path.join(repo, "wasm", "target", "wasm32-unknown-unknown", "release", "pan_engine.wasm"), "pan_engine.wasm")
-for a, b in (("data/volume_eqs_r4.csv", "volume_eqs.csv"), ("data/harvest_rx_gafl.json", "harvest_rx.json"), ("data/bau_harvest_gafl.json", "bau_gafl.json"), ("data/bau_harvest_r4.json", "bau_r4.json"), ("data/gafl_outline.json", "outline.json"), ("wasm/golden/tables/species.json", "species.json")): put(os.path.join(repo, a), "tables", b)
+for a, b in (("data/volume_eqs_r4.csv", "volume_eqs.csv"), ("data/harvest_rx_gafl.json", "harvest_rx.json"), ("data/bau_harvest_gafl.json", "bau_gafl.json"), ("data/bau_harvest_r4.json", "bau_r4.json"), ("results/bau_verify.json", "bau_verify.json"), ("data/gafl_outline.json", "outline.json")): put(os.path.join(repo, a), "tables", b)
+open(os.path.join(OUT, "tables", "species.json"), "wb").write(gzip.open(os.path.join(repo, "wasm", "golden", "tables", "species.json.gz")).read())      # made by wasm/golden/make.jl
 for p in HAS: put(PARAMS[p], "params", NAMES[p])
 src = open(os.path.join(APP, "src", "PanEngine.jl"), encoding="utf-8").read(); entries = re.findall(r'\(; id = "([^"]+)", label = "([^"]+)", plugin = "([^"]+)", climate = (\w+), coming = \w+,\s*detail = "((?:[^"\\]|\\.)*)"\)', src)
 engines = [dict(id=i, label=l, plugin=p, climate=c == "true", coming=False, detail=json.loads(f'"{d}"')) for i, l, p, c, d in entries if p in HAS]; assert len(engines) == len(HAS), (HAS, [e[2] for e in entries])

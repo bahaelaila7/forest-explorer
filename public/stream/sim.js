@@ -5,7 +5,7 @@
    Nothing of the page is used: a worker runs it (sim_worker.js), and so does the test (node test/stream_sim.js). */
 const MAX_PLOTS = 200, MAX_UNITS = 1000, MAX_STANDS = 100, HA_AC = 0.40468564224, ID_STEP = 1000000, PLUGIN = { 'pan-biomass': 'biomass', 'pan-pnet': 'pnet', 'pan-hbad4p': 'hbad4p' }, CLIMATE = ['pnet', 'hbad4p'];
 const SIM = { carbon: ['carbon_live_ag', 'greens'], ba: ['ba', 'viridis'], volume: ['tcuft', 'viridis'] };
-const TABLES = { 'volume_eqs.csv': 'tables/volume_eqs.csv', 'species.json': 'tables/species.json', 'harvest_rx.json': 'tables/harvest_rx.json', 'bau_gafl.json': 'tables/bau_gafl.json', 'bau_r4.json': 'tables/bau_r4.json', 'outline.json': 'tables/outline.json' };
+const TABLES = { 'volume_eqs.csv': 'tables/volume_eqs.csv', 'species.json': 'tables/species.json', 'harvest_rx.json': 'tables/harvest_rx.json', 'bau_gafl.json': 'tables/bau_gafl.json', 'bau_r4.json': 'tables/bau_r4.json', 'bau_verify.json': 'tables/bau_verify.json', 'outline.json': 'tables/outline.json' };
 const DEFAULTS = { hbad4p: 'params/gafl_hbad4p.yaml' };
 const lonlat = (X, Y) => {                                          // CONUS Albers back to longitude and latitude (Snyder 14-8 to 14-11, 3-16)
   const { n, rho0, R } = Albers, a = 6378137, f = 1 / 298.257222101, e2 = f * (2 - f), e = Math.sqrt(e2), dy = rho0 - Y, rho = Math.hypot(X, dy);

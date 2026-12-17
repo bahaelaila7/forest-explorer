@@ -1,0 +1,43 @@
+{
+ "params": [],
+ "aois": [
+  {
+   "name": "Oconee NF, Piedmont GA",
+   "file": "aois/oconee_ga.geojson",
+   "description": "Piedmont (8.3.4) mixed pine–hardwood, Oconee National Forest area (4×4 km)"
+  },
+  {
+   "name": "Coastal Plain pines, SE GA",
+   "file": "aois/coastal_plain_pines_ga.geojson",
+   "description": "Southern Coastal Plain (8.5.3) / SE Plains pine plantations near Waycross (4×4 km)"
+  },
+  {
+   "name": "Apalachicola NF, FL panhandle",
+   "file": "aois/apalachicola_fl.geojson",
+   "description": "Southern Coastal Plain longleaf/slash pine flatwoods (4×4 km)"
+  }
+ ],
+ "climates": [
+  {
+   "name": "Baseline (forecast, constant CO₂)",
+   "file": "climates/baseline_forecast.json",
+   "description": "PRISM baseline extrapolation per L4 (AutoETS temperatures, 1995–2024 precipitation climatology), CO₂ held at the last observed value"
+  },
+  {
+   "name": "Hot & dry (SSP5-8.5-like)",
+   "file": "climates/hot_dry_ssp585.json",
+   "description": "+4 °C mean temperature ramped 2025→2100, −25 % summer (Jun–Aug) precipitation ramped 2025→2100, SSP5-8.5 CO₂"
+  },
+  {
+   "name": "Warm & wetter (SSP2-4.5-like)",
+   "file": "climates/warm_wet_ssp245.json",
+   "description": "+2 °C ramped 2025→2075, +10 % precipitation from 2030, SSP2-4.5 CO₂"
+  },
+  {
+   "name": "Repeat 1995–2024",
+   "file": "climates/repeat_last30.json",
+   "description": "Baseline = the last 30 observed years repeated cyclically; constant CO₂"
+  }
+ ],
+ "bundles": []
+}

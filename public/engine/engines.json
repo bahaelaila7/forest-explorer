@@ -1,0 +1,10 @@
+[
+ {
+  "id": "pan-hbad4p",
+  "label": "Pan · HBAD4P (stand table; experimental)",
+  "plugin": "hbad4p",
+  "climate": true,
+  "coming": false,
+  "detail": "Stand-level process cohort model (Pan scenario path hbad4p). State: a stand table by species key, FIA 2-inch diameter class and three vigour lanes (trees per ha, basal area, mean height, mean age). Growth from light (height-structured overtopping), water (period AET/PET), temperature and CO2; upgrowth between classes; stress, background and age mortality; self-thinning; recruitment from seed source and light. Starts from stand cohort tables only (the 'Delineated stands' vegetation sources). Experimental: the default parameter set says whether it is a calibration or a warm start from HBAD3P; business-as-usual harvest is not available."
+ }
+]

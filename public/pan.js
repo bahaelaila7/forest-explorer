@@ -66,7 +66,7 @@ const PanUI = (() => {
     if (avail) loadSamples().then(fillSampleSelects).catch(() => { });
     renderPanBar();
     refreshLabels();
-    updateEngineInfo();
+    updateEngineInfo(); if (avail && isPan() && !curParams()) loadDefault(plugin(), false);      // (a page whose first engine is one of Pan's)
   }
 
   function setEngine(id, quiet) {
