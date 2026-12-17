@@ -41,6 +41,7 @@ After a new version: upload it (the same command sends only what is not there). 
 
 ## Tests
 - `node test/stream_catalogue.js`: which bundles the page takes (versions, strangers, unknown types).
+- `node test/stream_png.js OUT.png`: the tiles' PNG writer (no canvas: browsers guarding against fingerprinting scramble it in a worker).
 - `python3 -I test/test_upload_d2s.py`: the upload against a stand-in for d2spy.
 - `node test/stream_zipstore.js <url of a zip> <folder> <names>`: pieces of members, byte for byte.
 - `julia --project=. --threads=1 test/stream_reference.jl REF`, then `node test/stream_engine.js REF http://127.0.0.1:9009/`: the browser's answers against the server's functions.

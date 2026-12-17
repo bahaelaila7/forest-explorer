@@ -1,7 +1,7 @@
 /* The service worker of the STREAMED Forest Explorer (data.json: "mode": "stream"): it answers the addresses that the server answers otherwise
    (/countystands/..., /tiles/..., /api/...) from files on a static host, read in pieces by byte range; which files there are it finds itself (stream/catalogue.js). The page is the same in both modes; with a
    server ("mode": "server") this worker is not registered. What needs an engine is not answered here: 501, with the reason. */
-importScripts('/stream/zipstore.js', '/stream/tiff.js', '/stream/engine.js', '/stream/fia.js', '/stream/catalogue.js');
+importScripts('/stream/zipstore.js', '/stream/tiff.js', '/stream/engine.js', '/stream/fia.js', '/stream/catalogue.js', '/stream/png.js');
 const cfg = JSON.parse(new URL(self.location.href).searchParams.get('cfg') || '{}');       // where the bundles are (stream/register.js)
 let cat = null, fia = null; const stores = new Map(), sources = new Map();
 const storeOf = url => { if (!stores.has(url)) stores.set(url, new ZipStore(url)); return stores.get(url); };
@@ -20,8 +20,7 @@ async function metas() {                                          // a source wh
 async function pick(id) { const all = await metas(), f = id ? all.find(x => x.m.id === id) : all[0]; if (!f) throw new Error(`unknown vegetation source "${id || ''}"`); return f.s; }
 async function landSource(id) { const all = await metas(), f = id ? all.find(x => x.m.id === id && x.m.land) : all.filter(x => x.m.land).sort((a, b) => a.m.id < b.m.id ? -1 : 1)[0]; return f && f.s; }
 async function png(px) {
-  if (!px) return new Response(null, { status: 204 }); const n = Math.sqrt(px.length), c = new OffscreenCanvas(n, n); c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer, px.byteOffset, px.byteLength), n, n), 0, 0);
-  return new Response(await c.convertToBlob({ type: 'image/png' }), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
+  if (!px) return new Response(null, { status: 204 }); return new Response(await encodePng(px, Math.sqrt(px.length)), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
 }
 async function meta() {
   cat = null; const there = await bundles(); if (!there.length) return json({ error: 'no layer of Forest Explorer was found at ' + (cfg.list || 'the given addresses') + ' (is the project published, with its raw data linked?)' }, 404);
