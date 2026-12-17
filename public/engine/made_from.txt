@@ -1,1 +1,1 @@
-the Pan repository at ; parameter set gafl_hbad4p_h33s2_k02.yaml
+the Pan repository at 813bcd1 2026-12-17; parameter set gafl_hbad4p_h33s2_k02.yaml

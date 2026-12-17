@@ -20,9 +20,12 @@ window.FE_READY = (async () => {
     const t = setTimeout(() => { if (sessionStorage.getItem('fe_sw')) no(new Error('the service worker did not start')); else { sessionStorage.setItem('fe_sw', '1'); location.reload(); } }, 4000);
     sw.addEventListener('controllerchange', () => { if (is()) { clearTimeout(t); ok(); } });
   });
+  for (const [rel, href] of [['manifest', 'manifest.webmanifest'], ['icon', 'icons/icon-192.png'], ['apple-touch-icon', 'icons/icon-192.png']]) { const l = document.createElement('link'); l.rel = rel; l.href = href; document.head.appendChild(l); }      // the page can be installed as an app
   sessionStorage.removeItem('fe_sw'); document.documentElement.classList.add('fe-stream');
   const css = document.createElement('style'); css.textContent = '.fe-stream:not(.fe-engine) #planpanel, .fe-stream:not(.fe-engine) #stSim { display: none !important; }'; document.head.appendChild(css);      // (fe-engine: app.js, where the data and the site have what a run needs)
   simulations(new URL(mine).search);
+  // what the page was made of at its first visit went past the worker: asked again through it, so that the worker keeps it for a visit without network
+  setTimeout(() => { const here = new URL('./', document.baseURI).href; for (const u of new Set([here + 'index.html', ...performance.getEntriesByType('resource').map(e => e.name).filter(n => n.startsWith(here) && /\.(js|css|png|webmanifest|json)(\?|$)/.test(n))])) fetch(u).catch(() => {}); }, 4000);
   return c;
 })();
 /* What an engine answers (a run, its progress, parameter sets, the climate of an area, the harvest rules) is answered by a background thread of the

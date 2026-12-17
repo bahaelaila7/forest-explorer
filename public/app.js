@@ -38,6 +38,7 @@ async function boot() {
   list.forEach(a => attrs[a.name] = a);
   curAttr = meta.default_attr;
   RUNS = !streamed() || !!(meta.pan && meta.pan.available); if (streamed() && RUNS) document.documentElement.classList.add('fe-engine');
+  if (!RUNS) { const n = document.createElement('div'); n.id = 'noSim'; n.className = 'hint'; n.style.cssText = 'margin:8px 0;padding:8px 10px;border:1px solid #d9972b;border-radius:6px'; n.textContent = (meta.pan && meta.pan.message) || 'Simulations are off: this site carries no simulation engine.'; el('draw').closest('details, section, div').before(n); }
   if (streamed() && !meta.stand_maps) el('showAttr').checked = true;      // streamed, the page starts with something on the map: the stands (stands.js standMaps), or without any the source's own map
 
   const sel = el('attr');
