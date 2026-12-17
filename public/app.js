@@ -37,6 +37,7 @@ async function boot() {
   const list = await fetch('/api/attrs').then(r=>r.json());
   list.forEach(a => attrs[a.name] = a);
   curAttr = meta.default_attr;
+  if (streamed()) el('showAttr').checked = true;                  // streamed, the page may hold nothing but this map: it starts switched on
 
   const sel = el('attr');
   list.forEach(a => {
