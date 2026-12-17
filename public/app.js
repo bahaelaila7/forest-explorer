@@ -712,16 +712,20 @@ async function runSim(){
   PanUI.showWarnings(null);
   el('runSim').disabled=true;
   el('simprog').style.display='block'; el('simprogbar').style.width='4%'; el('simprogtxt').textContent='starting…';
+  let asking=false, heard=Date.now();                         // one question at a time; a run that stops answering is said
   const poll=setInterval(async()=>{
+    if(asking){ if(Date.now()-heard>20000) el('simprogtxt').textContent='the simulation has not answered for '+Math.round((Date.now()-heard)/1000)+' s: if this stays, reload the page'; return; }
+    asking=true;
     try{
-      const p=await fetch('/api/simprogress').then(r=>r.json());
+      const p=await fetch('/api/simprogress').then(r=>r.json()); heard=Date.now();
       if(p && p.total>0){
-        const pct=Math.min(100,Math.max(4,Math.round(100*p.done/p.total)));
+        const pct=Math.min(100,Math.max(4,Math.round(100*p.done/p.total))), w=p.wait;      // wait: what the oldest polygon under way has waited for, once long
         el('simprogbar').style.width=pct+'%';
-        el('simprogtxt').textContent = p.done===0 ? `${p.total} plots — first run is compiling FVS…`
-                                                   : `${p.done} / ${p.total} plots`;
+        el('simprogtxt').textContent = (p.done===0 ? `${p.total} plots — first run is compiling FVS…`
+                                                   : `${p.done} / ${p.total} plots`)
+          + (w ? ` — waiting ${w.s} s ${w.what==='engine' ? 'for the engine on' : 'for the data of'} ${w.stand<0 ? 'patch '+(-w.stand) : 'stand '+w.stand}` : '');
       }
-    }catch(_){}
+    }catch(_){} finally { asking=false; }
   }, 400);
   try{
     let res, d;
