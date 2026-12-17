@@ -121,6 +121,9 @@ with sync_playwright() as p:
     check('still no county file loaded', not county_files, county_files)
     shown = lambda: pg.evaluate("[document.getElementById('stArea').value, map.getSource('stands').type, !!map.getSource('stands-ov'), !!map.getLayer('stands-fill')]"); ALL = ['tiles', 'vector', True, True]
     full = {f['properties']['stand_id']: f['geometry'] for f in json.load(open(os.path.join(DATA, '12001.geojson')))['features']}
+    lum = pg.evaluate('''() => { const L = c => { const v = c.match(/[\\d.]+/g).slice(0, 3).map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+      const bg = L(getComputedStyle(document.querySelector('.maplibregl-popup-content')).backgroundColor); return ['.maplibregl-popup-close-button', '.stpop td'].map(q => { const f = L(getComputedStyle(document.querySelector(q)).color); return (Math.max(f, bg) + 0.05) / (Math.min(f, bg) + 0.05); }); }''')
+    check('the popup\'s × and its labels can be read on its background (contrast at least 4.5)', min(lum) >= 4.5, [round(x, 1) for x in lum]); pg.screenshot(path=os.environ.get('POPUP_SHOT', '/tmp/popup.png'))
     pg.click('#stSim'); pg.wait_for_function(f"aoiStandIds.length === 1 && aoiStandIds[0] === {ID}", timeout=30000); time.sleep(1.0)
     aoi = pg.evaluate("[aoiParts.length, JSON.stringify(aoiParts[0])]")
     check('"Simulate this stand": its county\'s file alone is read, the stand is handed on with its whole outline, and the stands of all counties stay on the map', county_files == ['12001.geojson'] and aoi[0] == 1 and json.loads(aoi[1]) == full[ID] and shown() == ALL, f'{county_files} {aoi[0]} {shown()}')
