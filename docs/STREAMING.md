@@ -37,6 +37,8 @@ The page names no layer. It lists the zips at the place it is given and reads th
 **Data to Science.** Make `preview.tif` (a small picture of the basal area, kept beside the bundles), then run `scripts/stream/upload_d2s.py $OUT` in your own terminal (its head says how). Start with one small bundle (`--only aes-baker-2025_v2026-12-17.zip`) to see that the site takes it. Then Manage STAC on the project's page: tick "Include raw data" on the item (without it the zips are not copied to the public bucket), choose a licence, look at the contact name and email it would publish, Publish. (Done 2026-12-17 with Baker County: in the bucket at once, the page read it.) Open the page with `?project=<the project's id>` (the long code in the project's address), or write `{"mode": "stream", "project": "<id>"}` in `public/data.json`.
 After a new version: upload it (the same command sends only what is not there). Then, on the project's Manage STAC page, "Include raw data" ticked, press Update Catalog: by the site's code it copies the files not yet in the bucket.
 
+**The page itself on GitHub Pages** (or any static https site, in a folder of it too): `bash scripts/stream/make_site.sh <project id> <empty folder>` writes the page's 28 files (1.4 MB, its settings pointing at the project, `.nojekyll`). Commit that folder to a repository and switch Pages on for its branch (Settings, Pages). A new version of a LAYER needs nothing there; a new version of the PAGE is this again.
+
 **Any other host** that answers byte ranges to other origins: `{"mode": "stream", "list": "<address of an S3 listing>"}`, or without a listing `{"mode": "stream", "base": "<address>", "files": ["<zip>", ...]}`. Serve `public/` from any static site over https.
 
 ## Tests

@@ -1,7 +1,7 @@
 /* The service worker of the STREAMED Forest Explorer (data.json: "mode": "stream"): it answers the addresses that the server answers otherwise
    (/countystands/..., /tiles/..., /api/...) from files on a static host, read in pieces by byte range; which files there are it finds itself (stream/catalogue.js). The page is the same in both modes; with a
    server ("mode": "server") this worker is not registered. What needs an engine is not answered here: 501, with the reason. */
-importScripts('/stream/zipstore.js', '/stream/tiff.js', '/stream/engine.js', '/stream/fia.js', '/stream/catalogue.js', '/stream/png.js');
+importScripts('stream/zipstore.js', 'stream/tiff.js', 'stream/engine.js', 'stream/fia.js', 'stream/catalogue.js', 'stream/png.js');
 const cfg = JSON.parse(new URL(self.location.href).searchParams.get('cfg') || '{}');       // where the bundles are (stream/register.js)
 let cat = null, fia = null; const stores = new Map(), sources = new Map();
 const storeOf = url => { if (!stores.has(url)) stores.set(url, new ZipStore(url)); return stores.get(url); };

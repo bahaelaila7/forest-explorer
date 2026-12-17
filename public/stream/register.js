@@ -4,7 +4,7 @@
    does the same without a settings file; ?data=<file> names another settings file of this folder. */
 const D2S = 'https://data-to-science-opendata-bucket.s3.us-east-2.amazonaws.com/?list-type=2&prefix=d2s/ps2.d2s.org/projects/';
 window.FE_READY = (async () => {
-  const P = new URLSearchParams(location.search), q = P.get('data'), ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, asked = P.get('project'), file = '/' + (q && /^[\w.-]+\.json$/.test(q) ? q : 'data.json');
+  const P = new URLSearchParams(location.search), q = P.get('data'), ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, asked = P.get('project'), file = (q && /^[\w.-]+\.json$/.test(q) ? q : 'data.json');
   const c = asked ? { mode: 'stream', project: asked } : await fetch(file, { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
   if (c.project) { if (!ID.test(c.project)) throw new Error(`${c.project} is not the id of a project`); c.list = D2S + c.project + '/'; }
   window.FE_DATA = c; const sw = navigator.serviceWorker;
@@ -13,8 +13,9 @@ window.FE_READY = (async () => {
     return c;
   }
   if (!sw) throw new Error('the streamed version needs a service worker: open the page over https, or on localhost');
-  const mine = '/sw.js?cfg=' + encodeURIComponent(JSON.stringify({ list: c.list, files: c.files, base: c.base || location.origin })); await sw.register(mine, { scope: '/' }); await sw.ready;
-  const is = () => sw.controller && sw.controller.scriptURL.endsWith(mine);
+  // (the page may stand in a folder of a site, as on GitHub Pages: its own files are named from where it stands)
+  const mine = new URL('sw.js', document.baseURI).href + '?cfg=' + encodeURIComponent(JSON.stringify({ list: c.list, files: c.files, base: c.base || location.origin })); await sw.register(mine); await sw.ready;
+  const is = () => sw.controller && sw.controller.scriptURL === mine;
   if (!is()) await new Promise((ok, no) => {                        // (a hard reload passes by the worker: one plain reload brings it back)
     const t = setTimeout(() => { if (sessionStorage.getItem('fe_sw')) no(new Error('the service worker did not start')); else { sessionStorage.setItem('fe_sw', '1'); location.reload(); } }, 4000);
     sw.addEventListener('controllerchange', () => { if (is()) { clearTimeout(t); ok(); } });
