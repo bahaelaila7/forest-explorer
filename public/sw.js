@@ -88,7 +88,7 @@ const MINE = /^\/(countystands|proto|stands|api|tiles|landtiles|simimage)\/|^\/l
 const FOLDER = new URL('./', self.location.href).pathname;
 async function own(req) {
   const kept = await caches.open('fe-page'), key = new URL(req.url); key.search = '';
-  try { const r = await fetch(req); if (r.status === 200 && r.type === 'basic') await kept.put(key.href, r.clone()).catch(() => {}); return r; }
+  try { const r = await fetch(req.mode === 'navigate' ? req.url : req, { cache: 'no-cache' }); if (r.status === 200 && r.type === 'basic') await kept.put(key.href, r.clone()).catch(() => {}); return r; }
   catch (e) { const r = await kept.match(key.href) || (req.mode === 'navigate' && await kept.match(new URL('index.html', self.location.href).href, { ignoreSearch: true })); if (r) return r; throw e; }
 }
 self.addEventListener('install', () => self.skipWaiting());

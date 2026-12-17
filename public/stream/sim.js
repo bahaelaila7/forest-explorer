@@ -66,7 +66,7 @@ class Simulator {
   }
   async inventory(id) {                                              // a source of FIA plots (TreeMap): the CN of every raster id, and what the engine asks of a CN (build_trees.py `plots`)
     return this.once('inventory ' + id, async () => { const b = await this.treesOf(id), T = JSON.parse(await b.store.text('inventory.json')), enc = new TextEncoder(); if (!T.by_id) throw new Error(`the tree tables of "${id}" hold no inventory plots`);
-      return { cn: T.by_id, table: cn => { const d = T.donors[cn], plots = {}; for (const c of [cn, d]) if (c && T.plots[c]) plots[c] = T.plots[c]; return enc.encode(JSON.stringify({ format: 1, plots, donors: d ? { [cn]: d } : {} })); } }; });
+      return { cn: T.by_id, visit: T.visit || {}, table: cn => { const d = T.donors[cn], plots = {}; for (const c of [cn, d]) if (c && T.plots[c]) plots[c] = T.plots[c]; return enc.encode(JSON.stringify({ format: 1, plots, donors: d ? { [cn]: d } : {} })); } }; });
   }
   async tablesOf(id) { return this.once('tables of ' + id, async () => { const b = await this.treesOf(id); try { return JSON.parse(await b.store.text('tables.json')); } catch (e) { throw new Error(`HBAD4P starts from stand tables, and the tree file of "${id}" has none (${e.message})`); } }); }
   async sourceTrees(src, ids) {                                      // raster id -> cohort rows
@@ -90,7 +90,8 @@ class Simulator {
       for (const [r, c0, c1, o0] of runs) for (let c = c0, o = o0; c < c1; c++, o++) { const id = v[o]; if (id === nodata) continue; let a = acc.get(id); if (!a) acc.set(id, a = { n: 0, x: 0, y: 0, l4: new Map() }); a.n++; a.x += c + 0.5; a.y += r + 0.5; if (e[o]) a.l4.set(e[o], (a.l4.get(e[o]) || 0) + 1); }
     });
     const inv = !units && !m.pan_only ? await this.inventory(src.id) : null, own = inv && plugin === 'hbad4p' ? await this.tablesOf(src.id) : null;      // (HBAD4P starts from stand tables: those of the plots' measured trees)
-    const pre = units ? 'aes:' : 'ae:', acres = new Map(), bank = units ? await src.units() : null, known = units ? null : (await src.plots()).by_id; let list = [...acc].filter(([id]) => units ? id >= 0 && id <= bank.units : known[id]).map(([id, a]) => ({ id, a, cn: inv ? inv.cn[id] : pre + id, ac: a.n * ACRES })).sort((p, q) => q.ac - p.ac || p.id - q.id); for (const x of list) acres.set(x.cn, x.ac);
+    const lost = id => { throw new Error(`the tree file of "${src.id}" is not of this version of the map: it has no plot ${id}`); };
+    const pre = units ? 'aes:' : 'ae:', acres = new Map(), bank = units ? await src.units() : null, known = units ? null : (await src.plots()).by_id; let list = [...acc].filter(([id]) => units ? id >= 0 && id <= bank.units : known[id]).map(([id, a]) => ({ id, a, cn: inv ? inv.cn[id] || lost(id) : pre + id, ac: a.n * ACRES })).sort((p, q) => q.ac - p.ac || p.id - q.id); for (const x of list) acres.set(x.cn, x.ac);
     const total = list.length; list = list.slice(0, cap); 
     const [sc, trees] = await Promise.all([this.siteClass(st.geometry), own ? new Map(list.map(x => [x.id, cohort(own.stands[x.cn])])) : inv ? null : this.sourceTrees(src, list.map(x => x.id))]), plots = await Promise.all(list.map(async ({ id, a, cn, ac }) => {
       const [lon, lat] = lonlat(ids.x0 + a.x / a.n * ids.res, ids.y0 - a.y / a.n * ids.res), top = Math.max(0, ...a.l4.values()), k = [...a.l4.keys()].find(q => a.l4.get(q) === top), p = { cn, acres: ac, l4: k ? P.l4[k - 1] : '', lon, lat, soil: await this.soil(lon, lat), ...(trees ? { cohorts: trees.get(id) } : {}) };
@@ -101,8 +102,10 @@ class Simulator {
   /* ---- the engine ---- */
   async engine(plots, req, plugin, inv = null, measured = '') {                                 // -> per plot the metrics and tallies, the warnings, the harvest log (pan_simulate)
     const P = await this.parameters(req.params_id, plugin), r = await this.pool.run({ op: 'simulate', plugin, yaml_id: P.id, plots, plan: req.plan, climate: CLIMATE.includes(plugin) ? req.climate || null : null, seed: 1 }, await this.tables([...new Set(plots.map(p => p.l4).filter(Boolean))].sort(), inv && plots.map(p => p.cn), inv), P);
-    if (measured) r.warnings = r.warnings.map(w => w.startsWith(GENERATED) ? `initial vegetation: ${measured} (the measured trees of each FIA plot; ages read from diameters)` + w.slice(GENERATED.length) : w);
+    if (measured) r.warnings = r.warnings.map(w => w.startsWith(GENERATED) ? `initial vegetation: ${measured} (each FIA plot's trees as measured, in 1997 to 2022, standing for the ground in 2022 as TreeMap means them; ages read from diameters)` + w.slice(GENERATED.length).replace('state of', 'started in') : w);
     const out = new Map(), counts = {}; for (const p of plots) { const v = r.plots[p.cn]; if (!v) continue; counts[v.status] = (counts[v.status] || 0) + 1; if (v.status === 'ok') out.set(p.cn, v); }
+    const moved = inv ? plots.filter(p => inv.visit[p.cn] && out.has(p.cn)) : [], far = moved.map(p => Math.abs(inv.visit[p.cn][0] - inv.visit[p.cn][1])).sort((a, b) => a - b), ac = v => v.reduce((a, p) => a + p.acres, 0);
+    if (moved.length) r.warnings.push(`${moved.length} plots (${round(100 * ac(moved) / ac(plots), 1)} % of the area) start from another visit of the same plot, ${far[far.length >> 1]} years from TreeMap's at the median: the curated records lack that visit`);
     const bad = Object.entries(counts).filter(([k]) => k !== 'ok'), nbad = bad.reduce((a, [, v]) => a + v, 0), warnings = [...r.warnings];
     if (nbad) warnings.unshift(`${nbad} of ${plots.length} plots not simulated by Pan: ${bad.map(([k, v]) => v + ' ' + k).join(', ')} (out_of_region = the AOI location is outside the parameter set's ecoregions; no_data = no FIA cohorts and no donor)`);
     return { out, warnings, info: r.engine_info, bau: r.bau, sym: r.spsym };
@@ -123,8 +126,8 @@ class Simulator {
     const runs = new Array(n); let next = 0; const one = async () => { while (next < n) { const i = next++, st = b.stands[i], veg = st.vegetation || b.vegetation || 'treemap', own = veg !== 'treemap' && veg !== 'source'; if (own && st.id < 0) throw new Error(`polygon ${st.id} is not a delineated stand: it has no cohorts of its own (${veg})`);
       const o = byMap ? await this.owner(st.geometry) : null; if (!own && !src) src = this.source(b.source); const u = own ? await this.ownStand(st, map, o) : await this.ground(st, await src, o, MAX_PLOTS, plugin), r = u.plots.length ? await this.engine(u.plots, b, plugin, u.inv, u.measured) : { out: new Map(), warnings: [], bau: null, sym: {} }; runs[i] = { u, r }; this.progress.done++; } };
     await Promise.all(Array.from({ length: Math.min(n, 2 * this.pool.size) }, one)); const all = [], sums = [], area = u => [...u.acres.values()].reduce((a, v) => a + v, 0), totalAll = runs.reduce((a, { u }) => a + area(u), 0);
-    for (const { u, r } of runs) { if (r.info) info = r.info; for (const w of r.warnings) if (w.startsWith('Pan volumes')) { if (!warnings.includes(w)) warnings.push(w); } else notes.push([u.id, w]); }
-    summarise(warnings, details, notes);
+    for (const { u, r } of runs) { if (r.info) info = r.info; for (const w of r.warnings) if (w.startsWith('Pan volumes')) { if (!warnings.includes(w)) warnings.push(w); } else notes.push([u.id, w, area(u)]); }
+    summarise(warnings, details, notes, n, totalAll);
     const none = []; for (const { u, r } of runs) {
       const units = [...r.out].map(([cn, v]) => [v, u.acres.get(cn), r.sym]); all.push(...units); if (!units.length) none.push(u); const [ncyc, cycles] = series(units, b.plan.period), mapv = {};
       for (const [k, [f]] of Object.entries(SIM)) mapv[k] = Array.from({ length: ncyc }, (_, i) => { let s = 0, d = 0; for (const [v, a] of units) { const q = v.metrics[i], x = q ? num(q[f]) : NaN; if (!isNaN(x)) { s += x * a; d += a; } } return d > 0 ? s / d : NaN; });
@@ -158,9 +161,11 @@ class Simulator {
 }
 const wantsOwner = plan => (plan.actions || []).some(a => (a.kind === 'rx_harvest' || a.kind === 'bau_harvest') && a.owner === 'map');
 /* the notes of many stands, one line a kind of note (_summarise_stand_notes!) */
-function summarise(warnings, details, notes) {
-  const kinds = new Map(); for (const [id, x] of notes) { details.push(`stand ${id}: ${x}`); const k = x.replace(/[\d.]+/g, '#'); if (!kinds.has(k)) kinds.set(k, []); kinds.get(k).push([id, x]); }
-  for (const v of kinds.values()) warnings.push(v.length === 1 ? `stand ${v[0][0]}: ${v[0][1]}` : `${v.length} stands: ${v[0][1]} (see details)`);
+function summarise(warnings, details, notes, nstands, total) {
+  const kinds = new Map(), given = new Set(); let uses = 0, acres = 0;
+  for (const [id, x, ac] of notes) { details.push(`stand ${id}: ${x}`); const m = /^(\d+) plots \(([\d.]+) % of the area\) have no curated FIA cohorts/.exec(x); if (m) { given.add(id); uses += +m[1]; acres += ac * m[2] / 100; continue; } const k = x.replace(/[\d.]+/g, '#'); if (!kinds.has(k)) kinds.set(k, []); kinds.get(k).push([id, x]); }
+  if (given.size) warnings.push(`${given.size} of ${nstands} stands include FIA plots without curated cohorts (mostly pre-2008 visits; ${uses} plot-uses, ${(100 * acres / Math.max(total, 1e-9)).toFixed(1)} % of the selected area): their vegetation comes from TreeMap donor plots of the same forest type`);
+  for (const v of kinds.values()) warnings.push(v.length === 1 ? `stand ${v[0][0]}: ${v[0][1]}` : `${v.length} stands, the first of them: ${v[0][1]} (see details)`);
 }
 /* the area's totals by cycle and its trees by species and 2-inch class (_series) */
 function series(units, period) {

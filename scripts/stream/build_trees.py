@@ -52,10 +52,11 @@ def main(argv):
                 T["plots"][c] = t["plots"][c]; filled += 1; d = None if ok(t, c) else t["donors"][c]; T["donors"].pop(c, None)
                 if d: T["donors"][c] = d; T["plots"][d] = T["plots"][d] if ok(T, d) else t["plots"][d]
         print(filled, "plots filled from a further table"); by, b = cns_of(*argv[2:4]); lost = [c for c in by.values() if not starts(T, c)]; assert not lost, (len(lost), "plots of the source have no trees in the table", lost[:3]); used = set(by.values()) | {T["donors"][c] for c in by.values() if c in T["donors"]}
-        tmp = tempfile.mkdtemp(prefix="trees_"); p = os.path.join(tmp, "inventory.json"); json.dump(dict(by_id=by, plots={c: T["plots"][c] for c in sorted(used) if c in T["plots"]}, donors={c: d for c, d in T["donors"].items() if c in used}), open(p, "w"), separators=(",", ":")); more = []
+        tmp = tempfile.mkdtemp(prefix="trees_"); more = []
         if len(argv) > 5:
-            G = json.load(open(argv[5])); assert G["fields"] == ["sym", "age", "tph", "qmd_cm", "ht_m", "cr"], G["fields"]; assert set(by.values()) <= set(G["stands"]), "a plot without a stand table"; q = os.path.join(tmp, "tables.json")
+            G = json.load(open(argv[5])); T["visit"] = {c: [G["records"][c]["year"], int(T["plots"][c]["measdate"][:4])] for c in sorted(set(by.values())) if ok(T, c) and int(T["plots"][c]["measdate"][:4]) != G["records"][c]["year"]}; print(len(T["visit"]), "plots start from another visit"); assert G["fields"] == ["sym", "age", "tph", "qmd_cm", "ht_m", "cr"], G["fields"]; assert set(by.values()) <= set(G["stands"]), "a plot without a stand table"; q = os.path.join(tmp, "tables.json")
             json.dump({k: {c: G[k].get(c) for c in sorted(set(by.values()))} for k in ("stands", "records")}, open(q, "w"), separators=(",", ":")); more = [("tables.json", q, True)]
+        p = os.path.join(tmp, "inventory.json"); json.dump(dict(by_id=by, visit=T.get("visit", {}), plots={c: T["plots"][c] for c in sorted(used) if c in T["plots"]}, donors={c: d for c, d in T["donors"].items() if c in used}), open(p, "w"), separators=(",", ":"))
         pack(argv[4], dict(id="trees-" + b["id"], type="trees", **{"for": b["id"]}, title="Inventory plots of: " + b["title"], order=int(os.environ.get("ORDER", 100))), [("inventory.json", p, True)] + more); shutil.rmtree(tmp); return
     order = int(os.environ.get("ORDER", 100))
     if argv[0] == "source":
