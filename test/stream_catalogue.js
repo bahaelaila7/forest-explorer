@@ -8,5 +8,6 @@ const storeOf = url => { const k = decodeURIComponent(new URL(url).pathname.slic
   console.warn = console.error = () => {}; const c = await catalogue({ list: 'http://h/?list-type=2&prefix=q' }, storeOf, get);
   check('the newest version of an id, over two pages of the list', c.length === 2 && c[1].id === 'one' && c[1].version === '2026-12-17b'); check('in the declared order', c[0].id === 'two');
   check('a zip of others, an unknown type and an unreadable file are passed over', !c.some(b => ['new'].includes(b.id)));
+  far['a.zip'] = B('map', '2026-12-17', { type: 'stands', order: 1, source: 'one' }); const l = await catalogue({ files: ['a.zip', 'b.zip', 'p/d&e.zip'], base: 'http://h/' }, storeOf, get); check('the source that the first stand map names leads the sources', l.filter(b => b.type === 'raster').map(b => b.id).join() === 'one,two'); far['a.zip'] = B('one', '2026-12-17');
   check('a list of files in place of a listing', (await catalogue({ files: ['a.zip'], base: 'http://h/' }, storeOf, get))[0].version === '2026-12-17'); process.exit(bad ? 1 : 0);
 })();

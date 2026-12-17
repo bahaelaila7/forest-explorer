@@ -37,7 +37,7 @@ async function boot() {
   const list = await fetch('/api/attrs').then(r=>r.json());
   list.forEach(a => attrs[a.name] = a);
   curAttr = meta.default_attr;
-  if (streamed()) el('showAttr').checked = true;                  // streamed, the page may hold nothing but this map: it starts switched on
+  if (streamed() && !meta.stand_maps) el('showAttr').checked = true;      // streamed, the page starts with something on the map: the stands (stands.js standMaps), or without any the source's own map
 
   const sel = el('attr');
   list.forEach(a => {
@@ -52,7 +52,7 @@ async function boot() {
   fill('source', meta.sources);
   SOURCES = meta.sources||[];
   [...el('source').options].forEach((o,i)=>{ if(SOURCES[i]&&SOURCES[i].raster) o.textContent += ' — wall to wall (new)'; });
-  el('source').addEventListener('change', e => setDataSource(e.target.value));
+  el('source').addEventListener('change', e => setDataSource(e.target.value)); offerAttrs(sourceInfo());
   if (SOURCES.some(s => s.land)) {
     el('bareRow').hidden = false; el('bareHint').hidden = false; el('showBare').onchange = () => updateBare();
     el('convRow').hidden = false; el('convHint').hidden = false; el('showConv').onchange = () => updateBare();
@@ -193,12 +193,13 @@ function updateBare(layer = true){                              // layer false: 
   if (layer) { setBareVisible(el('showBare').checked, landSrc.id); setConvVisible(el('showConv').checked, landSrc.id); }
 }
 const REASON_COLORS = {1:'#4d4d4d', 2:'#f48fb1', 3:'#c2185b', 4:'#dce775', 5:'#fdd835', 6:'#8d6e63', 7:'#bdbdbd', 8:'#7e57c2', 9:'#00bcd4'};    // as the server's REASON_RGBA
+const offerAttrs = info => { [...el('attr').options].forEach(o => { o.disabled = !!info.attrs && !info.attrs.includes(o.value); }); };   // a statistics source holds some attributes only
 function setDataSource(id){
   const next = (SOURCES[0] && id === SOURCES[0].id) ? '' : id;
   if (next === dataSource) return;
   dataSource = next; const info = sourceInfo();
   if (typeof clearScenarios === 'function') clearScenarios();
-  [...el('attr').options].forEach(o => { o.disabled = !!info.attrs && !info.attrs.includes(o.value); });   // a statistics source holds some attributes only
+  offerAttrs(info);
   if (info.attrs && !info.attrs.includes(curAttr)) { curAttr = info.attrs.includes('balive') ? 'balive' : info.attrs[0]; el('attr').value = curAttr; if (attrs[curAttr]) updateLegend(); }
   if (info.raster && !el('showAttr').checked) el('showAttr').checked = true;       // a new layer is chosen to be seen
   swapTiles(); if (!el('bareRow').hidden) updateBare();
@@ -355,6 +356,8 @@ function addStandParts(list){               // [[id, geometry], ...]
   for(const [id, g] of list){ if(aoiStandIds.includes(id)) continue; aoiParts.push(g); aoiStandIds[aoiParts.length - 1] = id; }
   scheduleAoi();
 }
+/* another stand map numbers its stands anew: the stands chosen on the one before stay as plain patches */
+function standPartsToPatches(){ if(aoiStandIds.some(id => id != null)){ aoiStandIds = aoiParts.map(() => null); scheduleAoi(); } }
 function removeStandPart(id){ const k = aoiStandIds.indexOf(id); if(k < 0) return; aoiParts.splice(k, 1); aoiStandIds.splice(k, 1); scheduleAoi(); }
 function clearStandParts(){                 // the stands leave, the patches stay
   aoiParts = aoiParts.filter((_, i) => aoiStandIds[i] == null); aoiStandIds = aoiParts.map(() => null); scheduleAoi();

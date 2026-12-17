@@ -8,6 +8,7 @@ The page reads its data in pieces from files on a static host; the browser does 
 | Bundle | Command (in `scripts/stream/`) | Size |
 |---|---|---|
 | stands of every county | `bundle_stands.sh` | 2.34 GB |
+| the same, cut on the generated vegetation (the page opens on it) | `bundle_stands.sh $D/fe_staging/stands_gaflj $OUT "$(cat stands_genveg.json)"` | 2.35 GB |
 | TreeMap 2022, Georgia and Florida | `ORDER=10 build_source.py treemap <treemap folder> $D/fe_units/gafl_2022/ids.tif $OUT` | 0.60 GB |
 | AlphaEarth map, measured stand tables | `ORDER=20 build_source.py source $D/fe_raster/gafl_2022 $OUT` | 0.39 GB |
 | AlphaEarth map, stand statistics | `ORDER=30 build_source.py source $D/fe_units/gafl_2022 $OUT` | 2.15 GB |
@@ -28,6 +29,7 @@ The page names no layer. It lists the zips at the place it is given and reads th
 - The file is called `<id>_v<version>.zip`. The version is the day it was made (`VERSION=2026-12-17b` for a second one of a day). Of one id the newest counts; remove the newest from the host and the one before shows again.
 - `type`: `raster` (a map to colour, to summarise an area on), `stands` (polygons by county and as tiles), `fia` (plots and trajectories), `prototypes` (any GeoJSON or picture layers; `proto/manifest.json` in it holds their titles, colours and fields).
 - `order`: the place in the list, the least first. `attributes`: the numbers a raster can be coloured by. `colors` (stands): numbers of the stands which the page does not know of itself, `{name, label, units, lo, hi}`.
+- **What the page opens on**: the first stand map (the least `order`), coloured by its vegetation, and the raster source that this stand map names as its `source` (the one its stands' numbers were read from). Without a stand map: the first raster. `about`: the stand map's own text in the panel.
 - **No change of the page is needed** for a new version, a new raster, a further stand map (a TreeMap one beside a generated one), a new number to colour by, or new prototype layers. A new TYPE of layer, or other members inside a known type, needs the page to learn it; a bundle of a type or format it does not know is passed over.
 
 ## 3. Try it here

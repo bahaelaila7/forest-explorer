@@ -24,9 +24,9 @@ async function png(px) {
 }
 async function meta() {
   cat = null; const there = await bundles(); if (!there.length) return json({ error: 'no layer of Forest Explorer was found at ' + (cfg.list || 'the given addresses') + ' (is the project published, with its raw data linked?)' }, 404);
-  const all = (await metas()).map(x => x.m), names = (await getAttrs()).map(a => a.name), edge = (k, f) => f(...all.map(m => (m.bounds || m.range)[k]));
+  const all = (await metas()).map(x => x.m), names = all.length && all[0].attrs ? all[0].attrs : (await getAttrs()).map(a => a.name), edge = (k, f) => f(...all.map(m => (m.bounds || m.range)[k]));
   const bounds = all.length ? { west: edge('west', Math.min), south: edge('south', Math.min), east: edge('east', Math.max), north: edge('north', Math.max) } : { west: -88.2, south: 24.2, east: -78.3, north: 35.4 };
-  return json({ default_attr: names.includes('carbon_l') ? 'carbon_l' : names[0], bounds, nplots_total: all.length ? all[0].plots || 0 : 0, sources: all, engines: [], pan: null });
+  return json({ default_attr: names.includes('carbon_l') ? 'carbon_l' : names.includes('balive') ? 'balive' : names[0], stand_maps: there.filter(b => b.type === 'stands').length, bounds, nplots_total: all.length ? all[0].plots || 0 : 0, sources: all, engines: [], pan: null });
 }
 /* an area of interest: the summary of a drawn polygon (JSON), or the polygons of an uploaded GeoJSON file in longitude and latitude */
 async function aoi(req) {
@@ -54,7 +54,7 @@ async function prototypes(name) {
 }
 /* the stand maps: /countystands/maps.json lists them; /countystands/<map's id>/<file>, or without the id the first one's */
 async function countyStands(map, file, req) {
-  const all = await bundles('stands'); if (!map && file === 'maps.json') return json(all.map(({ id, title, version, colors }) => ({ id, title, version, colors: colors || [] })));
+  const all = await bundles('stands'); if (!map && file === 'maps.json') return json(all.map(({ id, title, version, colors, about }) => ({ id, title, version, about, colors: colors || [] })));
   const b = map ? all.find(x => x.id === map) : all[0]; if (!b) return missing('no such stands in this data set'); const z = b.store;
   if (file.endsWith('.pmtiles')) {                                 // the tiled stands: the reader (pmtiles.js) asks for one range at a time
     const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get('Range') || ''); if (!m) return json({ error: 'read by byte range only' }, 400);

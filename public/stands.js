@@ -80,7 +80,7 @@ const StandsUI = (() => {
     if (S.color === 'BARE') { el.innerHTML = `<span class="stramp" style="background:linear-gradient(90deg,${BARE_RAMP.join(',')})"></span> share of the stand that is bare forest land (cleared in the last years, not converted): 0 to 1; grey = not read`; return; }
     if (S.color === 'OPEN22') { el.innerHTML = `<span class="stramp" style="background:linear-gradient(90deg,${BARE_RAMP.join(',')})"></span> share of the stand that is open in LANDFIRE's 2022 heights (2016's carried forward: mostly regrown since): 0 to 1; grey = not read`; return; }
     const u = { BALIVE: 'ft²/ac', STANDHT: 'ft', QMD: 'in', CANOPYPCT: '%', GEN_BA: 'ft²/ac', GEN_TPA: 'trees/ac', GEN_QMD: 'in', GEN_BA_SD: 'ft²/ac', AE_BA: 'ft²/ac', AE_TPA: 'trees/ac', AE_QMD: 'in', AE_SOFT: 'share' }[S.color] || (declared().find(c => c.name === S.color) || {}).units || '';
-    el.innerHTML = `<span class="stramp"></span> ${esc(S.color)} (${u}); grey = no TreeMap pixels (e.g. harvested)`;
+    el.innerHTML = `<span class="stramp"></span> ${esc($('stColor').selectedOptions[0] ? $('stColor').selectedOptions[0].textContent.trim() : S.color)} (${u}); grey = ${/^AE_/.test(S.color) ? 'no value' : 'no TreeMap pixels (e.g. harvested)'}`;
   }
   async function load() {
     if (isTiles()) { S.data = null; S.byId = new Map(); S.cent = null; return null; }       // nothing is loaded whole: the map asks for the tiles in view
@@ -278,10 +278,13 @@ const StandsUI = (() => {
   }
   function setArea(a, fit, show = false) {                       // show: turn the layer on when it is off (the select alone does not)
     if (!a) return;
-    S.area = a; S.data = null; $('stArea').value = a.id;            // (the stands already among the AOI's polygons stay: the AOI holds their outlines)
+    if ((a.pre || '') !== (S.area.pre || '')) standPartsToPatches();
+    S.area = a; S.data = null; $('stArea').value = a.id; about();   // (the stands already among the AOI's polygons stay: the AOI holds their outlines)
     if (S.on) { removeLayers(); toggle(true, fit); } else if (show) { $('stOn').checked = true; toggle(true, fit); }
   }
   /* every stand map's areas: all its counties as one tiled layer, then county by county. The first map's ids are plain, a further one's begin with its own */
+  const ABOUT = 'Stand polygons segmented from TreeMap 2022, SOLUS soils and AlphaEarth 2022/2025 embeddings, split by roads, water and parcel lines; recent clear-cuts (Hansen loss since 2017) form their own stands.';
+  const about = () => { const m = maps[S.area.nth || 0]; $('stAbout').textContent = (m && m.about) || ABOUT; };
   async function standMaps() {
     const get = u => fetch(u, { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null);
     if (streamed()) maps = await get('/countystands/maps.json') || [];
@@ -293,14 +296,18 @@ const StandsUI = (() => {
       for (const c of (ix && ix.counties) || []) AREAS.push({ ...of, id: of.pre + 'county:' + c.geoid, label: `${c.name} County, ${c.state}`, url: `${of.base}${c.geoid}.geojson`, bounds: c.bounds, state: c.state, stands: c.stands });
       if (ix && (ix.counties || []).length) $('stHere').hidden = false; $('stArea').innerHTML = areaOptions();
     }));
+    const first = AREAS.find(a => a.tiles && a.nth === 0);
+    if (streamed() && first && !S.on) {                              // the streamed page starts with the first stand map, coloured by its vegetation
+      if ((first.rec.means || []).includes('AE_BA')) { S.color = 'AE_BA'; $('stColor').value = 'AE_BA'; }
+      const go = () => setArea(first, false, true); if (map.isStyleLoaded()) go(); else map.once('idle', go);
+    }
   }
   function init() {
     const host = document.getElementById('fiaGrp'); if (!host) return;
     const g = document.createElement('details'); g.className = 'grp fia'; g.id = 'stGrp';
     g.innerHTML = `<summary><h2>Stands — delineated (prototype)</h2>
       <label class="fswitch" title="Show delineated stand polygons"><input type="checkbox" id="stOn" role="switch" aria-label="Show stands layer"><span></span></label></summary>
-      <div class="fbody"><div class="hint">Stand polygons segmented from TreeMap 2022, SOLUS soils and AlphaEarth 2022/2025 embeddings, split by roads,
-      water and parcel lines; recent clear-cuts (Hansen loss since 2017) form their own stands. Click a stand for its attributes; <b>Simulate this
+      <div class="fbody"><div class="hint"><span id="stAbout">${esc(ABOUT)}</span> Click a stand for its attributes; <b>Simulate this
       stand</b> makes it the AOI. Where a region's stands are there county by county (a stand never crosses a county line), choose the county under <b>Area</b>, or move the map and press <b>County at the map centre</b>; one county is shown at a time. <b>All counties (tiles)</b>, where it is offered, shows every county at once: only the tiles in view are read; to simulate or select a stand, its county is loaded.</div>
       <div class="hint"><b>Several stands:</b> <b>Shift-click</b> (or Ctrl / ⌘-click) each stand to add it to the area of interest, and again to remove it — up to ${MAX_SEL} polygons,
       stands of several counties and drawn patches together; each is simulated on its own. Under <b>Area of interest</b>, <b>Click adds stands</b> makes a plain click do the same, and <b>Select stands in polygon</b> adds every stand inside a drawn polygon.</div>

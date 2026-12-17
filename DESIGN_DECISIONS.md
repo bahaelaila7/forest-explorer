@@ -171,3 +171,5 @@ So that new data do not need a new page. DD19's settings listed every bundle by 
 - Why inside each zip and not one list for all: Data to Science gives every file another name in the public bucket, so a list could not name the files; and one more file would have to be kept in step with the rest.
 - Several stand maps stand side by side (`/countystands/maps.json`, `/countystands/<id>/...`); with a server the one map is as before.
 - Needs the page still: a new TYPE of layer.
+
+**DD21, later the same day:** the streamed page opens on the Georgia and Florida stand map cut on the generated vegetation, all counties as tiles, coloured by its basal area, with the data source that map names (`source` in its `bundle.json`). That source is `ae-gafl-2022`: the stands' numbers were read from its measured tables (60 stands each of Baker, FL and Charlton, GA: 1 ft²/ac apart in the median; against the statistics source `aes-gafl-2022` 6 to 7). The raster itself starts off, under the stands. With two stand maps the stands chosen on one become plain patches when the other is shown: the two number their stands alike.

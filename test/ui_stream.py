@@ -42,8 +42,10 @@ with sync_playwright() as p:
             c = pg.evaluate("[map.getCenter().lng, map.getCenter().lat, map.getZoom()]")
             if abs(c[0] - lng) < 1e-6 and abs(c[2] - zoom) < 1e-6: return
     t0 = time.time(); pg.goto('http://127.0.0.1:9110/index.html?data=data.local.json'); pg.wait_for_function("typeof map !== 'undefined' && !!map && !!document.getElementById('stArea')", timeout=60000); pg.wait_for_function("!document.getElementById('stHere').hidden", timeout=30000); time.sleep(2)
-    n, m = get('/api/meta'); check('the page starts with no server: its sources come from the bundles', n == 200 and [s['id'] for s in m['sources']] == ['treemap2022', 'ae-gafl-2022', 'aes-gafl-2022', 'aes-baker-2025'], f'{time.time() - t0:.1f} s; {[s["id"] for s in m["sources"]]}')
+    n, m = get('/api/meta'); check('the page starts with no server: its sources come from the bundles', n == 200 and [s['id'] for s in m['sources']] == ['ae-gafl-2022', 'treemap2022', 'aes-gafl-2022', 'aes-baker-2025'], f'{time.time() - t0:.1f} s; {[s["id"] for s in m["sources"]]}')
     print('     status line:', pg.inner_text('#status')); shot('start')
+    pg.wait_for_function("map.getLayer('stands-ov-fill') && map.queryRenderedFeatures({layers: ['stands-ov-fill']}).length > 100", timeout=60000); d = pg.evaluate("[document.getElementById('stArea').selectedOptions[0].textContent, document.getElementById('stColor').value, document.getElementById('source').value, document.getElementById('stAbout').textContent, document.getElementById('showAttr').checked, document.getElementById('attr').value, document.getElementById('stOn').checked]")
+    check('it opens on the first stand map, coloured by its vegetation, with the source that goes with it', 'generated vegetation' in d[0] and d[1] == 'AE_BA' and d[2] == 'ae-gafl-2022' and 'no TreeMap' in d[3] and not d[4] and d[5] == 'carbon_l' and d[6], d); time.sleep(1); shot('opening')
     # the stands
     pg.evaluate("document.getElementById('accLayers').open = true; document.getElementById('stGrp').open = true; null"); pg.select_option('#stArea', 'tiles'); pg.evaluate("(() => { const e = document.getElementById('stOn'); e.checked = true; e.dispatchEvent(new Event('change')); })()")
     pg.wait_for_function("!!map.getLayer('stands-fill')", timeout=30000); time.sleep(1); go(-82.38, 30.26, 12); pg.wait_for_function("map.queryRenderedFeatures({layers: ['stands-fill']}).length > 50", timeout=60000)
@@ -56,9 +58,9 @@ with sync_playwright() as p:
     for src in ('treemap2022', 'ae-gafl-2022', 'aes-gafl-2022'):
         pg.evaluate("s => { document.getElementById('source').value = s; document.getElementById('source').dispatchEvent(new Event('change')); const e = document.getElementById('showAttr'); if (!e.checked) { e.checked = true; e.dispatchEvent(new Event('change')); } }", src); time.sleep(0.5); k = len(asked); go(-82.38, 30.26, 11); pg.wait_for_function("map.areTilesLoaded()", timeout=60000)
         for _ in range(60):                                        # (a map counts as loaded before its first tile is asked for: wait for answers of this source)
-            if sum('/tiles/' in u and s == 200 and (src in u or src == 'treemap2022') for u, s in asked) > 4: break
+            if sum('/tiles/' in u and s == 200 and (src in u or src == 'ae-gafl-2022') for u, s in asked) > 4: break
             pg.wait_for_timeout(500)
-        st = [s for u, s in asked if '/tiles/' in u and (src in u or src == 'treemap2022')]; check(f'the map of {src} is drawn', len(st) > 4 and set(st) <= {200, 204} and 200 in st and not pg.evaluate("document.getElementById('status').textContent.includes('error')"), f'{len(st)} tiles'); asked.clear(); shot('map_' + src)
+        st = [s for u, s in asked if '/tiles/' in u and (src in u or src == 'ae-gafl-2022')]; check(f'the map of {src} is drawn', len(st) > 4 and set(st) <= {200, 204} and 200 in st and not pg.evaluate("document.getElementById('status').textContent.includes('error')"), f'{len(st)} tiles'); asked.clear(); shot('map_' + src)
     pg.evaluate("(() => { const e = document.getElementById('showBare'); e.checked = true; e.dispatchEvent(new Event('change')); })()"); time.sleep(1); pg.wait_for_function("map.areTilesLoaded()", timeout=60000); time.sleep(1); shot('bare'); st = [s for u, s in asked if '/landtiles/' in u]; check('the bare forest land is drawn', st and set(st) <= {200, 204} and 200 in st, f'{len(st)} tiles')
     # an area
     for src in ('aes-gafl-2022', 'treemap2022'):

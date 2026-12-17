@@ -25,6 +25,8 @@ async function catalogue(cfg, storeOf, get = (u, o) => fetch(u, o)) {
     } catch (e) { console.error(`${url} could not be read and is left out:`, e); return null; }
   }));
   const best = new Map(); for (const b of all) if (b) { const o = best.get(b.id); if (!o || b.version > o.version || (b.version === o.version && b.url > o.url)) best.set(b.id, b); }
-  return [...best.values()].sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+  const out = [...best.values()].sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+  const lead = out.find(b => b.type === 'stands'), k = lead && lead.source ? out.findIndex(b => b.type === 'raster' && b.id === lead.source) : -1;      // the first stand map names the source of its stands' vegetation: that source leads the others
+  if (k > 0) out.unshift(...out.splice(k, 1)); return out;
 }
 if (typeof module !== 'undefined') module.exports = { catalogue };
