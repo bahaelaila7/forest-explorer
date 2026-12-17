@@ -49,9 +49,9 @@ const PanUI = (() => {
   function init(meta) {
     PAN.meta = meta.pan || { available: false, engines: [], message: 'This backend has no Pan engines.' };
     const avail = !!PAN.meta.available;
-    const list = [{ id: 'fvs', label: 'FVSjl', plugin: null, climate: false, enabled: true, detail: FVS_DETAIL }];
+    const list = meta.fvs === false ? [] : [{ id: 'fvs', label: 'FVSjl', plugin: null, climate: false, enabled: true, detail: FVS_DETAIL }];      // (false: the page runs without a server)
     (PAN.meta.engines || []).forEach(e => list.push({ ...e, enabled: avail && !e.coming }));
-    PAN.engines = list;
+    PAN.engines = list; if (list.length && !list.some(e => e.id === PAN.engine)) PAN.engine = (list.find(e => e.enabled) || list[0]).id;
     const sel = el('engine');
     sel.innerHTML = list.map(e => `<option value="${esc(e.id)}"${e.enabled ? '' : ' disabled'}
       title="${esc(e.coming ? 'Not available yet: not in Pan' : e.enabled ? e.label : (PAN.meta.message || 'Pan engines are unavailable on this backend'))}">${esc(e.label)}${e.id === 'pan-hbad4p' ? ' — new' : ''}${e.enabled || e.coming ? '' : ' (unavailable)'}</option>`).join('');
@@ -238,7 +238,7 @@ const PanUI = (() => {
   }
 
   function restore(s) {
-    const eng = s.engine && engineById(s.engine) ? s.engine : 'fvs';
+    const eng = s.engine && engineById(s.engine) ? s.engine : PAN.engines[0].id;
     PAN.engine = eng; el('engine').value = eng; updateSubline(); updateEngineInfo();
     PAN.climate = s.climate ? clone(s.climate) : null;
     const pr = s.params;

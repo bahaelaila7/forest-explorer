@@ -57,11 +57,14 @@ const BARE = hex(0xf57c00), CONVERTED = hex(0x9e9e9e), REASON = { 1: 0x4d4d4d, 2
 const LAND_NAMES = { 0: 'other ground (never forest by the layers, marsh, water)', 1: 'forest land with trees', 2: 'bare forest land: cleared, not converted', 3: 'converted: was forest or holds trees, now developed or farm land or a road' };
 /* ---- an area: its pixels by id. The polygon is filled as GDAL fills it: a pixel is inside when its centre is (even-odd), in the raster's own projection ---- */
 const ringsOf = g => g.type === 'Polygon' ? g.coordinates : g.type === 'MultiPolygon' ? g.coordinates.flat() : (() => { throw new Error('a polygon is needed, not a ' + g.type); })();
-async function tally(tif, geometry, maxPixels = 200e6) {
-  await tif.open(); const l = tif.levels[0], rings = ringsOf(geometry).map(r => r.map(p => { const [X, Y] = Albers.to(p[0], p[1]); return [(X - tif.x0) / tif.res, (tif.y0 - Y) / tif.res]; })), counts = new Map();
+async function spansOf(tif, geometry, maxPixels = 200e6) {            // -> { r0, r1, spans: by row the runs of columns inside }, or null where the area lies off the raster
+  await tif.open(); const l = tif.levels[0], rings = ringsOf(geometry).map(r => r.map(p => { const [X, Y] = Albers.to(p[0], p[1]); return [(X - tif.x0) / tif.res, (tif.y0 - Y) / tif.res]; }));
+  return fillRings(rings, l.width, l.height, maxPixels);
+}
+function fillRings(rings, width, height, maxPixels = Infinity) {
   let c0 = Infinity, c1 = -Infinity, r0 = Infinity, r1 = -Infinity; for (const r of rings) for (const [c, w] of r) { c0 = Math.min(c0, c); c1 = Math.max(c1, c); r0 = Math.min(r0, w); r1 = Math.max(r1, w); }
-  if (c1 < 0 || r1 < 0 || c0 >= l.width || r0 >= l.height) return counts;
-  c0 = Math.max(Math.floor(c0), 0); r0 = Math.max(Math.floor(r0), 0); c1 = Math.min(Math.ceil(c1), l.width - 1); r1 = Math.min(Math.ceil(r1), l.height - 1);
+  if (c1 < 0 || r1 < 0 || c0 >= width || r0 >= height) return null;
+  c0 = Math.max(Math.floor(c0), 0); r0 = Math.max(Math.floor(r0), 0); c1 = Math.min(Math.ceil(c1), width - 1); r1 = Math.min(Math.ceil(r1), height - 1);
   if ((c1 - c0 + 1) * (r1 - r0 + 1) > maxPixels) throw new Error(`AOI window ${c1 - c0 + 1}\u00d7${r1 - r0 + 1} exceeds ${maxPixels} px; refine AOI`);
   const spans = Array.from({ length: r1 - r0 + 1 }, () => []), cross = Array.from({ length: r1 - r0 + 1 }, () => []);
   for (const g of rings) for (let i = 0, j = g.length - 1; i < g.length; j = i++) {
@@ -69,6 +72,13 @@ async function tally(tif, geometry, maxPixels = 200e6) {
     for (let r = Math.max(Math.ceil(ya - 0.5), r0); r + 0.5 < yb && r <= r1; r++) if (r + 0.5 >= ya) cross[r - r0].push(xa + (r + 0.5 - ya) * (xb - xa) / (yb - ya));
   }
   cross.forEach((xs, k) => { xs.sort((a, b) => a - b); for (let i = 0; i + 1 < xs.length; i += 2) { const a = Math.max(Math.floor(xs[i] + 0.5), c0), b = Math.min(Math.floor(xs[i + 1] + 0.5), c1 + 1); if (b > a) spans[k].push([a, b]); } });
+  return { r0, r1, spans };
+}
+function fillMask(g, w, h, at) {                                     // 1 where a pixel's centre lies inside; at(lon, lat) -> [column, row]
+  const m = new Uint8Array(w * h), f = fillRings(ringsOf(g).map(r => r.map(p => at(p[0], p[1]))), w, h); if (f) f.spans.forEach((v, k) => { for (const [a, b] of v) m.fill(1, (f.r0 + k) * w + a, (f.r0 + k) * w + b); }); return m;
+}
+async function tally(tif, geometry) {
+  const counts = new Map(), cells = await spansOf(tif, geometry); if (!cells) return counts; const l = tif.levels[0], { r0, r1, spans } = cells;
   for (let ty = Math.floor(r0 / l.th); ty <= Math.floor(r1 / l.th); ty++) {
     const a = Math.max(ty * l.th, r0), b = Math.min((ty + 1) * l.th, r1 + 1), need = new Set();
     for (let r = a; r < b; r++) for (const [s, t] of spans[r - r0]) for (let tx = Math.floor(s / l.tw); tx <= Math.floor((t - 1) / l.tw); tx++) need.add(tx);
@@ -152,4 +162,4 @@ class Source {
     const U = await this.units(); return unitSummary(counts, U, async (a, b) => new Float32Array((await this.z.read('unit_means.f32', 4 * U.k * (a - 1), 4 * U.k * b - 1)).slice().buffer), geometry);
   }
 }
-if (typeof module !== 'undefined') { const t = require('./tiff.js'); globalThis.Tiff = t.Tiff; module.exports = { Albers, warpTile, valueAt, tally, plotSummary, unitSummary, Source, colour, ACRES }; }
+if (typeof module !== 'undefined') { const t = require('./tiff.js'); globalThis.Tiff = t.Tiff; module.exports = { Albers, HALF, NONE, bbox, round, spansOf, fillMask, warpTile, valueAt, tally, plotSummary, unitSummary, Source, colour, ACRES }; }

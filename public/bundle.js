@@ -64,7 +64,7 @@ const BundleUI = (() => {
     // 2. scenarios (re-upload embedded YAML -> fresh params_ids; dedupe identical texts)
     const byYaml = new Map(), made = [];
     for (const s of b.scenarios.slice(0, MAX_SCENARIOS)) {
-      const eng = (s.engine && PanUI.engineById(s.engine)) ? s.engine : 'fvs';
+      const eng = (s.engine && PanUI.engineById(s.engine)) ? s.engine : (PAN.engines[0] || { id: 'fvs' }).id; if (s.engine && eng !== s.engine) notes.push(`scenario “${s.name}”: the engine ${s.engine} is not here; ${PanUI.engineLabel(eng)} is set in its place`);
       if (s.engine && eng !== s.engine) notes.push(`scenario “${s.name}”: engine ${s.engine} is unknown here — using FVSjl`);
       const e = PanUI.engineById(eng);
       if (e && !e.enabled) notes.push(`scenario “${s.name}”: ${e.label} is unavailable on this backend`);

@@ -10,7 +10,7 @@ A member given after --gzip is compressed on its own and named NAME.gz (a whole 
 raw (a file that is itself read in pieces: .pmtiles, .tif). The same inputs give the same bytes. Written beside the target and moved into place."""
 import datetime, gzip, io, json, os, re, shutil, sys, zipfile
 
-WHEN = (2026, 1, 1, 0, 0, 0); TYPES = ("stands", "raster", "fia", "prototypes")
+WHEN = (2026, 1, 1, 0, 0, 0); TYPES = ("stands", "raster", "fia", "prototypes", "place", "trees")
 
 
 def add(z, name, path, squeeze):

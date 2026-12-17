@@ -9,7 +9,7 @@ const storeOf = url => { if (!stores.has(url)) stores.set(url, new ZipStore(url)
 const bundles = async type => { const all = await (cat || (cat = catalogue(cfg, storeOf).catch(e => { cat = null; throw e; }))); return type ? all.filter(b => b.type === type) : all; };
 const json = (o, status = 200) => new Response(typeof o === 'string' ? o : JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
 const missing = what => json({ error: what }, 404);
-const needsEngine = () => json({ error: 'this version of Forest Explorer reads its maps from afar and has no simulation engine yet' }, 501);
+const needsEngine = () => json({ error: 'this version of Forest Explorer has no such engine: it runs in the browser alone' }, 501);
 
 /* the numbers the maps can be coloured by: those the raster bundles declare, in their order */
 async function getAttrs() { const out = new Map(); for (const b of await bundles('raster')) for (const a of b.attributes || []) if (!out.has(a.name)) out.set(a.name, a); return [...out.values()]; }
@@ -26,7 +26,12 @@ async function meta() {
   cat = null; const there = await bundles(); if (!there.length) return json({ error: 'no layer of Forest Explorer was found at ' + (cfg.list || 'the given addresses') + ' (is the project published, with its raw data linked?)' }, 404);
   const all = (await metas()).map(x => x.m), names = all.length && all[0].attrs ? all[0].attrs : (await getAttrs()).map(a => a.name), edge = (k, f) => f(...all.map(m => (m.bounds || m.range)[k]));
   const bounds = all.length ? { west: edge('west', Math.min), south: edge('south', Math.min), east: edge('east', Math.max), north: edge('north', Math.max) } : { west: -88.2, south: 24.2, east: -78.3, north: 35.4 };
-  return json({ default_attr: names.includes('carbon_l') ? 'carbon_l' : names.includes('balive') ? 'balive' : names[0], stand_maps: there.filter(b => b.type === 'stands').length, bounds, nplots_total: all.length ? all[0].plots || 0 : 0, sources: all, engines: [], pan: null });
+  return json({ default_attr: names.includes('carbon_l') ? 'carbon_l' : names.includes('balive') ? 'balive' : names[0], stand_maps: there.filter(b => b.type === 'stands').length, bounds, nplots_total: all.length ? all[0].plots || 0 : 0, sources: all, engines: [], fvs: false, pan: await engines(there) });
+}
+/* the engines that run in the browser: the site says which it carries (engine/engines.json); they need the ground's data and tree tables among the bundles */
+async function engines(there) {
+  const has = t => there.some(b => b.type === t), r = await fetch(new URL('engine/engines.json', self.location.href).href, { cache: 'no-cache' }).catch(() => null); if (!r || !r.ok) return null; const list = await r.json().catch(() => []);
+  return list.length ? { available: has('place') && has('trees'), state: 'ready', engines: list, message: has('place') && has('trees') ? '' : 'the data set has no ground data or no tree tables: nothing can be simulated' } : null;
 }
 /* an area of interest: the summary of a drawn polygon (JSON), or the polygons of an uploaded GeoJSON file in longitude and latitude */
 async function aoi(req) {
@@ -76,7 +81,8 @@ async function answer(req, url) {
   if (p === '/landat') { const s = await landSource(url.searchParams.get('source')), lon = parseFloat(url.searchParams.get('lon')), lat = parseFloat(url.searchParams.get('lat')); if (!s) return missing('no source with forest-land classes'); if (!(Math.abs(lon) <= 180 && Math.abs(lat) <= 90)) return json({ error: 'lon and lat are numbers' }, 400); return json(await s.landAt(lon, lat)); }
   if (p === '/api/aoi') try { return await aoi(req); } catch (e) { return json({ error: e.message }, 400); }
   if ((m = /^\/api\/fiaplots\/(options|points|locate|trajectories)$/.exec(p))) try { return await fiaPlots(m[1], req, url); } catch (e) { return json({ error: e.message }, 400); }
-  if (p.startsWith('/api/') || p.startsWith('/simimage/')) return needsEngine();
+  if (p.startsWith('/simimage/')) return (await caches.match(self.location.origin + p)) || missing('this picture is no longer kept: run the scenario again');
+  if (p.startsWith('/api/')) return needsEngine();
   return null;
 }
 const MINE = /^\/(countystands|proto|stands|api|tiles|landtiles|simimage)\/|^\/landat$/;

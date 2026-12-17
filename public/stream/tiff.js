@@ -1,4 +1,4 @@
-/* Tiles of a cloud-optimised GeoTIFF read by byte range: one band, uint8 or uint32, deflate with or without horizontal differencing, its overviews
+/* Tiles of a cloud-optimised GeoTIFF read by byte range: one band, uint8, uint16 or uint32, deflate with or without horizontal differencing, its overviews
    inside the file. read(a, b) -> bytes a to b of the file. What scripts/stream/build_source.py writes; another kind of TIFF is refused, by name. */
 class Tiff {
   constructor(read, keep = 48) { this.read = read; this.keep = keep; this.tiles = new Map(); this.ready = null; this.head = null; }
@@ -22,7 +22,7 @@ class Tiff {
         tag[id] = type === 2 ? new TextDecoder().decode(raw).replace(/\0.*$/s, '') : Array.from({ length: count }, (_, k) => type === 1 ? raw[k] : type === 3 ? r.getUint16(2 * k, true) : type === 4 ? r.getUint32(4 * k, true) : type === 12 ? r.getFloat64(8 * k, true) : Number(r.getBigUint64(8 * k, true)));
       }
       const nx = big ? Number(d.getBigUint64(n * w, true)) : d.getUint32(n * w, true), bits = tag[258][0];
-      if (!tag[324] || ![8, 32946].includes(tag[259][0]) || ![8, 32].includes(bits) || (tag[277] || [1])[0] !== 1) throw new Error('a TIFF of another layout (tiles, deflate, one band of 8 or 32 bits are read)');
+      if (!tag[324] || ![8, 32946].includes(tag[259][0]) || ![8, 16, 32].includes(bits) || (tag[277] || [1])[0] !== 1) throw new Error('a TIFF of another layout (tiles, deflate, one band of 8, 16 or 32 bits are read)');
       levels.push({ width: tag[256][0], height: tag[257][0], tw: tag[322][0], th: tag[323][0], bits, predictor: (tag[317] || [1])[0], at: tag[324], bytes: tag[325], tag });
       at = nx;
     }
@@ -40,10 +40,10 @@ class Tiff {
   }
   async _tile(l, tx, ty) {
     const i = ty * l.across + tx, size = l.tw * l.th, n = l.bytes[i];
-    if (!n) return (l.bits === 8 ? new Uint8Array(size) : new Uint32Array(size)).fill(this.nodata || 0);
+    if (!n) return (l.bits === 8 ? new Uint8Array(size) : l.bits === 16 ? new Uint16Array(size) : new Uint32Array(size)).fill(this.nodata || 0);
     const raw = await this.read(l.at[i], l.at[i] + n - 1);
     const b = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
-    const out = l.bits === 8 ? b : new Uint32Array(b.buffer); if (out.length !== size) throw new Error(`a tile of ${out.length} pixels, ${size} expected`);
+    const out = l.bits === 8 ? b : l.bits === 16 ? new Uint16Array(b.buffer) : new Uint32Array(b.buffer); if (out.length !== size) throw new Error(`a tile of ${out.length} pixels, ${size} expected`);
     if (l.predictor === 2) for (let r = 0; r < l.th; r++) for (let c = 1, o = r * l.tw + 1; c < l.tw; c++, o++) out[o] += out[o - 1]; else if (l.predictor !== 1) throw new Error('a TIFF with another predictor');
     return out;
   }

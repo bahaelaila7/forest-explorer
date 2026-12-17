@@ -31,12 +31,13 @@ let map, attrs = {}, curAttr = 'carbon_l';
 const RASTER_SRC = 'treemap';
 
 /* the streamed version (data.json, stream/register.js): maps and summaries from a static host, answered by the service worker (sw.js) */
-const streamed = () => (window.FE_DATA || {}).mode === 'stream', NO_ENGINE = 'maps and summaries only: no simulation in this version yet';
+const streamed = () => (window.FE_DATA || {}).mode === 'stream', NO_ENGINE = 'maps and summaries only: no simulation here'; let RUNS = true;
 async function boot() {
   const meta = await fetch('/api/meta').then(r=>r.json()); if (meta.error) throw new Error(meta.error);
   const list = await fetch('/api/attrs').then(r=>r.json());
   list.forEach(a => attrs[a.name] = a);
   curAttr = meta.default_attr;
+  RUNS = !streamed() || !!(meta.pan && meta.pan.available); if (streamed() && RUNS) document.documentElement.classList.add('fe-engine');
   if (streamed() && !meta.stand_maps) el('showAttr').checked = true;      // streamed, the page starts with something on the map: the stands (stands.js standMaps), or without any the source's own map
 
   const sel = el('attr');
@@ -59,7 +60,7 @@ async function boot() {
     updateBare(false);
   }
   const src0=(meta.sources||[])[0], eng0=(meta.engines||[])[0];
-  el('subline').textContent = [src0&&src0.detail, streamed() ? NO_ENGINE : eng0&&('engine: '+eng0.name)].filter(Boolean).join(' · ');
+  el('subline').textContent = [src0&&src0.detail, !RUNS ? NO_ENGINE : eng0&&('engine: '+eng0.name)].filter(Boolean).join(' · ');
 
   const EMPTY = {type:'FeatureCollection',features:[]};
   map = new maplibregl.Map({
@@ -206,7 +207,7 @@ function setDataSource(id){
   if (info.pan_only && typeof PanUI !== 'undefined' && !PanUI.isPan()) {                            // stand tables, not FIA plots: the Pan engines
     const o = [...el('engine').options].find(x => x.value.startsWith('pan-') && !x.disabled); if (o) PanUI.setEngine(o.value, true);
   }
-  el('subline').textContent = [info.detail, streamed() ? NO_ENGINE : 'engine: ' + (el('engine').selectedOptions[0] ? el('engine').selectedOptions[0].textContent : '')].filter(Boolean).join(' · ');
+  el('subline').textContent = [info.detail, !RUNS ? NO_ENGINE : 'engine: ' + (el('engine').selectedOptions[0] ? el('engine').selectedOptions[0].textContent : '')].filter(Boolean).join(' · ');
   if (info.bounds && !currentAoiGeom) map.fitBounds([[info.bounds.west,info.bounds.south],[info.bounds.east,info.bounds.north]], {padding:30, duration:600});
   setStatus('data source: ' + (info.name || id) + (info.pan_only ? ' (Pan engines only)' : ''));
   if (currentAoiGeom) submitAoiUnion();                                              // the polygons stay; their summary and their vegetation are of the new source
@@ -704,6 +705,7 @@ function simRequest(){
     b.stands = aoiParts.map((g,i)=>({id:unitId(i), geometry:g, vegetation:partVeg(i)}));
     const kinds = new Set(b.stands.map(st => st.vegetation)); b.vegetation = kinds.size===1 ? [...kinds][0] : 'treemap';   // (the request's own: what a polygon without one would take)
   }
+  if(b.stands && StandsUI.map) b.stand_map = StandsUI.map();                // which stand map the stands' numbers are of (the streamed page has several)
   if(dataSource) b.source = dataSource;                                    // the source the polygons are read from
   return b;
 }
@@ -721,8 +723,8 @@ async function runSim(){
       if(p && p.total>0){
         const pct=Math.min(100,Math.max(4,Math.round(100*p.done/p.total)));
         el('simprogbar').style.width=pct+'%';
-        el('simprogtxt').textContent = p.done===0 ? `${p.total} plots — first run is compiling FVS…`
-                                                   : `${p.done} / ${p.total} plots`;
+        el('simprogtxt').textContent = p.done===0 ? (streamed() ? 'reading the trees and running the engine in this browser…' : `${p.total} plots — first run is compiling FVS…`)
+                                                   : `${p.done} / ${p.total} ${streamed() ? 'polygons' : 'plots'}`;
       }
     }catch(_){}
   }, 400);

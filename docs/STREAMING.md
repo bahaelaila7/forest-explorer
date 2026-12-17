@@ -43,6 +43,26 @@ After a new version: upload it (the same command sends only what is not there). 
 
 **Any other host** that answers byte ranges to other origins: `{"mode": "stream", "list": "<address of an S3 listing>"}`, or without a listing `{"mode": "stream", "base": "<address>", "files": ["<zip>", ...]}`. Serve `public/` from any static site over https.
 
+## 5. Simulations in the browser
+The page runs an engine itself when three things are there; without them it shows maps and summaries only.
+
+| What | Where | Made by |
+|---|---|---|
+| the engine (WebAssembly), its tables, parameter sets and samples | the site: `public/engine/` | the Pan repository's `wasm/build.sh`, then `scripts/stream/bring_engine.py` |
+| the ground: ecoregion, owner, site class, soil, climate, CO2 | a bundle of type `place` | `build_place.py LIKE.tif $OUT` (LIKE: a source's `ids.tif`) |
+| the trees of a raster source or of a stand map | a bundle of type `trees`; `for` names the source or the map | `build_trees.py source SOURCE_FOLDER $OUT`, `build_trees.py stands STANDS_FOLDER MAP_ID TITLE $OUT` |
+
+A stand of the map is read from the data source, micro-stand by micro-stand, as in the local Explorer; only under a source of *stand statistics* does it take
+its own tree table. So the large `trees-stands-...` bundles are needed for those sources alone.
+
+How a run goes: `stream/register.js` hands `/api/simulate`, `/api/pan/...`, `/api/rx_rules` to a background thread (`stream/sim_worker.js`). That thread
+(`stream/sim.js`) finds the trees and the ground of every polygon by the rules of `src/Server.jl`, gives the runs to up to eight threads of the engine
+(`stream/engine_worker.js`), and sums the answers as the server does. The pictures of an area's run are kept in the browser's cache, the last twelve runs.
+Nothing leaves the browser but the byte ranges it asks of the data.
+
+Differences from the local Explorer: no FVSjl, no HBAD 1 to 3; the ecoregion is read from a 30 m raster of EPA's polygons (the server asks the polygons
+themselves: they can differ within 30 m of a border); the soil is kept to 0.0001 of volume.
+
 ## Tests
 - `node test/stream_catalogue.js`: which bundles the page takes (versions, strangers, unknown types).
 - `node test/stream_png.js OUT.png`: the tiles' PNG writer (no canvas: browsers guarding against fingerprinting scramble it in a worker).
@@ -50,3 +70,4 @@ After a new version: upload it (the same command sends only what is not there). 
 - `node test/stream_zipstore.js <url of a zip> <folder> <names>`: pieces of members, byte for byte.
 - `julia --project=. --threads=1 test/stream_reference.jl REF`, then `node test/stream_engine.js REF http://127.0.0.1:9009/`: the browser's answers against the server's functions.
 - `test/ui_stream.py <bundles folder> [shots]`: the real page in headless Chromium.
+- `node test/stream_sim.js http://127.0.0.1:9009 <workspace> 12003 13049`: the trees, the ground and the sums of a run against the files they were made from, without the engine.

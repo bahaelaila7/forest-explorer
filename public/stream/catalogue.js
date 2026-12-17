@@ -2,7 +2,7 @@
    {"format": 1, "id", "version", "type": "stands" | "raster" | "fia" | "prototypes", "title", "order", ...}. Of one id the newest version counts.
    A zip without that member is not ours and is passed over, as is one of a type or a format this page does not know (said on the console).
    cfg.list: the address of an S3 listing (the public bucket of Data to Science, or the stand-in range_server.py); or cfg.files: the zips' addresses. */
-const KNOWN = ['stands', 'raster', 'fia', 'prototypes'];
+const KNOWN = ['stands', 'raster', 'fia', 'prototypes', 'place', 'trees'];
 async function zipsOf(cfg, get) {
   if (cfg.files) return cfg.files.map(f => new URL(f, cfg.base).href);
   const out = []; let next = null;

@@ -365,5 +365,5 @@ const StandsUI = (() => {
     }
     await shiftAdd(standId);
   }
-  return { init, refreshPick, showSim, clearSim, isSim: () => S.simOn, addFromProto, addKey };
+  return { init, refreshPick, showSim, clearSim, isSim: () => S.simOn, map: () => S.area.map || null, addFromProto, addKey };
 })();
