@@ -140,6 +140,12 @@ with sync_playwright() as p:
     click(*AT); pg.wait_for_selector('.stpop', timeout=10000); county_pop = popup()
     check('the popup of the tiles\' stand is the popup of the county layer\'s stand of that id, row for row', county_pop == tile_pop and len(tile_pop[1]) >= 8, f'{county_pop}\n{tile_pop}')
 
+    # a slow county and a quick change of mind: the first file comes last and must not be used
+    pg.evaluate("clearAoi()")
+    pg.evaluate("() => { window._f = window.fetch; let n = 0; window.fetch = async (u, o) => { const r = await window._f(u, o); if (String(u).includes('12001.geojson') && !n++) await new Promise(k => setTimeout(k, 2500)); return r; }; }")
+    pg.select_option('#stArea', 'county:12003'); pg.wait_for_function("map.getSource('stands') && map.getSource('stands').type === 'geojson'", timeout=30000); pg.select_option('#stArea', 'county:12001'); time.sleep(0.2); pg.select_option('#stArea', 'county:12003'); time.sleep(4.0)
+    pg.evaluate("i => StandsUI.add(i)", 12001000001); time.sleep(0.5); n1 = len(pg.evaluate('aoiStandIds')); third = json.load(open(os.path.join(DATA, '12003.geojson')))['features'][0]; pg.evaluate("i => StandsUI.add(i)", third['properties']['stand_id']); time.sleep(0.8); got = pg.evaluate("[aoiStandIds, aoiParts.map(g => JSON.stringify(g))]")
+    check('a county file that arrives after another county was chosen is not used', n1 == 0 and got[0] == [third['properties']['stand_id']] and json.loads(got[1][0]) == third['geometry'], f'{n1} {got[0]}'); pg.evaluate("window.fetch = window._f; null")
     check('no console errors', not errors, errors[:3])
 
     TILES = False; start(tiles=False); time.sleep(1.5)
