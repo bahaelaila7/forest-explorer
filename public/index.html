@@ -177,6 +177,9 @@
         <button class="btn sec" id="upload">Upload…</button>
         <input type="file" id="file" accept=".geojson,.json,.zip" hidden>
       </div>
+      <label class="field" for="uploadAs">An uploaded file is used as</label>
+      <select id="uploadAs" title="Its own polygons: they join the area of interest as patches. The stands inside them: every stand of the stand map chosen under Layers whose centre lies inside the file's polygons joins it, with its whole outline; the file's own polygons do not.">
+        <option value="patches">its own polygons</option><option value="stands">a selection: only the stands inside its polygons</option></select>
       </div>
       <div id="standTools" style="margin-top:8px">
         <div class="row">
@@ -186,7 +189,7 @@
         <label class="hint" style="display:flex;gap:6px;align-items:center;margin-top:8px;cursor:pointer"><input type="checkbox" id="stClickSel"> Click adds stands (without it: Shift-click, or Ctrl / ⌘-click, on a stand of the stands layer)</label>
         <div class="hint" style="margin-top:4px"><b id="stSelCount">0 stands selected</b></div>
       </div>
-      <div id="patchList" style="margin-top:8px"></div>
+      <div id="patchList" style="margin-top:8px;max-height:260px;overflow:auto"></div>
       <div class="row" style="margin-top:8px">
         <button class="btn sec" id="zoomAoi" disabled title="Move and zoom the map so that every polygon of the area of interest is in view, centred (a click on a row of the list goes to that polygon alone)">⤢ Zoom to</button>
         <button class="btn sec" id="download" disabled title="Add a patch first">↓ GeoJSON</button>
