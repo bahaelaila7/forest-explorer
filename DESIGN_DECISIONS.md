@@ -196,3 +196,10 @@ county's file beside the map. Stands inside a drawn polygon can be chosen over a
   number agrees within a relative 1e-12. The page's soils are kept to four decimals: that moves PnET and HBAD4P+S by about 1e-5 (median) on a plot's basal area.
 - PnET draws its canopy layers by a plot's place in the request, so one plot more or less moves the others slightly. The Julia does the same.
 - A fault of the Julia that the browser does not have: Biomass Succession or PnET on stands that are all without trees ends in an error.
+- A check of the page's side of a run (2026-12-17) found the sums, weights, owners and units right, and these faults, mended the same day: a
+  county's file that came late could give one stand map's outline under the other's number (tested with the old code: it did); the note on donor plots gave one
+  stand's numbers for all; a new engine could meet an old page from the browser's cache; 119 TreeMap plots (1 %) start Biomass Succession and PnET from another
+  visit of the same plot, which a warning now says.
+- **Kept as it is:** TreeMap's trees are used as measured (1997 to 2022), not grown to the start: TreeMap means a plot to stand for the ground in 2022. HBAD4P+S
+  starts all of them in 2025; Biomass Succession and PnET start each plot in its own visit's year, as the local Explorer does. Compare engines by cycle, not by year.
+- **Rule for publishing:** a stand map and its trees file go up together, as do TreeMap and its trees file; the page pairs them by name, not by version.
