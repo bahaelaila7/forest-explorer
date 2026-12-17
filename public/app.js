@@ -103,7 +103,7 @@ async function boot() {
                   {padding:20, duration:0});
     setAttrVisible(attrVisible());     // sync: off by default -> no whole-map tiles fetched
     updateLegend();
-    setStatus(`${fmt(meta.nplots_total)} plots · draw or upload an AOI to compute stats`);
+    setStatus((meta.nplots_total ? `${fmt(meta.nplots_total)} plots · ` : '') + 'draw or upload an AOI to compute stats');
   });
 
   sel.onchange = e => { curAttr = e.target.value; swapTiles(); updateLegend();
