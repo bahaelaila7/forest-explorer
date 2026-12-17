@@ -43,7 +43,7 @@ const StandsUI = (() => {
   const AREAS = [{ id: 'baker_fl', label: 'Baker County, FL (prototype)', url: '/stands/baker_fl.geojson' }];   // + every stand run of /proto/manifest.json (init)
   const STATUS = { 1: ['forest', '#2e7d32'], 2: ['harvested (loss since 2017)', '#e65100'], 3: ['regenerating', '#f9a825'], 4: ['forest (not in TreeMap)', '#6a1b9a'],
                    5: ['open in LANDFIRE 2022, was forest, not converted (stand added)', '#1565c0'] };   // 5: standmap g32, on ground open in LANDFIRE's 2022 heights that no stand covered (mostly regrown: G55 am. 18)
-  const S = { on: false, data: null, area: AREAS[0], popup: null, color: 'status', byId: new Map(), cent: null, simOn: false, simPopup: null };
+  const S = { on: false, data: null, area: AREAS[0], popup: null, color: 'status', byId: new Map(), simOn: false, simPopup: null };
   const MAX_SEL = 100;                                           // polygons of the AOI simulated one by one (server limit MAX_STANDS; app.js MAX_UNITS)
   /* the stands selected are the stands among the AOI's polygons (app.js aoiStandIds): the AOI keeps their outlines, so stands of several counties
      and drawn patches go together, and the selection outlives a change of the area shown */
@@ -51,7 +51,7 @@ const StandsUI = (() => {
   const L_PICK = 'stands-pick', L_PICKL = 'stands-pickline', SIM_SRC = 'simstands', L_SIMF = 'simstands-fill', L_SIML = 'simstands-line';
   /* the stands of every county as ONE tiled layer (standmap g41_stand_tiles.py, G59): the area 'tiles'. The browser reads only the tiles in view,
      by byte range, from /countystands/stands.pmtiles; below the tiles' least zoom a small file of county outlines with their means is drawn. A
-     tile holds a stand's numbers and its outline cut at the tile's edges: to simulate a stand, its county's file is loaded (the whole outline). */
+     tile holds a stand's numbers and its outline cut at the tile's edges: to simulate a stand, its outline is read from its county's file (whole); the layer shown stays. */
   const OV_SRC = 'stands-ov', L_OVF = 'stands-ov-fill', L_OVL = 'stands-ov-line', TILES_ID = 'tiles';
   const isTiles = () => !!S.area.tiles;
   const RAMPS = { greens: ['#f7fcf5', '#c7e9c0', '#74c476', '#238b45', '#00441b'], viridis: ['#440154', '#414487', '#2a788e', '#22a884', '#7ad151', '#fde725'],
@@ -80,10 +80,10 @@ const StandsUI = (() => {
     el.innerHTML = `<span class="stramp"></span> ${esc(S.color)} (${u}); grey = no TreeMap pixels (e.g. harvested)`;
   }
   async function load() {
-    if (isTiles()) { S.data = null; S.byId = new Map(); S.cent = null; return null; }       // nothing is loaded whole: the map asks for the tiles in view
+    if (isTiles()) { S.data = null; S.byId = new Map(); return null; }       // nothing is loaded whole: the map asks for the tiles in view
     say('loading stands…');
     const r = await fetch(S.area.url); if (!r.ok) throw new Error('stands file not found: ' + S.area.url);
-    S.data = await r.json(); S.byId = new Map(S.data.features.map(f => [f.properties.stand_id, f])); S.cent = null; return S.data;
+    S.data = await r.json(); S.byId = new Map(S.data.features.map(f => [f.properties.stand_id, f])); return S.data;
   }
   function addLayers() {
     const before = map.getLayer('aoi-fill') ? 'aoi-fill' : undefined;          // below the AOI so a selected stand-AOI stays visible
@@ -136,10 +136,9 @@ const StandsUI = (() => {
     const n = sel().size, c = $('stSelCount'); if (c) c.textContent = `${n} stand${n === 1 ? '' : 's'} selected`;
   }
   const full = () => { if (aoiParts.length < MAX_SEL) return false; setStatus(`at most ${MAX_SEL} polygons are simulated one by one — remove one first`); return true; };
-  function toggleStand(id) {                                       // a stand joins the AOI's polygons with its whole outline, or leaves them (app.js)
+  function toggleStand(id, f) {                                    // a stand joins the AOI's polygons with its whole outline, or leaves them (app.js)
     if (sel().has(id)) { removeStandPart(id); return; }
     if (full()) return;
-    const f = S.byId.get(id); if (!f) { setStatus(`stand ${id} is not in the stands layer shown`); return; }
     addStandParts([[id, f.geometry]]);
   }
   function centroid(f) {                                          // area-weighted centroid of the largest polygon's outer ring
@@ -153,14 +152,20 @@ const StandsUI = (() => {
   function inRing(pt, ring) { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) c = !c; } return c; }
   async function selectInPolygon(geom) {
-    if (isTiles()) { setStatus('all counties are shown as tiles: choose a county under Area (or press “County at the map centre”), then select the stands inside a polygon'); return; }
-    if (!S.data) { try { await load(); } catch (err) { say('error: ' + err.message); return; } }
-    if (!S.cent) S.cent = new Map(S.data.features.map(f => [f.properties.stand_id, centroid(f)]));
-    const ring = geom.coordinates[0], have = sel(), list = []; let skipped = 0;
-    for (const [id, c] of S.cent) {
-      if (have.has(id) || !c || !inRing(c, ring)) continue;
+    const ring = geom.coordinates[0], have = sel(), list = []; let skipped = 0, from = [];
+    try {
+      if (isTiles()) {                                              // the counties that the polygon touches, by their bounds
+        const x = ring.map(q => q[0]), y = ring.map(q => q[1]), box = [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)], pre = S.area.pre || '';
+        const under = AREAS.filter(a => a.id.startsWith(pre + 'county:') && a.bounds && a.bounds[0] <= box[2] && a.bounds[2] >= box[0] && a.bounds[1] <= box[3] && a.bounds[3] >= box[1]);
+        if (under.length > 6) { setStatus(`the polygon reaches over ${under.length} counties: draw a smaller one (at most ${MAX_SEL} stands are taken)`); return; }
+        setStatus('reading the stands under the polygon…'); for (const a of under) from.push(...(await wholeCounty(a)).values()); if ((S.area.pre || '') !== pre) return;
+      } else { if (!S.data) await load(); from = S.data.features; }
+    } catch (err) { setStatus('error: ' + err.message); return; }
+    for (const f of from) {
+      const id = f.properties.stand_id; if (have.has(id)) continue;
+      const c = centroid(f); if (!c || !inRing(c, ring)) continue;
       if (aoiParts.length + list.length >= MAX_SEL) { skipped++; continue; }
-      list.push([id, S.byId.get(id).geometry]);
+      list.push([id, f.geometry]);
     }
     const added = list.length; addStandParts(list);
     setStatus(`${added} stand${added === 1 ? '' : 's'} added inside the polygon (centroid test)` + (skipped ? `; ${skipped} not added (limit ${MAX_SEL})` : ''));
@@ -169,19 +174,29 @@ const StandsUI = (() => {
   /* the click that adds a stand to the selection: with Shift, Ctrl or ⌘ held (app.js switches the map's shift-drag box zoom off, which
      would otherwise swallow a shift-click) */
   const addKey = e => { const o = e.originalEvent || {}; return !!(o.shiftKey || o.ctrlKey || o.metaKey); };
-  /* from the tiled layer to the county of a stand (its id holds the county's code): that county's file is loaded and shown, the view stays.
-     -> true when the stand is there whole */
-  async function toCounty(id) {
-    const a = AREAS.find(x => x.id === 'county:' + String(Math.floor(id / S.area.rec.id_step)).padStart(5, '0'));
-    if (!a) { setStatus(`stand ${id}: its county's layer is not in the list`); return false; }
-    S.area = a; S.data = null; $('stArea').value = a.id; removeLayers();
-    $('stOn').checked = true; await toggle(true, false);
-    if (!S.byId.has(id)) { setStatus(`stand ${id} is not in the layer of ${a.label}`); return false; }
-    return true;
+  /* Stands with their whole outlines. A county's layer holds them; the tiles of all counties hold them cut at the tiles' edges, so there they are read
+     from the county's file, beside the map: the layer shown stays as it is. The last files read are kept. */
+  const countyFiles = new Map();
+  async function wholeCounty(a) {                                  // -> Map(stand id -> its feature)
+    let got = countyFiles.get(a.id);
+    if (!got) {
+      got = (async () => { const r = await fetch(a.url); if (!r.ok) throw new Error('stands file not found: ' + a.url); return new Map((await r.json()).features.map(f => [f.properties.stand_id, f])); })();
+      got.catch(() => countyFiles.delete(a.id)); if (countyFiles.size >= 4) countyFiles.delete(countyFiles.keys().next().value);
+    }
+    countyFiles.delete(a.id); countyFiles.set(a.id, got); return got;      // (the one used last stands last)
+  }
+  async function whole(id) {                                       // a stand's feature, or null with the reason in the status line
+    if (!isTiles()) { const f = S.byId.get(id); if (!f) setStatus(`stand ${id} is not in the stands layer shown`); return f || null; }
+    const from = S.area.pre || '', a = AREAS.find(x => x.id === from + 'county:' + String(Math.floor(id / S.area.rec.id_step)).padStart(5, '0'));
+    if (!a) { setStatus(`stand ${id}: its county's layer is not in the list`); return null; }
+    try {
+      setStatus(`reading the outline of stand ${id}…`); const f = (await wholeCounty(a)).get(id); if ((S.area.pre || '') !== from) return null;      // (another stand map was chosen meanwhile)
+      setStatus(f ? `stand ${id} (${a.label})` : `stand ${id} is not in the layer of ${a.label}`); return f || null;
+    } catch (err) { setStatus('error: ' + err.message); return null; }
   }
   async function shiftAdd(id) {                                  // shift-click: add / remove a stand to the simulation selection (switches to stands mode)
-    if (isTiles() && !sel().has(id) && !(await toCounty(id))) return;   // the AOI holds whole outlines: the stand's county is loaded first
-    $('accAoi').open = true; toggleStand(id);
+    const f = sel().has(id) ? null : await whole(id); if (!f && !sel().has(id)) return;      // the AOI holds whole outlines
+    $('accAoi').open = true; toggleStand(id, f);
   }
   function onClick(e) {
     const f = e.features && e.features[0]; if (!f) return;
@@ -192,9 +207,8 @@ const StandsUI = (() => {
     const root = InfoUI.show(e.lngLat, `Stand ${id}`, popupHtml(props));
     const b = root && root.querySelector('#stSim');
     if (b) b.onclick = async () => {
-      if (isTiles() && !(await toCounty(id))) return;
-      const whole = S.byId.get(id);                                                               // full-resolution geometry (not the tile-clipped one)
-      setAoiToStand(id, whole.geometry);                                                          // the stand alone becomes the AOI (app.js)
+      const g = await whole(id); if (!g) return;                                                  // full-resolution geometry (not the tile-clipped one)
+      setAoiToStand(id, g.geometry);                                                              // the stand alone becomes the AOI (app.js)
       InfoUI.close();
       setStatus(`stand ${id} (${f1(f.properties.area_ha)} ha) set as the AOI — choose an engine and Simulate`);
     };
@@ -351,5 +365,5 @@ const StandsUI = (() => {
     }
     await shiftAdd(standId);
   }
-  return { init, refreshPick, showSim, clearSim, isSim: () => S.simOn, addFromProto, addKey };
+  return { init, add: shiftAdd, selectInPolygon, refreshPick, showSim, clearSim, isSim: () => S.simOn, addFromProto, addKey };
 })();

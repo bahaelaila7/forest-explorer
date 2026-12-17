@@ -119,20 +119,27 @@ with sync_playwright() as p:
     if SHOTS: os.makedirs(SHOTS, exist_ok=True); pg.screenshot(path=os.path.join(SHOTS, 'stand_tiles.png'))
     check('a click on a stand of the tiles opens its popup', tile_pop and tile_pop[0] == f'Stand {ID}' and ['basal area', '106 ft²/ac'] in tile_pop[1] and any('2019 to 2022' in r[0] for r in tile_pop[1]), tile_pop)
     check('still no county file loaded', not county_files, county_files)
-    pg.click('#stSim'); pg.wait_for_function("document.getElementById('stArea').value === 'county:12001' && map.getSource('stands') && map.getSource('stands').type === 'geojson'", timeout=30000); time.sleep(1.0)
-    aoi = pg.evaluate("[aoiParts.length, JSON.stringify(aoiParts[0])]"); full = [f for f in json.load(open(os.path.join(DATA, '12001.geojson')))['features'] if f['properties']['stand_id'] == ID][0]
-    check('"Simulate this stand": the stand\'s county is loaded (that file alone) and the stand of the same id is handed on with its whole outline',
-          county_files == ['12001.geojson'] and aoi[0] == 1 and json.loads(aoi[1]) == full['geometry'], f'{county_files} {aoi[0]} {aoi[1][:120]}')
+    shown = lambda: pg.evaluate("[document.getElementById('stArea').value, map.getSource('stands').type, !!map.getSource('stands-ov'), !!map.getLayer('stands-fill')]"); ALL = ['tiles', 'vector', True, True]
+    full = {f['properties']['stand_id']: f['geometry'] for f in json.load(open(os.path.join(DATA, '12001.geojson')))['features']}
+    pg.click('#stSim'); pg.wait_for_function(f"aoiStandIds.length === 1 && aoiStandIds[0] === {ID}", timeout=30000); time.sleep(1.0)
+    aoi = pg.evaluate("[aoiParts.length, JSON.stringify(aoiParts[0])]")
+    check('"Simulate this stand": its county\'s file alone is read, the stand is handed on with its whole outline, and the stands of all counties stay on the map', county_files == ['12001.geojson'] and aoi[0] == 1 and json.loads(aoi[1]) == full[ID] and shown() == ALL, f'{county_files} {aoi[0]} {shown()}')
+    pg.evaluate("clearAoi()"); go(AT[0], AT[1], 11); pg.wait_for_function("map.areTilesLoaded()", timeout=30000); time.sleep(0.5); other = [f['stand_id'] for f in pg.evaluate("map.queryRenderedFeatures({layers: ['stands-fill']}).map(f => f.properties)") if f['stand_id'] != ID][0]
+    click(*AT, modifiers=['Shift']); pg.wait_for_function("document.getElementById('stSelCount').textContent.startsWith('1 stand')", timeout=30000); time.sleep(0.8); one = shown()
+    s1 = pg.evaluate("[vegSource, aoiStandIds, map.getZoom(), JSON.stringify(map.getFilter('stands-pick'))]")
+    check('a shift-click on a stand of the tiles: the stand is the selection and marked on the map, the layer and the view stay, its county is not read twice', s1[0] == 'stands' and s1[1] == [ID] and abs(s1[2] - 11) < 1e-6 and str(ID) in s1[3] and one == ALL and county_files == ['12001.geojson'], f'{s1} {one} {county_files}')
+    box = lambda g: [f(q[k] for r in (g['coordinates'] if g['type'] == 'Polygon' else [x for p_ in g['coordinates'] for x in p_]) for q in r) for f, k in ((min, 0), (min, 1), (max, 0), (max, 1))]
+    b4 = box(full[ID]); d = 0.004; ring = [[b4[0] - d, b4[1] - d], [b4[2] + d, b4[1] - d], [b4[2] + d, b4[3] + d], [b4[0] - d, b4[3] + d], [b4[0] - d, b4[1] - d]]
+    pg.evaluate("g => StandsUI.selectInPolygon(g)", {'type': 'Polygon', 'coordinates': [ring]}); time.sleep(1.0); s2 = pg.evaluate("[aoiStandIds, aoiParts.map(g => JSON.stringify(g))]")
+    check('stands selected inside a polygon, over the tiles: several, each with its whole outline; the layer stays', len(s2[0]) > 2 and s2[0][0] == ID and len(set(s2[0])) == len(s2[0]) and all(json.loads(g) == full[i] for i, g in zip(*s2)) and shown() == ALL, f'{len(s2[0])} stands')
+    pg.route('**/countystands/*.geojson', lambda r: r.fulfill(status=404, body='gone')); pg.evaluate("map.stop(); null"); n2 = len(s2[0]); far_id = ID - ID % 1000000 + 2000000 + 1; pg.evaluate("i => StandsUI.add(i)", far_id); time.sleep(0.6)
+    check('a county that cannot be read: said, nothing added, the layer stays', len(pg.evaluate('aoiStandIds')) == n2 and shown() == ALL, pg.evaluate("document.getElementById('status').textContent")); pg.unroute('**/countystands/*.geojson')
+    pg.evaluate("clearAoi()"); pg.select_option('#stArea', 'county:12001'); pg.wait_for_function("map.getSource('stands') && map.getSource('stands').type === 'geojson'", timeout=30000)
     # the same stand in the county layer: the same popup
-    pg.evaluate("clearAoi && clearAoi()"); go(AT[0], AT[1], 11); pg.wait_for_function(f"(() => {{ const p = map.project([{AT[0]}, {AT[1]}]); return map.queryRenderedFeatures([p.x, p.y], {{layers: ['stands-fill']}}).length > 0; }})()", timeout=30000)
+    go(AT[0], AT[1], 11); pg.wait_for_function(f"(() => {{ const p = map.project([{AT[0]}, {AT[1]}]); return map.queryRenderedFeatures([p.x, p.y], {{layers: ['stands-fill']}}).length > 0; }})()", timeout=30000)
     click(*AT); pg.wait_for_selector('.stpop', timeout=10000); county_pop = popup()
     check('the popup of the tiles\' stand is the popup of the county layer\'s stand of that id, row for row', county_pop == tile_pop and len(tile_pop[1]) >= 8, f'{county_pop}\n{tile_pop}')
 
-    pg.select_option('#stArea', 'tiles'); pg.wait_for_function("map.getSource('stands') && map.getSource('stands').type === 'vector'", timeout=30000); go(AT[0], AT[1], 11)
-    pg.wait_for_function(f"(() => {{ const p = map.project([{AT[0]}, {AT[1]}]); return map.queryRenderedFeatures([p.x, p.y], {{layers: ['stands-fill']}}).length > 0; }})()", timeout=30000); time.sleep(0.5)
-    click(*AT, modifiers=['Shift']); pg.wait_for_function("document.getElementById('stArea').value === 'county:12001' && document.getElementById('stSelCount').textContent.startsWith('1 stand')", timeout=30000); time.sleep(1.2)
-    sel = pg.evaluate("[typeof vegSource !== 'undefined' ? vegSource : null, typeof aoiStandIds !== 'undefined' ? aoiStandIds : null, map.getZoom()]")
-    check('a shift-click on a stand of the tiles: its county is loaded, the stand is the selection, the view stays', sel[0] == 'stands' and sel[1] == [ID] and abs(sel[2] - 11) < 1e-6, sel)
     check('no console errors', not errors, errors[:3])
 
     TILES = False; start(tiles=False); time.sleep(1.5)
