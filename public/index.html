@@ -178,9 +178,9 @@
         <button class="btn sec" id="upload">Upload…</button>
         <input type="file" id="file" accept=".geojson,.json,.zip" hidden>
       </div>
-      <label class="field" for="uploadAs">An uploaded file is used as</label>
-      <select id="uploadAs" title="Its own polygons: they join the area of interest as patches. The stands inside them: every stand of the stand map chosen under Layers whose centre lies inside the file's polygons joins it, with its whole outline; the file's own polygons do not.">
-        <option value="patches">its own polygons</option><option value="stands">a selection: only the stands inside its polygons</option></select>
+      <label class="field" for="uploadAs">Use an uploaded file’s polygons as</label>
+      <select id="uploadAs" title="The area itself: the polygons join the area of interest as patches. Only the stands inside them: every stand of the stand map chosen under Layers whose centre lies inside the file's polygons joins it, with its whole outline; the file's own polygons do not.">
+        <option value="patches">the area itself</option><option value="stands">only the stands inside them</option></select>
       </div>
       <div id="standTools" style="margin-top:8px">
         <div class="row">
