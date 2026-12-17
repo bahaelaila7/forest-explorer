@@ -19,7 +19,7 @@ _cn(app::App, rec) = app.cohorts === nothing ? string(rec.plt_cn) : "ae:$(rec.tm
 const MAX_SIM_UNITS = 1000         # micro-stands of a statistics source simulated in one request (each is one cohort table; the largest by area first)
 _max_sim(app::App) = app.units === nothing ? MAX_SIM_PLOTS : MAX_SIM_UNITS
 "The cohort tables of plots of a cohort source (cn => rows as the Pan worker reads them; a bare id: no rows); nothing for TreeMap."
-function _source_cohorts(app::App, cns)
+function _source_cohorts(app, cns)
     if app.units !== nothing                                   # a micro-stand's cohorts: its statistics of the latent (Units.jl), computed here
         u = app.units; out = Dict{String,Any}(); lk = ReentrantLock()
         Threads.@threads for cn in collect(cns)
@@ -32,6 +32,30 @@ function _source_cohorts(app::App, cns)
     Dict{String,Any}(cn => [Dict("sym" => String(r[1]), "age" => Float64(r[2]), "tph" => Float64(r[3]), "qmd_cm" => Float64(r[4]), "ht_m" => Float64(r[5]), "cr" => Float64(r[6]))
                             for r in get(app.cohorts, parse(Int, cn[4:end]), ())] for cn in cns)
 end
+# TreeMap's plots as stand tables, for the engine that starts from those (HBAD4P): the plots' measured trees (standmap g69, whose file also holds the crew's
+# stand age and origin). The other Pan engines start from the plots' own records, which the worker reads by the CN.
+const TREEMAP_TABLES = Ref(get(ENV, "FE_TREEMAP_TABLES") do
+    joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "derived", "treemap_tables", "gafl_2022.json")
+end)
+const _TREEMAP_TABLES = Dict{String,Any}(); const _TREEMAP_LOCK = ReentrantLock()
+_treemap_tables() = lock(_TREEMAP_LOCK) do
+    f = TREEMAP_TABLES[]; isfile(f) || error("HBAD4P starts from stand tables, and the file of TreeMap's is not there ($f; standmap scripts/g69_treemap_tables.py makes it)")
+    get!(_TREEMAP_TABLES, f) do
+        j = JSON3.read(read(f, String)); String.(j.fields) == ["sym", "age", "tph", "qmd_cm", "ht_m", "cr"] || error("$f: the columns are not those of a stand table")
+        (stands = Dict{String,Any}(String(k) => v for (k, v) in j.stands), records = Dict{String,Any}(String(k) => v for (k, v) in j.records))
+    end
+end
+_table_rows(rows) = [Dict("sym" => String(r[1]), "age" => Float64(r[2]), "tph" => Float64(r[3]), "qmd_cm" => Float64(r[4]), "ht_m" => Float64(r[5]), "cr" => Float64(r[6])) for r in rows]
+"What plots of a source start from: (cns that can start, their cohort tables or nothing, stand ages, chances of being planted, a note on those left out)."
+function _source_start(app, engine, cns)
+    (engine == "pan-hbad4p" && app.cohorts === nothing && app.units === nothing) || return (; cns, cohorts = _source_cohorts(app, cns), stand_age = nothing, planted_chance = nothing, measured = false, note = nothing)
+    T = _treemap_tables(); have = [cn for cn in cns if haskey(T.stands, cn)]; rec = Dict(cn => T.records[cn] for cn in have if haskey(T.records, cn)); n = length(cns) - length(have)
+    (; cns = have, cohorts = Dict{String,Any}(cn => _table_rows(T.stands[cn]) for cn in have), stand_age = Dict(cn => Float64(r.age) for (cn, r) in rec if get(r, :age, nothing) !== nothing),
+       planted_chance = Dict(cn => Float64(r.planted_chance) for (cn, r) in rec), measured = true, note = n == 0 ? nothing : "$n of $(length(cns)) TreeMap plots have no stand table (the tables are of the plots on the map of Georgia and Florida); they were not simulated")
+end
+const _GENERATED = "initial vegetation: generative stand cohorts (TreeMap-independent)"
+"The engine's notes, its words for a stand table replaced where the tables are TreeMap's measured trees."
+_start_notes(s, w) = s.measured ? String[(s.note === nothing ? String[] : [s.note]); [startswith(x, _GENERATED) ? "initial vegetation: TreeMap 2022 CONUS (the measured trees of each FIA plot; ages read from diameters)" * x[ncodeunits(_GENERATED)+1:end] : x for x in w]] : w
 "The engine's note on the initial vegetation, worded for a raster source of cohort tables (the worker words it for the stand layer's cohorts)."
 function _source_notes(app::App, warnings)
     (app.cohorts === nothing && app.units === nothing) && return warnings
@@ -621,14 +645,17 @@ function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs",
                 push!(res_for, Dict{String,FiaSim.PlotResult}()); continue
             end
             own = by_map ? _map_owner(st.geom) : nothing
+            from = st.gen ? nothing : _source_start(app, engine, st.sim_cns)
+            (from !== nothing && isempty(from.cns)) && (push!(res_for, Dict{String,FiaSim.PlotResult}()); push!(stand_notes, (st.id, sum(values(st.acres); init=0.0), something(from.note, "no plots"))); continue)
             r, w, ei, _, bl = st.gen ?
                 PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, climate = climate, stand = string(st.id), owner = own,
                                        sites = Dict(cn => gen_of[cn].site for cn in st.sim_cns),
                                        cohorts = Dict(cn => something(gen_of[cn].cohorts, Any[]) for cn in st.sim_cns),
                                        stand_age = Dict(cn => gen_of[cn].stand_age for cn in st.sim_cns if gen_of[cn].stand_age !== nothing),
                                        planted_chance = Dict(cn => gen_of[cn].planted_chance for cn in st.sim_cns if gen_of[cn].planted_chance !== nothing)) :
-                PanEngine.pan_simulate(st.sim_cns, st.acres, raw_plan, engine; params_id = params_id, stand = string(st.id), owner = own,
-                                       climate = climate, sites = _plot_sites(st.geom, st.tm2cn), cohorts = _source_cohorts(app, st.sim_cns))
+                PanEngine.pan_simulate(from.cns, st.acres, raw_plan, engine; params_id = params_id, stand = string(st.id), owner = own, stand_age = from.stand_age, planted_chance = from.planted_chance,
+                                       climate = climate, sites = _plot_sites(st.geom, st.tm2cn), cohorts = from.cohorts)
+            from === nothing || (w = _start_notes(from, w))
             push!(res_for, r); engine_info = ei; push!(bau_logs, bl)
             for x in w                                  # engine-wide notes once, per-stand notes collected and summarised below
                 if startswith(x, "Pan volumes"); x in warnings || push!(warnings, x)
@@ -798,10 +825,11 @@ function _simulate_response(geom5070, plan; engine::AbstractString = "fvs", raw_
     res = if is_pan
         # Pan engines take the frontend plan JSON as-is (grow/thin/plant + the LANDIS-style `harvest` kind + `bau_harvest`)
         own = _wants_owner_map(raw_plan) ? _map_owner(geom5070) : nothing      # an area, not stands: the class of most of its forest, for all of it
-        r, warnings, engine_info, _, bau_log = PanEngine.pan_simulate(sim_cns, acres, raw_plan, engine;
-                                                             params_id = params_id, climate = climate, owner = own,
-                                                             sites = _plot_sites(geom5070, tm2cn), cohorts = _source_cohorts(app, sim_cns))
-        warnings = _source_notes(app, warnings)
+        from = _source_start(app, engine, sim_cns); isempty(from.cns) && !isempty(sim_cns) && error(from.note)
+        r, warnings, engine_info, _, bau_log = PanEngine.pan_simulate(from.cns, acres, raw_plan, engine;
+                                                             params_id = params_id, climate = climate, owner = own, stand_age = from.stand_age, planted_chance = from.planted_chance,
+                                                             sites = _plot_sites(geom5070, tm2cn), cohorts = from.cohorts)
+        warnings = _start_notes(from, _source_notes(app, warnings))
         own === nothing || push!(warnings, "harvest prescriptions: the owner class of most of the area's forest on the ownership map ($own) is used for all of it; select stands to give each stand its own class")
         r
     else
