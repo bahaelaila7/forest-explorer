@@ -313,13 +313,13 @@ const StandsUI = (() => {
     const several = maps.length > 1;
     await Promise.all(maps.map(async (m, nth) => {
       const of = { nth, pre: nth ? m.id + ':' : '', base: m.id ? `/countystands/${m.id}/` : '/countystands/', map: several ? m.title : '' }, [ix, rec] = await Promise.all([get(of.base + 'index.json'), typeof pmtiles !== 'undefined' ? get(of.base + 'stand_tiles.json') : null]);
-      if (rec && rec.file && rec.layer && Array.isArray(rec.bounds)) AREAS.splice(1 + AREAS.filter(a => a.tiles && a.nth < nth).length, 0, { ...of, id: of.pre + TILES_ID, label: several ? `${m.title} — ${rec.stands.toLocaleString()} stands` : `All counties — ${rec.stands.toLocaleString()} stands (tiles)`, tiles: true, rec });
+      if (rec && rec.file && rec.layer && Array.isArray(rec.bounds)) AREAS.splice(1 + AREAS.filter(a => a.tiles && a.nth < nth).length, 0, { ...of, id: of.pre + TILES_ID, label: m.title ? `${m.title} — ${rec.stands.toLocaleString()} stands` : `All counties — ${rec.stands.toLocaleString()} stands (tiles)`, tiles: true, rec });
       for (const c of (ix && ix.counties) || []) AREAS.push({ ...of, id: of.pre + 'county:' + c.geoid, label: `${c.name} County, ${c.state}`, url: `${of.base}${c.geoid}.geojson`, bounds: c.bounds, state: c.state, stands: c.stands });
       if (ix && (ix.counties || []).length) $('stHere').hidden = false; $('stArea').innerHTML = areaOptions();
     }));
     const first = AREAS.find(a => a.tiles && a.nth === 0);
     if (streamed() && first && !S.on) {                              // the streamed page starts with the first stand map, coloured by its vegetation
-      if ((first.rec.means || []).includes('AE_BA')) { S.color = 'AE_BA'; $('stColor').value = 'AE_BA'; }
+      ownNumbers(first);
       const go = () => setArea(first, false, true); if (map.isStyleLoaded()) go(); else map.once('idle', go);
     }
   }
