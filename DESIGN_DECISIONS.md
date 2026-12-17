@@ -203,3 +203,6 @@ county's file beside the map. Stands inside a drawn polygon can be chosen over a
 - **Kept as it is:** TreeMap's trees are used as measured (1997 to 2022), not grown to the start: TreeMap means a plot to stand for the ground in 2022. HBAD4P+S
   starts all of them in 2025; Biomass Succession and PnET start each plot in its own visit's year, as the local Explorer does. Compare engines by cycle, not by year.
 - **Rule for publishing:** a stand map and its trees file go up together, as do TreeMap and its trees file; the page pairs them by name, not by version.
+- **An uploaded file** is the area itself (its polygons join as patches), or it only says which stands: those of the stand map chosen whose centre lies inside
+  (the rule of "Select stands in polygon"), read county by county. The browser takes 1,000 stands in a run, the local server 100; of more, as many as fit are
+  taken, spread evenly over the stands' numbers, so that they stand for the whole area. Osceola National Forest holds 5,771.
