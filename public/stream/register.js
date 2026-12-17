@@ -14,7 +14,14 @@ window.FE_READY = (async () => {
   }
   if (!sw) throw new Error('the streamed version needs a service worker: open the page over https, or on localhost');
   // (the page may stand in a folder of a site, as on GitHub Pages: its own files are named from where it stands)
-  const mine = new URL('sw.js', document.baseURI).href + '?cfg=' + encodeURIComponent(JSON.stringify({ list: c.list, files: c.files, base: c.base || location.origin })); await sw.register(mine); await sw.ready;
+  const mine = new URL('sw.js', document.baseURI).href + '?cfg=' + encodeURIComponent(JSON.stringify({ list: c.list, files: c.files, base: c.base || location.origin })); const reg = await sw.register(mine, { updateViaCache: 'none' });
+  /* a browser that was here before keeps its worker, by itself for a day: the site is asked for a newer one at every start, and the page goes on when that one
+     is in place, so that page and worker are of one build (without a network, or where the site is slow: with the worker there is) */
+  const late = t => new Promise(ok => setTimeout(ok, t));
+  if (reg.active) await Promise.race([late(15000), (async () => {
+    await reg.update(); const next = reg.installing || reg.waiting; if (next) await new Promise(ok => { const see = () => ['activated', 'redundant'].includes(next.state) && ok(); next.addEventListener('statechange', see); see(); });
+  })().catch(() => {})]);
+  await sw.ready;
   const is = () => sw.controller && sw.controller.scriptURL === mine;
   if (!is()) await new Promise((ok, no) => {                        // (a hard reload passes by the worker: one plain reload brings it back)
     const t = setTimeout(() => { if (sessionStorage.getItem('fe_sw')) no(new Error('the service worker did not start')); else { sessionStorage.setItem('fe_sw', '1'); location.reload(); } }, 4000);
