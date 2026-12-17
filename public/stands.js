@@ -82,8 +82,9 @@ const StandsUI = (() => {
   async function load() {
     if (isTiles()) { S.data = null; S.byId = new Map(); return null; }       // nothing is loaded whole: the map asks for the tiles in view
     say('loading stands…');
-    const r = await fetch(S.area.url); if (!r.ok) throw new Error('stands file not found: ' + S.area.url);
-    S.data = await r.json(); S.byId = new Map(S.data.features.map(f => [f.properties.stand_id, f])); return S.data;
+    const a = S.area, r = await fetch(a.url); if (!r.ok) throw new Error('stands file not found: ' + a.url);
+    const got = await r.json(); if (S.area !== a) return load();               // another area was chosen meanwhile: its stands, not these
+    S.data = got; S.byId = new Map(S.data.features.map(f => [f.properties.stand_id, f])); return S.data;
   }
   function addLayers() {
     const before = map.getLayer('aoi-fill') ? 'aoi-fill' : undefined;          // below the AOI so a selected stand-AOI stays visible
@@ -159,7 +160,7 @@ const StandsUI = (() => {
         const under = AREAS.filter(a => a.id.startsWith(pre + 'county:') && a.bounds && a.bounds[0] <= box[2] && a.bounds[2] >= box[0] && a.bounds[1] <= box[3] && a.bounds[3] >= box[1]);
         if (under.length > 6) { setStatus(`the polygon reaches over ${under.length} counties: draw a smaller one (at most ${MAX_SEL} stands are taken)`); return; }
         setStatus('reading the stands under the polygon…'); for (const a of under) from.push(...(await wholeCounty(a)).values()); if ((S.area.pre || '') !== pre) return;
-      } else { if (!S.data) await load(); from = S.data.features; }
+      } else { if (!S.data) await load(); if (!S.data) return; from = S.data.features; }
     } catch (err) { setStatus('error: ' + err.message); return; }
     for (const f of from) {
       const id = f.properties.stand_id; if (have.has(id)) continue;

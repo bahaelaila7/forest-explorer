@@ -11,6 +11,6 @@ check("the plots with a table start from it", s.cns == cns && all(!isempty(s.coh
 check("a plot without one is left out and said", s.note !== nothing && occursin("1 of 4", s.note), s.note)
 check("with the crew's stand age and origin", all(s.stand_age[c] == T.records[c].age for c in cns) && all(s.planted_chance[c] in (0.0, 1.0) for c in cns))
 ba(c) = sum(r["tph"] / 2.47105 * 0.005454 * (r["qmd_cm"] / 2.54)^2 for r in s.cohorts[c]); check("stems and diameters in the engine's units", all(1 < ba(c) < 500 for c in cns), round.(ba.(cns); digits = 1))
-w = FE._start_notes(s, [FE._GENERATED * ", state of 2022", "other"]); check("the notes name TreeMap", length(w) == 3 && startswith(w[2], "initial vegetation: TreeMap 2022") && endswith(w[2], ", state of 2022") && w[3] == "other", w[2])
+w = FE._start_notes(s, [FE._GENERATED * ", state of 2022", "other"]); check("the notes name TreeMap", length(w) == 3 && startswith(w[2], "initial vegetation: TreeMap 2022") && endswith(w[2], ", started in 2022") && w[3] == "other", w[2])
 b = FE._source_start(app, "pan-biomass", ask); check("Biomass Succession starts from the plots' own records", b.cns == ask && b.cohorts === nothing && FE._start_notes(b, ["x"]) == ["x"])
 println(bad == 0 ? "TREEMAP_TABLES_DONE" : "TREEMAP_TABLES_FAILED $bad"); exit(bad == 0 ? 0 : 1)
