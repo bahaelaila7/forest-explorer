@@ -44,7 +44,7 @@ const StandsUI = (() => {
   const STATUS = { 1: ['forest', '#2e7d32'], 2: ['harvested (loss since 2017)', '#e65100'], 3: ['regenerating', '#f9a825'], 4: ['forest (not in TreeMap)', '#6a1b9a'],
                    5: ['open in LANDFIRE 2022, was forest, not converted (stand added)', '#1565c0'] };   // 5: standmap g32, on ground open in LANDFIRE's 2022 heights that no stand covered (mostly regrown: G55 am. 18)
   const S = { on: false, data: null, area: AREAS[0], popup: null, color: 'status', byId: new Map(), simOn: false, simPopup: null };
-  const MAX_SEL = 100;                                           // polygons of the AOI simulated one by one (server limit MAX_STANDS; app.js MAX_UNITS)
+  const MAX_SEL = () => maxUnits();                                           // polygons of the AOI simulated one by one (server limit MAX_STANDS; app.js MAX_UNITS)
   /* the stands selected are the stands among the AOI's polygons (app.js aoiStandIds): the AOI keeps their outlines, so stands of several counties
      and drawn patches go together, and the selection outlives a change of the area shown */
   const sel = () => new Set(aoiStandIds.filter(id => id != null));
@@ -140,7 +140,7 @@ const StandsUI = (() => {
     for (const l of [L_PICK, L_PICKL]) if (map.getLayer(l)) map.setFilter(l, pickFilter());
     const n = sel().size, c = $('stSelCount'); if (c) c.textContent = `${n} stand${n === 1 ? '' : 's'} selected`;
   }
-  const full = () => { if (aoiParts.length < MAX_SEL) return false; setStatus(`at most ${MAX_SEL} polygons are simulated one by one — remove one first`); return true; };
+  const full = () => { if (aoiParts.length < MAX_SEL()) return false; setStatus(`at most ${MAX_SEL()} polygons are simulated one by one — remove one first`); return true; };
   function toggleStand(id, f) {                                    // a stand joins the AOI's polygons with its whole outline, or leaves them (app.js)
     if (sel().has(id)) { removeStandPart(id); return; }
     if (full()) return;
@@ -156,25 +156,43 @@ const StandsUI = (() => {
   }
   function inRing(pt, ring) { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) c = !c; } return c; }
-  async function selectInPolygon(geom) {
-    const ring = geom.coordinates[0], have = sel(), list = []; let skipped = 0, from = [];
-    try {
-      if (isTiles()) {                                              // the counties that the polygon touches, by their bounds
-        const x = ring.map(q => q[0]), y = ring.map(q => q[1]), box = [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)], pre = S.area.pre || '';
-        const under = AREAS.filter(a => a.id.startsWith(pre + 'county:') && a.bounds && a.bounds[0] <= box[2] && a.bounds[2] >= box[0] && a.bounds[1] <= box[3] && a.bounds[3] >= box[1]);
-        if (under.length > 6) { setStatus(`the polygon reaches over ${under.length} counties: draw a smaller one (at most ${MAX_SEL} stands are taken)`); return; }
-        setStatus('reading the stands under the polygon…'); for (const a of under) from.push(...(await wholeCounty(a)).values()); if ((S.area.pre || '') !== pre) return;
-      } else { if (!S.data) await load(); if (!S.data) return; from = S.data.features; }
-    } catch (err) { setStatus('error: ' + err.message); return; }
-    for (const f of from) {
-      const id = f.properties.stand_id; if (have.has(id)) continue;
-      const c = centroid(f); if (!c || !inRing(c, ring)) continue;
-      if (aoiParts.length + list.length >= MAX_SEL) { skipped++; continue; }
-      list.push([id, f.geometry]);
-    }
-    const added = list.length; addStandParts(list);
-    setStatus(`${added} stand${added === 1 ? '' : 's'} added inside the polygon (centroid test)` + (skipped ? `; ${skipped} not added (limit ${MAX_SEL})` : ''));
+  /* is a point inside a polygon or multipolygon (its holes left out)? The edges are sorted into bands of latitude once, so that an outline of many
+     thousand points (a national forest) answers for many thousand stands */
+  function insideOf(geom) {
+    const rings = (geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates).flat(), b = [Infinity, Infinity, -Infinity, -Infinity], N = 1024;
+    const boxes = (geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates).map(p => { const q = [Infinity, Infinity, -Infinity, -Infinity]; for (const [x, y] of p[0]) { q[0] = Math.min(q[0], x); q[1] = Math.min(q[1], y); q[2] = Math.max(q[2], x); q[3] = Math.max(q[3], y); } return q; });
+    for (const q of boxes) { b[0] = Math.min(b[0], q[0]); b[1] = Math.min(b[1], q[1]); b[2] = Math.max(b[2], q[2]); b[3] = Math.max(b[3], q[3]); }
+    const h = (b[3] - b[1]) / N || 1, band = y => Math.min(N - 1, Math.max(0, Math.floor((y - b[1]) / h))), bands = Array.from({ length: N }, () => []);
+    for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const e = [r[i][0], r[i][1], r[j][0], r[j][1]]; if (e[1] === e[3]) continue; for (let k = band(Math.min(e[1], e[3])), t = band(Math.max(e[1], e[3])); k <= t; k++) bands[k].push(e); }
+    const has = pt => { if (pt[0] < b[0] || pt[0] > b[2] || pt[1] < b[1] || pt[1] > b[3]) return false; let c = false; for (const [xi, yi, xj, yj] of bands[band(pt[1])]) if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) c = !c; return c; };
+    /* may it reach into a box? (one of its polygons' bounds meets the box, and it has an edge there, or the box lies inside it) */
+    const meets = q => { if (!boxes.some(p => p[0] <= q[2] && p[2] >= q[0] && p[1] <= q[3] && p[3] >= q[1])) return false; if (has([q[0], q[1]]) || has([(q[0] + q[2]) / 2, (q[1] + q[3]) / 2])) return true;
+      for (let k = band(q[1]), t = band(q[3]); k <= t; k++) for (const e of bands[k]) if (Math.min(e[0], e[2]) <= q[2] && Math.max(e[0], e[2]) >= q[0] && Math.min(e[1], e[3]) <= q[3] && Math.max(e[1], e[3]) >= q[1]) return true; return false; };
+    return { has, meets };
   }
+  /* the stands whose centre lies inside the polygons (drawn, or of an uploaded file) join the AOI. `what`: how the status line calls them. A county's
+     layer, or the tiles: every county of that stand map the polygons reach into is read, one after the other. More stands than one run takes: as many as it
+     takes, spread evenly over the stands' numbers, and the status line says how many and what share of the area. -> the number added */
+  async function selectInPolygon(geom, what = 'the polygon') {
+    const at = insideOf(geom), have = sel(), list = [], start = S.area, pre = start.pre || ''; let had = 0;
+    const take = fs => { for (const f of fs) { const c = centroid(f); if (!c || !at.has(c)) continue; if (have.has(f.properties.stand_id)) had++; else list.push([f.properties.stand_id, f.geometry, f.properties.area_ha || 0]); } };
+    try {
+      if (isTiles() || start.id.startsWith(pre + 'county:')) {
+        const under = AREAS.filter(a => a.id.startsWith(pre + 'county:') && a.bounds && at.meets(a.bounds)); let k = 0;
+        for (const a of under) { setStatus(`reading the stands inside ${what}… county ${++k} of ${under.length} (${a.label})`); take((await wholeCounty(a)).values()); if (S.area !== start) { setStatus('another stand map was chosen meanwhile: no stand was added'); return 0; } }
+      } else { if (!S.data) await load(); if (!S.data || S.area !== start) return 0; take(S.data.features); }
+    } catch (err) { setStatus('error: ' + err.message); return 0; }
+    const room = Math.max(0, MAX_SEL() - aoiParts.length), n = list.length, ha = v => v.reduce((a, x) => a + x[2], 0); let got = list;
+    if (n > room) { list.sort((a, b) => a[0] - b[0]); got = Array.from({ length: room }, (_, i) => list[Math.floor((i + 0.5) * n / room)]); }
+    if (got.length) addStandParts(got.map(([id, g]) => [id, g]));
+    const s = k => `${k.toLocaleString()} stand${k === 1 ? '' : 's'}`;
+    const msg = !n ? (had ? `the ${s(had)} inside ${what} are already in the area of interest` : `no stand of this stand map has its centre inside ${what}`)
+      : n > room ? `${s(n)} have their centre inside ${what}; one run takes ${MAX_SEL().toLocaleString()} polygons, so ${got.length.toLocaleString()} were added, spread evenly over them (${Math.round(100 * ha(got) / Math.max(ha(list), 1e-9))} % of their area)`
+      : `${s(n)} added: those with their centre inside ${what}`;
+    say(msg); setStatus(msg); S.said = got.length ? msg : null; return got.length;
+  }
+  /* what the last selection did, once: the AOI's own message would otherwise write over it (app.js submitAoiUnion) */
+  const said = () => { const m = S.said; S.said = null; return m; };
   function clearSelection() { clearStandParts(); }                // the stands leave the AOI; drawn and uploaded patches stay
   /* the click that adds a stand to the selection: with Shift, Ctrl or ⌘ held (app.js switches the map's shift-drag box zoom off, which
      would otherwise swallow a shift-click) */
@@ -331,7 +349,7 @@ const StandsUI = (() => {
       <label class="fswitch" title="Show delineated stand polygons"><input type="checkbox" id="stOn" role="switch" aria-label="Show stands layer"><span></span></label></summary>
       <div class="fbody"><div class="hint"><span id="stAbout">${esc(ABOUT)}</span> Click a stand for its attributes; <b>Simulate this
       stand</b> makes it the AOI. Where a region's stands are there county by county (a stand never crosses a county line), choose the county under <b>Area</b>, or move the map and press <b>County at the map centre</b>; one county is shown at a time. <b>All counties (tiles)</b>, where it is offered, shows every county at once: only the tiles in view are read; to simulate or select a stand, its county is loaded.</div>
-      <div class="hint"><b>Several stands:</b> <b>Shift-click</b> (or Ctrl / ⌘-click) each stand to add it to the area of interest, and again to remove it — up to ${MAX_SEL} polygons,
+      <div class="hint"><b>Several stands:</b> <b>Shift-click</b> (or Ctrl / ⌘-click) each stand to add it to the area of interest, and again to remove it — up to ${MAX_SEL()} polygons,
       stands of several counties and drawn patches together; each is simulated on its own. Under <b>Area of interest</b>, <b>Click adds stands</b> makes a plain click do the same, and <b>Select stands in polygon</b> adds every stand inside a drawn polygon.</div>
       ${InfoUI.selectHtml()}
       <label class="field" for="stArea">Area / stand run</label><select id="stArea">${areaOptions()}</select>
@@ -387,5 +405,5 @@ const StandsUI = (() => {
     }
     await shiftAdd(standId);
   }
-  return { init, add: shiftAdd, selectInPolygon, refreshPick, showSim, clearSim, isSim: () => S.simOn, map: () => (maps[S.area.nth || 0] || {}).id || null, addFromProto, addKey };
+  return { init, add: shiftAdd, selectInPolygon, said, refreshPick, showSim, clearSim, isSim: () => S.simOn, map: () => (maps[S.area.nth || 0] || {}).id || null, addFromProto, addKey };
 })();

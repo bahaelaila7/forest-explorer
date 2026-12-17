@@ -1003,7 +1003,7 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
 
     @get "/api/meta" function (req)
         (; default_attr = DEFAULT_ATTR, bounds = CONUS_BOUNDS_4326,
-           nplots_total = length(app.st.by_tm),
+           nplots_total = length(app.st.by_tm), max_stands = MAX_STANDS,
            sources = vcat(SOURCES, [(; id = a.id, name = String(a.info.name), detail = String(a.info.detail), active = true, raster = true, pan_only = true, kind = String(get(a.info, :kind, "plots")),
                                        attrs = a.units === nothing ? nothing : sort([k for (k, v) in ATTRS if uppercase(String(v.field)) in a.units.attr_names]),      # the display attributes a statistics source holds
                                        bounds = a.info.bounds, year = a.info.year, land = a.land === nothing ? nothing : get(a.info, :land, nothing)) for a in sort(collect(values(APPS)); by = a -> a.id)]),
@@ -1021,6 +1021,7 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
             else
                 fname = HTTP.header(req, "X-Filename", "aoi.geojson")
                 geom = Aoi.geom_from_upload(Vector{UInt8}(req.body), fname)
+                isempty(HTTP.header(req, "X-Geometry-Only", "")) || return (; geometry = JSON3.read(Aoi.geojson4326(geom)))      # the page only needs the polygons (to select stands by)
                 return with_source(() -> _aoi_response(geom), HTTP.header(req, "X-Source", ""))
             end
         catch e

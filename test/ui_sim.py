@@ -2,7 +2,7 @@
 """Simulations in the browser alone: the site as it is published (scripts/stream/make_site.sh, in a subfolder as on GitHub Pages), the bundles from a stand-in
 for the public bucket, the engine in WebAssembly, no server of ours. Needs public/engine (scripts/stream/bring_engine.py) and the bundles.
   ... .uivenv/bin/python apps/forest-explorer/test/ui_sim.py BUNDLES SHOTS      PASS / FAIL lines, exit code 1 on any FAIL."""
-import json, os, shutil, struct, sys, tempfile, threading, time, zlib
+import gzip, json, os, shutil, struct, sys, tempfile, threading, time, zlib
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.dirname(HERE); sys.path.insert(0, os.path.join(APP, 'scripts', 'stream')); import range_server as R
 BUNDLES, SHOTS = sys.argv[1:3]; ok = True; os.makedirs(SHOTS, exist_ok=True)
@@ -66,6 +66,11 @@ with sync_playwright() as p:
             own = [w for w in g.get('warnings', []) if w.startswith('initial vegetation')]; check(f'{what} on a drawn area from {src}, with a thinning', ok and (src != 'treemap2022' or not any('TreeMap-independent' in w for w in own)), said(g, t) + (f' | {own[0][:110]}' if own else ''))
         g, t = run(f'{eng} rules', {**grow, 'actions': [{'kind': 'rx_harvest', 'label': 'rx', 'cycle': 0, 'owner': 'map', 'private_class': 'family', 'federal_class': 'national forest', 'reserved': False, 'multiplier': 1, 'replicates': 2}]}); check(f'{what} with the harvest prescriptions on TreeMap', 'error' not in g and bool(g['bau']), said(g, t))
     pg.select_option('#source', 'ae-gafl-2022'); time.sleep(0.8)
+    # an uploaded forest (test/data/osceola.geojson.gz: the Osceola National Forest, USFS) as a selection: the stands inside it, over three counties
+    forest = gzip.decompress(open(os.path.join(HERE, 'data', 'osceola.geojson.gz'), 'rb').read()); pg.evaluate('clearAoi()'); pg.select_option('#uploadAs', 'stands'); t0 = time.time(); pg.set_input_files('#file', {'name': 'osceola.geojson', 'mimeType': 'application/json', 'buffer': forest})
+    pg.wait_for_function('aoiParts.length > 0', timeout=180000); t1 = time.time() - t0; pg.wait_for_function("/centre inside/.test(document.getElementById('status').textContent)", timeout=120000); s = pg.evaluate("[aoiStandIds.filter(x => x != null).length, aoiParts.length, document.getElementById('status').textContent]")
+    check('an uploaded forest as a selection: as many of its stands as a run takes', s[0] == s[1] == 1000 and 'stands have their centre inside' in s[2], f'{t1:.1f} s; {s[2]}'); time.sleep(3); shot('sim_forest')
+    pg.evaluate("async () => { const k = aoiParts.map((_, i) => i).filter(i => i % 7 === 0); aoiParts = k.map(i => aoiParts[i]); aoiStandIds = k.map(i => aoiStandIds[i]); await submitAoiUnion(); }"); g, t = run('forest', {**grow, 'cycles': 2}); check('more than a hundred stands in one run', 'error' not in g and len(g['stands']) == 143 and g['cycles'][0]['ba_ac'] > 5, said(g, t)); pg.evaluate('clearAoi()'); pg.select_option('#uploadAs', 'patches')
     # an uploaded shapefile, the app's own description, a second visit with the site out of reach, and a project without the run's files
     Z = os.path.join(SHOTS, 'area.zip')
     if os.path.exists(Z):

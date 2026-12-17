@@ -26,7 +26,7 @@ async function meta() {
   cat = null; const there = await bundles(); if (!there.length) return json({ error: 'no layer of Forest Explorer was found at ' + (cfg.list || 'the given addresses') + ' (is the project published, with its raw data linked?)' }, 404);
   const all = (await metas()).map(x => x.m), names = all.length && all[0].attrs ? all[0].attrs : (await getAttrs()).map(a => a.name), edge = (k, f) => f(...all.map(m => (m.bounds || m.range)[k]));
   const bounds = all.length ? { west: edge('west', Math.min), south: edge('south', Math.min), east: edge('east', Math.max), north: edge('north', Math.max) } : { west: -88.2, south: 24.2, east: -78.3, north: 35.4 };
-  return json({ default_attr: names.includes('carbon_l') ? 'carbon_l' : names.includes('balive') ? 'balive' : names[0], stand_maps: there.filter(b => b.type === 'stands').length, bounds, nplots_total: all.length ? all[0].plots || 0 : 0, sources: all.map(m => ({ ...m, runs: there.some(b => b.type === 'trees' && b.for === m.id) })), engines: [], fvs: false, pan: await engines(there) });
+  return json({ max_stands: 1000, default_attr: names.includes('carbon_l') ? 'carbon_l' : names.includes('balive') ? 'balive' : names[0], stand_maps: there.filter(b => b.type === 'stands').length, bounds, nplots_total: all.length ? all[0].plots || 0 : 0, sources: all.map(m => ({ ...m, runs: there.some(b => b.type === 'trees' && b.for === m.id) })), engines: [], fvs: false, pan: await engines(there) });
 }
 /* the engines that run in the browser: the site says which it carries (engine/engines.json); they need the ground's data and tree tables among the bundles */
 async function engines(there) {
@@ -37,7 +37,7 @@ async function engines(there) {
 async function aoi(req) {
   let g, src; if ((req.headers.get('Content-Type') || '').includes('application/json')) { const b = await req.json(); g = b.geometry; src = b.source; }
   else {
-    src = req.headers.get('X-Source'); g = await uploadPolygons(await req.arrayBuffer(), req.headers.get('X-Filename') || '');
+    src = req.headers.get('X-Source'); g = await uploadPolygons(await req.arrayBuffer(), req.headers.get('X-Filename') || ''); if (req.headers.get('X-Geometry-Only')) return json({ geometry: g });
   }
   return json(await (await pick(src)).summary(g));
 }

@@ -33,7 +33,7 @@ const RASTER_SRC = 'treemap';
 /* the streamed version (data.json, stream/register.js): maps and summaries from a static host, answered by the service worker (sw.js) */
 const streamed = () => (window.FE_DATA || {}).mode === 'stream', NO_ENGINE = 'maps and summaries only: no simulation here'; let RUNS = true;
 async function boot() {
-  const meta = await fetch('/api/meta').then(r=>r.json()); if (meta.error) throw new Error(meta.error);
+  const meta = await fetch('/api/meta').then(r=>r.json()); if (meta.error) throw new Error(meta.error); if(meta.max_stands > 0) MAX_UNITS = meta.max_stands;
   const list = await fetch('/api/attrs').then(r=>r.json());
   list.forEach(a => attrs[a.name] = a);
   curAttr = meta.default_attr;
@@ -329,7 +329,8 @@ let aoiParts = [];                         // array of GeoJSON Polygon / MultiPo
 let aoiStandIds = [];                      // parallel to aoiParts: a stand's id, or null (a patch)
 let standVeg = 'auto';                     // 'auto' (from the data source, see above) | 'stands-gen' (every stand: its generative prototype cohorts)
 let vegSource = 'treemap';                 // DERIVED from the polygons (syncVeg), for the report and the scenarios: 'treemap' (patches only) | 'stands' (stands read from the source) | 'stands-ae' | 'stands-gen' (stands with their own cohorts) | 'stands-mixed'
-const MAX_UNITS = 100;                     // polygons simulated one by one in a request (Server.jl MAX_STANDS)
+let MAX_UNITS = 100;                       // polygons simulated one by one in a request: as many as the engines' side says (/api/meta max_stands)
+const maxUnits = () => MAX_UNITS;
 const COUNTY_STAND_STEP = 1000000;         // a stand of the counties' layers (they carry the AlphaEarth-anchored map's stand tables): its id is county x this + number
 const isStandSrc = () => aoiStandIds.some(id => id != null);   // polygon by polygon (a stand is among them)
 const unitId = i => aoiStandIds[i] != null ? aoiStandIds[i] : -(i + 1);          // a patch is numbered below zero, by its place in the list
@@ -471,14 +472,16 @@ async function onUpload(e){
     setStatus('Upload a .zip of the whole shapefile (.shp+.shx+.dbf+.prj), or a GeoJSON — a single .shp can’t be read.');
     e.target.value=''; return;
   }
+  const asStands = el('uploadAs').value === 'stands';            // the file only says which stands: its own polygons do not join the area of interest
   setStatus('reading upload…');
   try {
     const buf = await f.arrayBuffer();
     // parse the file server-side into a geometry, then add its polygons as patches
     const res = await fetch('/api/aoi',{method:'POST',
-      body:buf, headers:{'Content-Type':'application/octet-stream','X-Filename':f.name, ...(dataSource ? {'X-Source':dataSource} : {})}});
+      body:buf, headers:{'Content-Type':'application/octet-stream','X-Filename':f.name, ...(asStands ? {'X-Geometry-Only':'1'} : {}), ...(dataSource ? {'X-Source':dataSource} : {})}});
     const d = await res.json();
     if(!res.ok||d.error){ setStatus('upload error: '+(d.error||res.status)); e.target.value=''; return; }
+    if(asStands){ e.target.value=''; await StandsUI.selectInPolygon(d.geometry, `the polygons of ${f.name}`) && zoomToAoi(); return; }
     polysOf(d.geometry).forEach(coords => aoiParts.push({type:'Polygon', coordinates:coords}));
     submitAoiUnion();
   } catch(err){ setStatus('upload error: '+err.message); }
@@ -501,7 +504,7 @@ async function submitAoiUnion(){
       body:JSON.stringify({geometry:currentAoiGeom, ...(dataSource ? {source:dataSource} : {})})});
     const data = await res.json();
     if (!res.ok || data.error){ setStatus('AOI error: '+(data.error||res.status)); return; }
-    renderResult(data);
+    renderResult(data); const said = StandsUI.said(); if(said) setStatus(said);
     if(hadScenarios) setStatus(`AOI changed (${aoiParts.length} patch${aoiParts.length===1?'':'es'}) — ${hadScenarios} prior scenario${hadScenarios===1?'':'s'} cleared (stale). Re-run to compare.`);
   } catch(err){ setStatus('AOI error: '+err.message); }
 }

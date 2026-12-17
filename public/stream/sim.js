@@ -3,7 +3,7 @@
    its answer (`_simulate_stands_response`, `_simulate_response`, `_series`, `bau_merge`, `_render_sim_images`).
    `bundles(type)` -> the data's bundles; `asset(path)` -> the bytes of one of the engine's own files; `pool.run(request, tables)` -> the engine's answer.
    Nothing of the page is used: a worker runs it (sim_worker.js), and so does the test (node test/stream_sim.js). */
-const MAX_PLOTS = 200, MAX_UNITS = 1000, MAX_STANDS = 100, HA_AC = 0.40468564224, ID_STEP = 1000000, PLUGIN = { 'pan-biomass': 'biomass', 'pan-pnet': 'pnet', 'pan-hbad4p': 'hbad4p' }, CLIMATE = ['pnet', 'hbad4p'];
+const MAX_PLOTS = 200, MAX_UNITS = 1000, MAX_STANDS = 1000, HA_AC = 0.40468564224, ID_STEP = 1000000, PLUGIN = { 'pan-biomass': 'biomass', 'pan-pnet': 'pnet', 'pan-hbad4p': 'hbad4p' }, CLIMATE = ['pnet', 'hbad4p'];
 const SIM = { carbon: ['carbon_live_ag', 'greens'], ba: ['ba', 'viridis'], volume: ['tcuft', 'viridis'] };
 const TABLES = { 'volume_eqs.csv': 'tables/volume_eqs.csv', 'species.json': 'tables/species.json', 'harvest_rx.json': 'tables/harvest_rx.json', 'bau_gafl.json': 'tables/bau_gafl.json', 'bau_r4.json': 'tables/bau_r4.json', 'bau_verify.json': 'tables/bau_verify.json', 'outline.json': 'tables/outline.json', 'hbad_translation.json': 'tables/hbad_translation.json' };
 const DEFAULTS = { hbad4p: 'params/gafl_hbad4p.yaml', biomass: 'params/r4_biomass_v1.yaml', pnet: 'params/r4_pnet_v1.yaml' };
