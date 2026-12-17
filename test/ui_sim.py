@@ -58,6 +58,14 @@ with sync_playwright() as p:
     pg.evaluate("""async () => { aoiParts = [{ type: 'Polygon', coordinates: [[[-82.30, 30.30], [-82.27, 30.30], [-82.27, 30.33], [-82.30, 30.33], [-82.30, 30.30]]] }]; aoiStandIds = [null]; await submitAoiUnion(); }"""); a, t = run('area', grow); im = a.get('image') or {}
     check('a drawn area as a whole', 'error' not in a and a['nplots_sim'] > 50 and im.get('width', 0) > 50, said(a, t)); s = pg.evaluate("t => fetch(`/simimage/${t}/ba/5.png`).then(async r => [r.status, r.headers.get('Content-Type'), (await r.arrayBuffer()).byteLength])", im.get('token')); check('its picture at the last cycle', s[0] == 200 and s[1] == 'image/png' and s[2] > 500, s)
     pg.evaluate("document.getElementById('zoomAoi').click()"); time.sleep(3); pg.evaluate("onSlider(5)"); time.sleep(2); shot('sim_area'); n, x = pg.evaluate("g => fetch('/api/simulate', { method: 'POST', body: JSON.stringify({ engine: 'fvs', geometry: g, plan: { cycles: 1, period: 5, actions: [] } }) }).then(async r => [r.status, await r.json()])", pg.evaluate('aoiParts[0]')); check('an engine that is not here is refused in words', n == 400 and 'does not run in the browser' in x['error'], x)
+    # every engine from every kind of start: stand tables, stand statistics, TreeMap's inventory plots
+    for eng, what in (('pan-biomass', 'Biomass Succession'), ('pan-pnet', 'PnET'), ('pan-hbad4p', 'HBAD4P+S')):
+        pg.select_option('#engine', eng); time.sleep(1.0)
+        for src in ('ae-gafl-2022', 'aes-gafl-2022', 'treemap2022'):
+            g, t = run(f'{eng} {src}', {**grow, 'actions': [{'kind': 'thin', 'cycle': 2, 'metric': 'BA', 'target': 40, 'direction': 'below', 'species': 'all', 'dbh_lo': 0, 'dbh_hi': 999, 'mode': 'rule'}]}, src); ok = 'error' not in g and g['nplots_sim'] > 5 and g['cycles'][1]['ba_ac'] > 5 and g['cycles'][2]['removed_volume'] > 0
+            own = [w for w in g.get('warnings', []) if w.startswith('initial vegetation')]; check(f'{what} on a drawn area from {src}, with a thinning', ok and (src != 'treemap2022' or not any('TreeMap-independent' in w for w in own)), said(g, t) + (f' | {own[0][:110]}' if own else ''))
+        g, t = run(f'{eng} rules', {**grow, 'actions': [{'kind': 'rx_harvest', 'label': 'rx', 'cycle': 0, 'owner': 'map', 'private_class': 'family', 'federal_class': 'national forest', 'reserved': False, 'multiplier': 1, 'replicates': 2}]}); check(f'{what} with the harvest prescriptions on TreeMap', 'error' not in g and bool(g['bau']), said(g, t))
+    pg.select_option('#source', 'ae-gafl-2022'); time.sleep(0.8)
     # an uploaded shapefile, the app's own description, a second visit with the site out of reach, and a project without the run's files
     Z = os.path.join(SHOTS, 'area.zip')
     if os.path.exists(Z):

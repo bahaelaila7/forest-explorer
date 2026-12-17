@@ -295,7 +295,7 @@ const StandsUI = (() => {
   function ownNumbers(a) {
     const m = maps[a.nth || 0]; if (!streamed() || !m || !m.source) return; const c = m.source.startsWith('treemap') ? 'BALIVE' : 'AE_BA';
     S.color = c; $('stColor').value = c; legend();
-    const s = SOURCES.find(x => x.id === m.source); if (s && s.runs && dataSource !== s.id) { const on = $('showAttr').checked; $('source').value = s.id; setDataSource(s.id); if ($('showAttr').checked !== on) { $('showAttr').checked = on; $('showAttr').dispatchEvent(new Event('change')); } }
+    const s = SOURCES.find(x => x.id === m.source); if (s && s.runs && sourceInfo().id !== s.id) { const on = $('showAttr').checked; $('source').value = s.id; setDataSource(s.id); if ($('showAttr').checked !== on) { $('showAttr').checked = on; $('showAttr').dispatchEvent(new Event('change')); } }
   }
   function setArea(a, fit, show = false) {                       // show: turn the layer on when it is off (the select alone does not)
     if (!a) return;

@@ -186,3 +186,13 @@ disk (ecoregion, owner, site class, soil, climate, the trees of every stand) com
 
 **The same day:** choosing a stand no longer replaces the stands of all counties by its own county (both forms of the page): its whole outline is read from the
 county's file beside the map. Stands inside a drawn polygon can be chosen over all counties too, up to six counties under the polygon.
+
+**DD22, the same day: all three engines, and TreeMap.** Biomass Succession and PnET run in the page beside HBAD4P+S, on every data source.
+- TreeMap has its own trees file (`trees-treemap2022`): the curated records of its plots for Biomass Succession and PnET, and stand tables of the plots' measured
+  trees for HBAD4P+S (standmap G69). The local Explorer runs HBAD4P+S on TreeMap from the same tables.
+- 1,663 of the 11,310 plots, mostly of States outside Region 4, have no curated record in the truth database. The trees file takes theirs from the older
+  curation; the local Explorer leaves them out of Biomass Succession and PnET runs.
+- 63 requests as the page makes them (three places, stands, a thinning, both harvest models; 2,493 plots) were answered by the Julia too. With the same soils every
+  number agrees within a relative 1e-12. The page's soils are kept to four decimals: that moves PnET and HBAD4P+S by about 1e-5 (median) on a plot's basal area.
+- PnET draws its canopy layers by a plot's place in the request, so one plot more or less moves the others slightly. The Julia does the same.
+- A fault of the Julia that the browser does not have: Biomass Succession or PnET on stands that are all without trees ends in an error.

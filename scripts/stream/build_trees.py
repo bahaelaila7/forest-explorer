@@ -1,6 +1,9 @@
 """The trees a simulation starts from, as a bundle (type "trees"): the tree table of every stand of a stand map, or of every record of a raster source.
   python -I scripts/stream/build_trees.py stands STANDS_FOLDER FOR TITLE FOLDER      <GEOID>_cohorts.ae.json of STANDS_FOLDER; FOR: the stand map's id
   python -I scripts/stream/build_trees.py source SOURCE_FOLDER FOLDER                a source of stand tables (cohorts.json): one member, cohorts.json.gz; of statistics: what its cohorts need
+  python -I scripts/stream/build_trees.py plots TABLE.json VAT.dbf SOURCE.zip FOLDER [STANDS.json]      a source of inventory plots (TreeMap): TABLE.json[,FURTHER.json] of the Pan repository's tools/wasm_plot_tables.jl;
+                                                                           STANDS.json (standmap g69): the same plots' stand tables, for the engines that start from those
+  python -I scripts/stream/build_trees.py cns VAT.dbf SOURCE.zip CNS.txt                   the plot numbers (PLOT.CN) that table is made for, one a line
   (ORDER, VERSION: build_source.py; needs numpy)
 A county is one member <GEOID>.trees: blocks of 256 stands, each deflated (zlib) on its own, so that a page reads only those it wants; trees.json says where
 each county's blocks lie and which stands they hold. A block, little endian: u32 stands S, u32 rows R; u32 id[S] (the number within the county), u32 end[S]
@@ -31,7 +34,29 @@ def county(path, geoid, species):
     return out, index, {k: j[k] for k in ("year", "source")}
 
 
+def cns_of(vat, source):
+    """raster id -> PLOT.CN of the ids that the source's bundle holds"""
+    import gzip, zipfile
+    from dbfread import DBF
+    z = zipfile.ZipFile(source); ids = json.loads(gzip.decompress(z.read("plots.json.gz")))["by_id"]; of = {str(int(round(r["TM_ID"]))): str(int(round(r["PLT_CN"]))) for r in DBF(vat, encoding="utf-8", char_decode_errors="replace")}
+    return {i: of[i] for i in ids}, json.loads(z.read("bundle.json"))
+
+
 def main(argv):
+    if argv[0] == "cns": open(argv[3], "w").write("\n".join(sorted(set(cns_of(*argv[1:3])[0].values()))) + "\n"); return
+    if argv[0] == "plots":
+        T, *more = [json.load(open(f)) for f in argv[1].split(",")]; ok = lambda t, c: (t["plots"].get(c) or {}).get("status") == "ok"; starts = lambda t, c: ok(t, c) or ok(t, t["donors"].get(c)); filled = 0      # a plot that the first table cannot start is taken from the next, with its donor
+        for t in more:
+            for c in list(t["plots"]):
+                if starts(T, c) or not starts(t, c): continue
+                T["plots"][c] = t["plots"][c]; filled += 1; d = None if ok(t, c) else t["donors"][c]; T["donors"].pop(c, None)
+                if d: T["donors"][c] = d; T["plots"][d] = T["plots"][d] if ok(T, d) else t["plots"][d]
+        print(filled, "plots filled from a further table"); by, b = cns_of(*argv[2:4]); lost = [c for c in by.values() if not starts(T, c)]; assert not lost, (len(lost), "plots of the source have no trees in the table", lost[:3]); used = set(by.values()) | {T["donors"][c] for c in by.values() if c in T["donors"]}
+        tmp = tempfile.mkdtemp(prefix="trees_"); p = os.path.join(tmp, "inventory.json"); json.dump(dict(by_id=by, plots={c: T["plots"][c] for c in sorted(used) if c in T["plots"]}, donors={c: d for c, d in T["donors"].items() if c in used}), open(p, "w"), separators=(",", ":")); more = []
+        if len(argv) > 5:
+            G = json.load(open(argv[5])); assert G["fields"] == ["sym", "age", "tph", "qmd_cm", "ht_m", "cr"], G["fields"]; assert set(by.values()) <= set(G["stands"]), "a plot without a stand table"; q = os.path.join(tmp, "tables.json")
+            json.dump({k: {c: G[k].get(c) for c in sorted(set(by.values()))} for k in ("stands", "records")}, open(q, "w"), separators=(",", ":")); more = [("tables.json", q, True)]
+        pack(argv[4], dict(id="trees-" + b["id"], type="trees", **{"for": b["id"]}, title="Inventory plots of: " + b["title"], order=int(os.environ.get("ORDER", 100))), [("inventory.json", p, True)] + more); shutil.rmtree(tmp); return
     order = int(os.environ.get("ORDER", 100))
     if argv[0] == "source":
         folder, out = argv[1:]; info = json.load(open(os.path.join(folder, "source.json")))

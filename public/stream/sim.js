@@ -5,8 +5,8 @@
    Nothing of the page is used: a worker runs it (sim_worker.js), and so does the test (node test/stream_sim.js). */
 const MAX_PLOTS = 200, MAX_UNITS = 1000, MAX_STANDS = 100, HA_AC = 0.40468564224, ID_STEP = 1000000, PLUGIN = { 'pan-biomass': 'biomass', 'pan-pnet': 'pnet', 'pan-hbad4p': 'hbad4p' }, CLIMATE = ['pnet', 'hbad4p'];
 const SIM = { carbon: ['carbon_live_ag', 'greens'], ba: ['ba', 'viridis'], volume: ['tcuft', 'viridis'] };
-const TABLES = { 'volume_eqs.csv': 'tables/volume_eqs.csv', 'species.json': 'tables/species.json', 'harvest_rx.json': 'tables/harvest_rx.json', 'bau_gafl.json': 'tables/bau_gafl.json', 'bau_r4.json': 'tables/bau_r4.json', 'bau_verify.json': 'tables/bau_verify.json', 'outline.json': 'tables/outline.json' };
-const DEFAULTS = { hbad4p: 'params/gafl_hbad4p.yaml' };
+const TABLES = { 'volume_eqs.csv': 'tables/volume_eqs.csv', 'species.json': 'tables/species.json', 'harvest_rx.json': 'tables/harvest_rx.json', 'bau_gafl.json': 'tables/bau_gafl.json', 'bau_r4.json': 'tables/bau_r4.json', 'bau_verify.json': 'tables/bau_verify.json', 'outline.json': 'tables/outline.json', 'hbad_translation.json': 'tables/hbad_translation.json' };
+const DEFAULTS = { hbad4p: 'params/gafl_hbad4p.yaml', biomass: 'params/r4_biomass_v1.yaml', pnet: 'params/r4_pnet_v1.yaml' };
 const lonlat = (X, Y) => {                                          // CONUS Albers back to longitude and latitude (Snyder 14-8 to 14-11, 3-16)
   const { n, rho0, R } = Albers, a = 6378137, f = 1 / 298.257222101, e2 = f * (2 - f), e = Math.sqrt(e2), dy = rho0 - Y, rho = Math.hypot(X, dy);
   const s1 = Math.sin(29.5 * R), m1 = (1 - s1 * s1) / (1 - e2 * s1 * s1), qq = s => (1 - e2) * (s / (1 - e2 * s * s) - Math.log((1 - e * s) / (1 + e * s)) / (2 * e)), C = m1 + n * qq(s1), q = (C - (rho * n / a) ** 2) / n;
@@ -27,6 +27,8 @@ async function eachRun(tif, geometry, f) {
     for (const tx of need) { const x0 = tx * l.tw, run = []; for (let r = a; r < b; r++) for (const [s, t] of spans[r - r0]) { const c = Math.max(s, x0), e = Math.min(t, x0 + l.tw); if (e > c) run.push([r, c, e, (r - ty * l.th) * l.tw + c - x0]); } if (run.length) await f(tx, ty, run); }
   }
 }
+const GENERATED = 'initial vegetation: generative stand cohorts (TreeMap-independent)';      // the engine's words for a stand table
+const cohort = rows => (rows || []).map(r => ({ sym: r[0], age: r[1], tph: r[2], qmd_cm: r[3], ht_m: r[4], cr: r[5] }));
 const r1 = v => round(v, 1), num = v => v == null ? NaN : +v;
 
 class Simulator {
@@ -37,8 +39,12 @@ class Simulator {
   async source(id) { const all = await this.bundles('raster'), b = id ? all.find(x => x.id === id) : all[0]; if (!b) throw new Error(`unknown vegetation source "${id || ''}"`); if (!this.sources.has(b.url)) this.sources.set(b.url, new Source(b.store, b.attributes || [])); const s = this.sources.get(b.url); s.id = b.id; s.title = b.title; return s; }
   place() { return this.once('place', async () => { const [b] = await this.bundles('place'); if (!b) throw new Error('the data set has no ground data (a bundle of type "place"): nothing can be simulated'); const j = JSON.parse(await b.store.text('place.json')), tif = n => new Tiff((p, q) => b.store.read(n, p, q)); return { z: b.store, ...j, tif: Object.fromEntries(['l4', 'owner', 'site_class', 'soil_por', 'soil_fc', 'soil_wp', 'soil_rd'].map(n => [n, tif(n + '.tif')])) }; }); }
   async treesOf(id) { const b = (await this.bundles('trees')).find(x => x.for === id); if (!b) throw new Error(`the data set has no tree tables for "${id}" (a bundle of type "trees"): it cannot be simulated`); return b; }
-  tables(l4s) { return this.once('tables ' + l4s.join(), async () => {
-    const P = await this.place(), [first, last] = P.climate.years, n = 3 * (last - first + 1) * 12 * 8, out = new Map(); for (const [k, f] of Object.entries(TABLES)) out.set(k, await this.once('asset ' + f, () => this.asset(f)));
+  async own() { const out = new Map(); for (const [k, f] of Object.entries(TABLES)) out.set(k, await this.once('asset ' + f, () => this.asset(f))); return out; }      // the engine's own tables
+  async tables(l4s, cns, inv) {                                      // what a run is given; of inventory plots one table each, which an engine's thread keeps
+    const t = await this.ground_tables(l4s); if (!inv) return t; const out = new Map(t); for (const c of cns) out.set('plots/' + c, inv.table(c)); return out;
+  }
+  ground_tables(l4s) { return this.once('tables ' + l4s.join(), async () => {
+    const P = await this.place(), [first, last] = P.climate.years, n = 3 * (last - first + 1) * 12 * 8, out = await this.own();
     out.set('co2.csv', await this.once('co2', () => P.z.unpacked('co2.csv'))); for (const l of l4s) { const i = P.climate.l4.indexOf(l); if (i >= 0) out.set('climate/' + l, await this.once('climate ' + l, () => P.z.read('climate.f64', i * n, (i + 1) * n - 1))); } return out; }); }
 
   /* ---- the ground ---- */
@@ -58,12 +64,17 @@ class Simulator {
     for (let r = i ? v.getUint32(end + 4 * (i - 1), true) : 0, e = v.getUint32(end + 4 * i, true); r < e; r++) rows.push({ sym: T.species[v.getUint8(sp + r)], age: v.getUint16(a + 2 * r, true) / 10, tph: v.getUint32(tph + 4 * r, true) / 1000, qmd_cm: v.getUint16(d + 2 * r, true) / 100, ht_m: v.getUint16(h + 2 * r, true) / 100, cr: v.getUint16(c + 2 * r, true) / 1000 });
     return { rows, age: opt(age, 10), planted: opt(pl, 1000) };
   }
+  async inventory(id) {                                              // a source of FIA plots (TreeMap): the CN of every raster id, and what the engine asks of a CN (build_trees.py `plots`)
+    return this.once('inventory ' + id, async () => { const b = await this.treesOf(id), T = JSON.parse(await b.store.text('inventory.json')), enc = new TextEncoder(); if (!T.by_id) throw new Error(`the tree tables of "${id}" hold no inventory plots`);
+      return { cn: T.by_id, table: cn => { const d = T.donors[cn], plots = {}; for (const c of [cn, d]) if (c && T.plots[c]) plots[c] = T.plots[c]; return enc.encode(JSON.stringify({ format: 1, plots, donors: d ? { [cn]: d } : {} })); } }; });
+  }
+  async tablesOf(id) { return this.once('tables of ' + id, async () => { const b = await this.treesOf(id); try { return JSON.parse(await b.store.text('tables.json')); } catch (e) { throw new Error(`HBAD4P starts from stand tables, and the tree file of "${id}" has none (${e.message})`); } }); }
   async sourceTrees(src, ids) {                                      // raster id -> cohort rows
     const m = await src.meta(), b = await this.treesOf(src.id), out = new Map();
     if (m.kind === 'units') { const U = await src.units(), X = await this.once('bank ' + src.id, async () => ({ ...JSON.parse(await b.store.text('units_trees.json')), sh: new Float32Array((await b.store.unpacked('bank_sh.f32')).slice().buffer), sc: new Float32Array((await b.store.unpacked('bank_sc.f32')).slice().buffer) }));
       const runs = []; for (const i of [...ids].sort((a, b) => a - b)) { if (i === 0) { out.set(0, []); continue; } const r = runs[runs.length - 1]; if (r && i - r.last <= 600) { r.last = i; r.ids.push(i); } else runs.push({ first: i, last: i, ids: [i] }); }      // neighbours are read together
       await Promise.all(runs.map(async r => { const m = new Float32Array((await src.z.read('unit_means.f32', 4 * U.k * (r.first - 1), 4 * U.k * r.last - 1)).slice().buffer); for (const i of r.ids) out.set(i, unitCohorts(U, X, m.subarray(U.k * (i - r.first), U.k * (i - r.first + 1)))); })); return out; }
-    const C = await this.once('cohorts ' + src.id, async () => JSON.parse(await b.store.text('cohorts.json'))), by = C.stands; for (const i of ids) out.set(i, (by[i] || []).map(r => ({ sym: r[0], age: r[1], tph: r[2], qmd_cm: r[3], ht_m: r[4], cr: r[5] }))); return out;
+    const C = await this.once('cohorts ' + src.id, async () => JSON.parse(await b.store.text('cohorts.json'))), by = C.stands; for (const i of ids) out.set(i, cohort(by[i])); return out;
   }
 
   /* ---- a polygon as the engine's plots ---- */
@@ -72,23 +83,25 @@ class Simulator {
     const p = { cn, acres, stand: String(st.id), l4, lon, lat, soil, cohorts: t ? t.rows : [] }; if (owner) p.owner = owner; if (sc != null) p.site_class = sc; if (t && t.age != null) p.stand_age = t.age; if (t && t.planted != null) p.planted_chance = t.planted;
     return { id: st.id, gen: true, bare: !t, acres: new Map([[cn, acres]]), plots: l4 ? [p] : [] };
   }
-  async ground(st, src, owner, cap) {                                // any other polygon: what the vegetation source holds there (_resolve_plots, _plot_sites)
+  async ground(st, src, owner, cap, plugin) {                                // any other polygon: what the vegetation source holds there (_resolve_plots, _plot_sites)
     const m = await src.meta(), P = await this.place(), ids = src.tif('ids.tif'), units = m.kind === 'units', acc = new Map(), nodata = (await ids.open()).nodata, l4 = await P.tif.l4.open();
     await eachRun(ids, st.geometry, async (tx, ty, runs) => {
       const v = await ids.tile(0, tx, ty), L = l4.levels[0], e = await l4.tile(0, tx, ty); if (L.tw !== ids.levels[0].tw || l4.x0 !== ids.x0 || l4.y0 !== ids.y0) throw new Error('the ecoregions are not on the grid of this source');
       for (const [r, c0, c1, o0] of runs) for (let c = c0, o = o0; c < c1; c++, o++) { const id = v[o]; if (id === nodata) continue; let a = acc.get(id); if (!a) acc.set(id, a = { n: 0, x: 0, y: 0, l4: new Map() }); a.n++; a.x += c + 0.5; a.y += r + 0.5; if (e[o]) a.l4.set(e[o], (a.l4.get(e[o]) || 0) + 1); }
     });
-    const pre = units ? 'aes:' : 'ae:', acres = new Map(), bank = units ? await src.units() : null, known = units ? null : (await src.plots()).by_id; let list = [...acc].filter(([id]) => units ? id >= 0 && id <= bank.units : known[id]).map(([id, a]) => ({ id, a, cn: pre + id, ac: a.n * ACRES })).sort((p, q) => q.ac - p.ac || p.id - q.id); for (const x of list) acres.set(x.cn, x.ac);
-    const total = list.length; list = list.slice(0, cap); if (m.kind !== 'units' && !m.pan_only) throw new Error('this engine starts from stand tables; the TreeMap source holds FIA plots (choose an AlphaEarth source, or stands of the stands layer)');
-    const [sc, trees] = await Promise.all([this.siteClass(st.geometry), this.sourceTrees(src, list.map(x => x.id))]), plots = await Promise.all(list.map(async ({ id, a, cn, ac }) => {
-      const [lon, lat] = lonlat(ids.x0 + a.x / a.n * ids.res, ids.y0 - a.y / a.n * ids.res), top = Math.max(0, ...a.l4.values()), k = [...a.l4.keys()].find(q => a.l4.get(q) === top), p = { cn, acres: ac, l4: k ? P.l4[k - 1] : '', lon, lat, soil: await this.soil(lon, lat), cohorts: trees.get(id) };
-      if (st.id != null) p.stand = String(st.id); if (owner) p.owner = owner; if (sc != null) p.site_class = sc; return p; }));
-    return { id: st.id, gen: false, acres, plots, total, idOf: new Map(list.map(x => [x.id, x.cn])) };
+    const inv = !units && !m.pan_only ? await this.inventory(src.id) : null, own = inv && plugin === 'hbad4p' ? await this.tablesOf(src.id) : null;      // (HBAD4P starts from stand tables: those of the plots' measured trees)
+    const pre = units ? 'aes:' : 'ae:', acres = new Map(), bank = units ? await src.units() : null, known = units ? null : (await src.plots()).by_id; let list = [...acc].filter(([id]) => units ? id >= 0 && id <= bank.units : known[id]).map(([id, a]) => ({ id, a, cn: inv ? inv.cn[id] : pre + id, ac: a.n * ACRES })).sort((p, q) => q.ac - p.ac || p.id - q.id); for (const x of list) acres.set(x.cn, x.ac);
+    const total = list.length; list = list.slice(0, cap); 
+    const [sc, trees] = await Promise.all([this.siteClass(st.geometry), own ? new Map(list.map(x => [x.id, cohort(own.stands[x.cn])])) : inv ? null : this.sourceTrees(src, list.map(x => x.id))]), plots = await Promise.all(list.map(async ({ id, a, cn, ac }) => {
+      const [lon, lat] = lonlat(ids.x0 + a.x / a.n * ids.res, ids.y0 - a.y / a.n * ids.res), top = Math.max(0, ...a.l4.values()), k = [...a.l4.keys()].find(q => a.l4.get(q) === top), p = { cn, acres: ac, l4: k ? P.l4[k - 1] : '', lon, lat, soil: await this.soil(lon, lat), ...(trees ? { cohorts: trees.get(id) } : {}) };
+      const rec = own && own.records[cn]; if (rec) { if (rec.age != null) p.stand_age = rec.age; p.planted_chance = rec.planted_chance; } if (st.id != null) p.stand = String(st.id); if (owner) p.owner = owner; if (sc != null) p.site_class = sc; return p; }));
+    return { id: st.id, gen: false, inv: own ? null : inv, measured: own ? m.name : '', acres, plots, total, idOf: new Map(list.map(x => [x.id, x.cn])) };
   }
 
   /* ---- the engine ---- */
-  async engine(plots, req, plugin) {                                 // -> per plot the metrics and tallies, the warnings, the harvest log (pan_simulate)
-    const P = await this.parameters(req.params_id, plugin), r = await this.pool.run({ op: 'simulate', plugin, yaml_id: P.id, plots, plan: req.plan, climate: CLIMATE.includes(plugin) ? req.climate || null : null, seed: 1 }, await this.tables([...new Set(plots.map(p => p.l4).filter(Boolean))].sort()), P);
+  async engine(plots, req, plugin, inv = null, measured = '') {                                 // -> per plot the metrics and tallies, the warnings, the harvest log (pan_simulate)
+    const P = await this.parameters(req.params_id, plugin), r = await this.pool.run({ op: 'simulate', plugin, yaml_id: P.id, plots, plan: req.plan, climate: CLIMATE.includes(plugin) ? req.climate || null : null, seed: 1 }, await this.tables([...new Set(plots.map(p => p.l4).filter(Boolean))].sort(), inv && plots.map(p => p.cn), inv), P);
+    if (measured) r.warnings = r.warnings.map(w => w.startsWith(GENERATED) ? `initial vegetation: ${measured} (the measured trees of each FIA plot; ages read from diameters)` + w.slice(GENERATED.length) : w);
     const out = new Map(), counts = {}; for (const p of plots) { const v = r.plots[p.cn]; if (!v) continue; counts[v.status] = (counts[v.status] || 0) + 1; if (v.status === 'ok') out.set(p.cn, v); }
     const bad = Object.entries(counts).filter(([k]) => k !== 'ok'), nbad = bad.reduce((a, [, v]) => a + v, 0), warnings = [...r.warnings];
     if (nbad) warnings.unshift(`${nbad} of ${plots.length} plots not simulated by Pan: ${bad.map(([k, v]) => v + ' ' + k).join(', ')} (out_of_region = the AOI location is outside the parameter set's ecoregions; no_data = no FIA cohorts and no donor)`);
@@ -98,7 +111,7 @@ class Simulator {
     if (id) { const p = this.params.get(id); if (!p) throw new Error(`unknown params_id ${id} — upload the parameter file again (worker restarted?)`); if (p.plugin !== plugin) throw new Error(`the parameter set '${p.name}' is for plugin '${p.plugin}', but the selected engine is '${plugin}'`); return p; }
     if (!DEFAULTS[plugin]) throw new Error(`the engine '${plugin}' does not run in the browser yet`); return this.once('default ' + plugin, async () => { const p = await this.loadParams(new TextDecoder().decode(await this.asset(DEFAULTS[plugin]))); return this.params.get(p.params_id); });
   }
-  async loadParams(yaml) { const d = await this.pool.run({ op: 'load_params', yaml }, new Map()); this.params.set(d.params_id, { id: d.params_id, plugin: d.plugin, name: d.name, yaml, described: d }); return d; }
+  async loadParams(yaml) { const d = await this.pool.run({ op: 'load_params', yaml }, await this.own()); this.params.set(d.params_id, { id: d.params_id, plugin: d.plugin, name: d.name, yaml, described: d }); return d; }
   async defaultParams(plugin) { return (await this.parameters(null, plugin)).described; }
 
   async simulate(b) {
@@ -108,7 +121,7 @@ class Simulator {
   async stands(b, plugin) {                                          // polygon by polygon (_simulate_stands_response)
     const n = b.stands.length; if (!n || n > MAX_STANDS) throw new Error(`select 1–${MAX_STANDS} stands (got ${n})`); const map = b.stand_map || ((await this.bundles('stands'))[0] || {}).id, byMap = wantsOwner(b.plan), warnings = [], details = [], notes = []; let info = null, src = null; this.progress.total = n;
     const runs = new Array(n); let next = 0; const one = async () => { while (next < n) { const i = next++, st = b.stands[i], veg = st.vegetation || b.vegetation || 'treemap', own = veg !== 'treemap' && veg !== 'source'; if (own && st.id < 0) throw new Error(`polygon ${st.id} is not a delineated stand: it has no cohorts of its own (${veg})`);
-      const o = byMap ? await this.owner(st.geometry) : null; if (!own && !src) src = this.source(b.source); const u = own ? await this.ownStand(st, map, o) : await this.ground(st, await src, o, MAX_PLOTS), r = u.plots.length ? await this.engine(u.plots, b, plugin) : { out: new Map(), warnings: [], bau: null, sym: {} }; runs[i] = { u, r }; this.progress.done++; } };
+      const o = byMap ? await this.owner(st.geometry) : null; if (!own && !src) src = this.source(b.source); const u = own ? await this.ownStand(st, map, o) : await this.ground(st, await src, o, MAX_PLOTS, plugin), r = u.plots.length ? await this.engine(u.plots, b, plugin, u.inv, u.measured) : { out: new Map(), warnings: [], bau: null, sym: {} }; runs[i] = { u, r }; this.progress.done++; } };
     await Promise.all(Array.from({ length: Math.min(n, 2 * this.pool.size) }, one)); const all = [], sums = [], area = u => [...u.acres.values()].reduce((a, v) => a + v, 0), totalAll = runs.reduce((a, { u }) => a + area(u), 0);
     for (const { u, r } of runs) { if (r.info) info = r.info; for (const w of r.warnings) if (w.startsWith('Pan volumes')) { if (!warnings.includes(w)) warnings.push(w); } else notes.push([u.id, w]); }
     summarise(warnings, details, notes);
@@ -124,8 +137,8 @@ class Simulator {
       engine: b.engine, warnings, warning_details: details, engine_info: info, image: null, bau: mergeBau(runs.map(x => x.r.bau)), stands: sums.map(x => ({ ...x, map: Object.fromEntries(Object.entries(x.map).map(([k, v]) => [k, v.map(y => isNaN(y) ? null : round(y, 2))])) })) };
   }
   async area(b, plugin) {                                            // one drawn area as a whole, with its picture (_simulate_response)
-    const src = await this.source(b.source), m = await src.meta(), cap = m.kind === 'units' ? MAX_UNITS : MAX_PLOTS, own = wantsOwner(b.plan) ? await this.owner(b.geometry) : null, u = await this.ground({ id: null, geometry: b.geometry }, src, own, cap); if (!u.plots.length) throw new Error('nothing of the vegetation source lies in this area');
-    const r = await this.engine(u.plots, b, plugin), pre = 'initial vegetation: generative stand cohorts (TreeMap-independent)', how = m.kind === 'units' ? "micro-stands, each a stand table read from the stand embedding: the model's decoded tables at the latent's draws, weighted" : 'micro-stands, each the stand table of an FIA plot drawn by its AlphaEarth vectors';
+    const src = await this.source(b.source), m = await src.meta(), cap = m.kind === 'units' ? MAX_UNITS : MAX_PLOTS, own = wantsOwner(b.plan) ? await this.owner(b.geometry) : null, u = await this.ground({ id: null, geometry: b.geometry }, src, own, cap, plugin); if (!u.plots.length) throw new Error('nothing of the vegetation source lies in this area');
+    const r = await this.engine(u.plots, b, plugin, u.inv, u.measured), pre = GENERATED, how = m.kind === 'units' ? "micro-stands, each a stand table read from the stand embedding: the model's decoded tables at the latent's draws, weighted" : 'micro-stands, each the stand table of an FIA plot drawn by its AlphaEarth vectors';
     const warnings = r.warnings.map(w => w.startsWith(pre) ? `initial vegetation: ${m.name} (${how}; TreeMap-independent)` + w.slice(pre.length) : w); if (own) warnings.push(`harvest prescriptions: the owner class of most of the area's forest on the ownership map (${own}) is used for all of it; select stands to give each stand its own class`);
     const units = [...r.out].map(([cn, v]) => [v, u.acres.get(cn), r.sym]), [ncyc, cycles, dist] = series(units, b.plan.period), domains = {};
     for (const [k, [f]] of Object.entries(SIM)) { let lo = Infinity, hi = -Infinity; for (const [v] of units) for (const q of v.metrics) { const x = num(q[f]); if (x < lo) lo = x; if (x > hi) hi = x; } if (isFinite(lo) && hi > lo) domains[k] = [Math.floor(lo), Math.ceil(hi)]; }
