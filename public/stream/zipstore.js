@@ -3,10 +3,23 @@
    and by the tests (node). Nothing here needs the size of the zip: a host that hides Content-Range from other origins is served too. */
 class ZipStore {
   constructor(url, get = (u, o) => fetch(u, o)) { this.url = url; this.get = get; this.ready = null; this.starts = new Map(); }
+  /* A read that does not end in its time (headers and body: 30 s and 1 s more a 100 kB), a cut line, a busy host (5xx, 429) or a short answer is asked
+     for again, up to 4 times, with growing pauses; an answer that cannot change (the host does not serve ranges, the file is not there) is not. */
   async range(spec, want = null) {
-    const r = await this.get(this.url, { headers: { Range: 'bytes=' + spec } });
-    if (r.status !== 206) throw new Error(`${this.url}: the host answered ${r.status} to a byte range` + (r.status === 200 ? ' (the whole file: it does not serve ranges)' : ''));
-    const b = new Uint8Array(await r.arrayBuffer()); if (want != null && b.length !== want) throw new Error(`${this.url}: ${b.length} bytes came of ${want}`); return b;
+    const m = /^(\d+)-(\d+)$/.exec(spec), n = m ? +m[2] - +m[1] + 1 : 65536, ms = Math.round(30000 + n / 100); let why = '';
+    for (let k = 0; k < 4; k++) {
+      if (k) await new Promise(ok => setTimeout(ok, 500 * 2 ** k * (0.5 + Math.random())));
+      let r;
+      try { r = await this.get(this.url, { headers: { Range: 'bytes=' + spec }, signal: AbortSignal.timeout(ms) }); }
+      catch (e) { why = e && e.name === 'TimeoutError' ? `no answer in ${Math.round(ms / 1000)} s` : String(e && e.message || e); continue; }
+      if (r.status !== 206) {
+        if (r.status >= 500 || r.status === 429 || r.status === 408) { why = `the host answered ${r.status}`; continue; }
+        throw new Error(`${this.url}: the host answered ${r.status} to a byte range` + (r.status === 200 ? ' (the whole file: it does not serve ranges)' : ''));
+      }
+      try { const b = new Uint8Array(await r.arrayBuffer()); if (want == null || b.length === want) return b; why = `${b.length} bytes came of ${want}`; }
+      catch (e) { why = e && e.name === 'TimeoutError' ? `the answer did not end in ${Math.round(ms / 1000)} s` : 'the answer broke off (' + String(e && e.message || e) + ')'; }
+    }
+    throw new Error(`${this.url}: bytes ${spec} could not be read in 4 tries: ${why}`);
   }
   /* name -> { size, at: the place of its local header } */
   dir() { if (!this.ready) this.ready = this._dir().catch(e => { this.ready = null; throw e; }); return this.ready; }

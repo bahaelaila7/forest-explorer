@@ -16,7 +16,7 @@ async function zipsOf(cfg, get) {
   return out;
 }
 /* -> [{ id, version, type, title, order, ..., store }] by order, then id */
-async function catalogue(cfg, storeOf, get = (u, o) => fetch(u, o)) {
+async function catalogue(cfg, storeOf, get = (u, o) => fetch(u, { ...o, signal: AbortSignal.timeout(60000) })) {
   const all = await Promise.all((await zipsOf(cfg, get)).map(async url => {
     try {
       const store = storeOf(url); if (!(await store.has('bundle.json'))) return null; const b = JSON.parse(await store.text('bundle.json'));

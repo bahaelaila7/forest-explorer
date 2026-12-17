@@ -118,26 +118,53 @@ class Simulator {
   async defaultParams(plugin) { return (await this.parameters(null, plugin)).described; }
 
   async simulate(b) {
-    const plugin = PLUGIN[b.engine]; if (!plugin) throw new Error(`the engine ${b.engine} does not run in the browser`); this.progress = { total: 1, done: 0, running: true };
-    try { return b.stands ? await this.stands(b, plugin) : await this.area(b, plugin); } finally { this.progress.running = false; }
+    const plugin = PLUGIN[b.engine]; if (!plugin) throw new Error(`the engine ${b.engine} does not run in the browser`); const run = this.progress = { total: 1, done: 0, running: true, live: new Map() };
+    try { return b.stands ? await this.stands(b, plugin, run) : await this.area(b, plugin); } finally { run.running = false; }
   }
-  async stands(b, plugin) {                                          // polygon by polygon (_simulate_stands_response)
-    const n = b.stands.length; if (!n || n > MAX_STANDS) throw new Error(`select 1–${MAX_STANDS} stands (got ${n})`); const map = b.stand_map || ((await this.bundles('stands'))[0] || {}).id, byMap = wantsOwner(b.plan), warnings = [], details = [], notes = []; let info = null, src = null; this.progress.total = n;
-    const runs = new Array(n); let next = 0; const one = async () => { while (next < n) { const i = next++, st = b.stands[i], veg = st.vegetation || b.vegetation || 'treemap', own = veg !== 'treemap' && veg !== 'source'; if (own && st.id < 0) throw new Error(`polygon ${st.id} is not a delineated stand: it has no cohorts of its own (${veg})`);
-      const o = byMap ? await this.owner(st.geometry) : null; if (!own && !src) src = this.source(b.source); const u = own ? await this.ownStand(st, map, o) : await this.ground(st, await src, o, MAX_PLOTS, plugin), r = u.plots.length ? await this.engine(u.plots, b, plugin, u.inv, u.measured) : { out: new Map(), warnings: [], bau: null, sym: {} }; runs[i] = { u, r }; this.progress.done++; } };
-    await Promise.all(Array.from({ length: Math.min(n, 2 * this.pool.size) }, one)); const all = [], sums = [], area = u => [...u.acres.values()].reduce((a, v) => a + v, 0), totalAll = runs.reduce((a, { u }) => a + area(u), 0);
-    for (const { u, r } of runs) { if (r.info) info = r.info; for (const w of r.warnings) if (w.startsWith('Pan volumes')) { if (!warnings.includes(w)) warnings.push(w); } else notes.push([u.id, w, area(u)]); }
+  /* what /api/simprogress answers: the polygons done, and what the oldest of those under way has waited for, once that is long */
+  status() {
+    const p = this.progress, now = Date.now(); let old = null; for (const x of (p.live || new Map()).values()) if (!old || x.t < old.t) old = x;
+    return { total: p.total, done: p.done, running: p.running, ...(old && now - old.t > 15000 ? { wait: { what: old.what, stand: old.stand, s: Math.round((now - old.t) / 1000) } } : {}) };
+  }
+  /* polygon by polygon (_simulate_stands_response). A polygon that fails is tried once more, then left out and named; when more fail than a twentieth
+     (at least 3), the run stops with the first reason. Each polygon's answer is summed into the area's totals as soon as those before it are in, in their
+     order, and let go: a run of a thousand stands keeps a thousand small summaries, not a thousand engine answers. */
+  async stands(b, plugin, run = this.progress) {
+    const n = b.stands.length; if (!n || n > MAX_STANDS) throw new Error(`select 1–${MAX_STANDS} stands (got ${n})`); const map = b.stand_map || ((await this.bundles('stands'))[0] || {}).id, byMap = wantsOwner(b.plan), warnings = [], details = [], notes = []; let info = null, src = null; run.total = n;
+    const vegOf = st => st.vegetation || b.vegetation || 'treemap', ownOf = st => vegOf(st) !== 'treemap' && vegOf(st) !== 'source';
+    for (const st of b.stands) if (ownOf(st) && st.id < 0) throw new Error(`polygon ${st.id} is not a delineated stand: it has no cohorts of its own (${vegOf(st)})`);
+    const area = u => [...u.acres.values()].reduce((a, v) => a + v, 0), keep = new Array(n), failed = [], limit = Math.max(3, Math.ceil(n / 20)), tot = new Totals(); let next = 0, folded = 0, fatal = null, stop = null;
+    const stopped = new Promise((_, no) => { stop = no; }); stopped.catch(() => {});
+    const fold = () => { for (; folded < n && keep[folded]; folded++) { const k = keep[folded]; for (const x of k.units || []) tot.add(...x); k.units = null; } };
+    const once = async (i, st) => {
+      const own = ownOf(st); run.live.set(i, { what: 'data', stand: st.id, t: Date.now() });
+      const o = byMap ? await this.owner(st.geometry) : null; if (!own && !src) src = this.source(b.source).catch(e => { src = null; throw e; });
+      const u = own ? await this.ownStand(st, map, o) : await this.ground(st, await src, o, MAX_PLOTS, plugin); run.live.set(i, { what: 'engine', stand: st.id, t: Date.now() });
+      return { u, r: u.plots.length ? await this.engine(u.plots, b, plugin, u.inv, u.measured) : { out: new Map(), warnings: [], bau: null, sym: {} } };
+    };
+    const one = async () => { while (next < n && !fatal) {
+      const i = next++, st = b.stands[i]; let got = null, err = null;
+      for (let k = 0; k < 2 && !got && !fatal; k++) try { got = await once(i, st); } catch (e) { err = e; }
+      run.live.delete(i); if (fatal) return;
+      if (!got) { failed.push([st.id, String(err && err.message || err)]); keep[i] = { failed: true }; if (failed.length >= limit) { fatal = new Error(failed[0][1] + (failed.length > 1 ? ` (and ${failed.length - 1} more stands failed)` : '')); stop(fatal); return; } }
+      else {
+        const { u, r } = got, ac = area(u), units = [...r.out].map(([cn, v]) => [v, u.acres.get(cn), r.sym]), [, cycles] = series(units, b.plan.period), mapv = {};
+        for (const [k, [f]] of Object.entries(SIM)) mapv[k] = Array.from({ length: cycles.length }, (_, c) => { let s = 0, d = 0; for (const [v, a] of units) { const q = v.metrics[c], x = q ? num(q[f]) : NaN; if (!isNaN(x)) { s += x * a; d += a; } } return d > 0 ? s / d : NaN; });
+        keep[i] = { id: u.id, ac, gen: u.gen, bare: u.bare, nsim: r.out.size, warnings: r.warnings, info: r.info, bau: r.bau, units, sum: { id: u.id, area_ac: r1(ac), nplots: u.acres.size, nplots_sim: r.out.size, cycles, map: mapv } };
+      }
+      run.done++; fold();
+    } };
+    await Promise.race([Promise.all(Array.from({ length: Math.min(n, 2 * this.pool.size) }, one)), stopped]); if (fatal) throw fatal; if (failed.length === n) throw new Error(failed[0][1] + (n > 1 ? ` (and the other ${n - 1} polygons failed too)` : '')); fold();
+    const ok = keep.filter(k => !k.failed), totalAll = ok.reduce((a, k) => a + k.ac, 0);
+    for (const k of ok) { if (k.info) info = k.info; for (const w of k.warnings) if (w.startsWith('Pan volumes')) { if (!warnings.includes(w)) warnings.push(w); } else notes.push([k.id, w, k.ac]); }
     summarise(warnings, details, notes, n, totalAll);
-    const none = []; for (const { u, r } of runs) {
-      const units = [...r.out].map(([cn, v]) => [v, u.acres.get(cn), r.sym]); all.push(...units); if (!units.length) none.push(u); const [ncyc, cycles] = series(units, b.plan.period), mapv = {};
-      for (const [k, [f]] of Object.entries(SIM)) mapv[k] = Array.from({ length: ncyc }, (_, i) => { let s = 0, d = 0; for (const [v, a] of units) { const q = v.metrics[i], x = q ? num(q[f]) : NaN; if (!isNaN(x)) { s += x * a; d += a; } } return d > 0 ? s / d : NaN; });
-      sums.push({ id: u.id, area_ac: r1(area(u)), nplots: u.acres.size, nplots_sim: r.out.size, cycles, map: mapv }); }
-    const [ncyc, cycles, dist] = series(all, b.plan.period), domains = {}; for (const k of Object.keys(SIM)) { const v = sums.flatMap(s => s.map[k]).filter(x => !isNaN(x)), lo = Math.min(...v), hi = Math.max(...v); if (isFinite(lo) && hi > lo) domains[k] = [Math.floor(lo), Math.ceil(hi)]; }
-    const label = id => id < 0 ? 'patch ' + -id : String(id), g = none.filter(u => u.gen).map(u => label(u.id)), s = none.filter(u => !u.gen).map(u => label(u.id)), bare = runs.filter(({ u }) => u.gen && u.bare).length;
+    const sums = ok.map(k => k.sum), none = ok.filter(k => !k.nsim), [ncyc, cycles, dist] = tot.out(b.plan.period), domains = {}; for (const k of Object.keys(SIM)) { const v = sums.flatMap(s => s.map[k]).filter(x => !isNaN(x)), lo = Math.min(...v), hi = Math.max(...v); if (isFinite(lo) && hi > lo) domains[k] = [Math.floor(lo), Math.ceil(hi)]; }
+    const label = id => id < 0 ? 'patch ' + -id : String(id), g = none.filter(u => u.gen).map(u => label(u.id)), s = none.filter(u => !u.gen).map(u => label(u.id)), bare = ok.filter(k => k.gen && k.bare).length;
+    if (failed.length) warnings.unshift(`${failed.length} of ${n} polygons could not be simulated and are left out: ` + failed.map(([id, w]) => `${label(id)} (${w})`).join('; '));
     if (g.length) warnings.push("not simulated (no L4 ecoregion at the centroid, or outside the parameter set's ecoregions): stand(s) " + g.join(', ')); if (s.length) warnings.push('nothing of the vegetation source simulated for ' + s.join(', ') + " (none of its pixels or micro-stands there, e.g. harvested; or plots outside the parameter set's ecoregions)");
     if (bare) warnings.push(`${bare} stand(s) have no generative cohorts (not in the generative map, or bare); they start empty (regeneration only)`);
-    return { plan: b.plan.name, source: 'stands', nstands: sums.length, nplots_aoi: sums.reduce((a, x) => a + x.nplots, 0), nplots_sim: all.length, capped: false, acres: r1(sums.reduce((a, x) => a + x.area_ac, 0)), sim_acres: r1(all.reduce((a, x) => a + x[1], 0)), ncycles: ncyc, period: b.plan.period, cycles, dist, domains, ppe: null,
-      engine: b.engine, warnings, warning_details: details, engine_info: info, image: null, bau: mergeBau(runs.map(x => x.r.bau)), stands: sums.map(x => ({ ...x, map: Object.fromEntries(Object.entries(x.map).map(([k, v]) => [k, v.map(y => isNaN(y) ? null : round(y, 2))])) })) };
+    return { plan: b.plan.name, source: 'stands', nstands: sums.length, nplots_aoi: sums.reduce((a, x) => a + x.nplots, 0), nplots_sim: tot.n, capped: false, acres: r1(sums.reduce((a, x) => a + x.area_ac, 0)), sim_acres: r1(tot.acres), ncycles: ncyc, period: b.plan.period, cycles, dist, domains, ppe: null,
+      engine: b.engine, warnings, warning_details: details, engine_info: info, image: null, bau: mergeBau(ok.map(k => k.bau)), stands: sums.map(x => ({ ...x, map: Object.fromEntries(Object.entries(x.map).map(([k, v]) => [k, v.map(y => isNaN(y) ? null : round(y, 2))])) })) };
   }
   async area(b, plugin) {                                            // one drawn area as a whole, with its picture (_simulate_response)
     const src = await this.source(b.source), m = await src.meta(), cap = m.kind === 'units' ? MAX_UNITS : MAX_PLOTS, own = wantsOwner(b.plan) ? await this.owner(b.geometry) : null, u = await this.ground({ id: null, geometry: b.geometry }, src, own, cap, plugin); if (!u.plots.length) throw new Error('nothing of the vegetation source lies in this area');
@@ -168,16 +195,22 @@ function summarise(warnings, details, notes, nstands, total) {
   for (const v of kinds.values()) warnings.push(v.length === 1 ? `stand ${v[0][0]}: ${v[0][1]}` : `${v.length} stands, the first of them: ${v[0][1]} (see details)`);
 }
 /* the area's totals by cycle and its trees by species and 2-inch class (_series) */
-function series(units, period) {
-  const n = units.reduce((a, [v]) => Math.max(a, v.metrics.length), 0), cycles = [], dist = [];
-  for (let i = 0; i < n; i++) {
-    let baw = 0, w = 0, vol = 0, rem = 0, ct = 0, cl = 0; const agg = new Map();
-    for (const [v, a, sym] of units) { const m = v.metrics[i]; if (!m) continue; baw += m.ba * a; w += a; vol += num(m.tcuft) * a; rem += num(m.rem_tcuft) * a; if (m.carbon_total != null) ct += m.carbon_total * a * HA_AC; if (m.carbon_live_ag != null) cl += m.carbon_live_ag * a * HA_AC;
-      for (const [s, lo, c, b] of v.dist[m.year] || []) { const k = s + ' ' + lo, x = agg.get(k) || { spcd: s, symbol: sym[s] || '', dbh_lo: lo, count: 0, ba: 0 }; x.count += c * a; x.ba += b * a; agg.set(k, x); } }
-    cycles.push({ cycle: i, elapsed: i * period, ba_ac: w > 0 ? r1(baw / w) : 0, volume: round(vol), removed_volume: round(rem), carbon_total: r1(ct), carbon_live_ag: r1(cl) }); dist.push([...agg.values()].map(x => ({ ...x, count: r1(x.count), ba: r1(x.ba) })));
+class Totals {                                                       // the sums of _series, filled unit by unit (in the units' order, so that the sums are the same)
+  constructor() { this.c = []; this.len = 0; this.acres = 0; this.n = 0; }
+  add(v, a, sym) {
+    this.n++; this.acres += a; this.len = Math.max(this.len, v.metrics.length);
+    for (let i = 0; i < v.metrics.length; i++) { const m = v.metrics[i]; if (!m) continue; const t = this.c[i] || (this.c[i] = { baw: 0, w: 0, vol: 0, rem: 0, ct: 0, cl: 0, agg: new Map() });
+      t.baw += m.ba * a; t.w += a; t.vol += num(m.tcuft) * a; t.rem += num(m.rem_tcuft) * a; if (m.carbon_total != null) t.ct += m.carbon_total * a * HA_AC; if (m.carbon_live_ag != null) t.cl += m.carbon_live_ag * a * HA_AC;
+      for (const [s, lo, c, b] of v.dist[m.year] || []) { const k = s + ' ' + lo, x = t.agg.get(k) || { spcd: s, symbol: sym[s] || '', dbh_lo: lo, count: 0, ba: 0 }; x.count += c * a; x.ba += b * a; t.agg.set(k, x); } }
   }
-  return [n, cycles, dist];
+  out(period) {
+    const cycles = [], dist = [];
+    for (let i = 0; i < this.len; i++) { const t = this.c[i] || { baw: 0, w: 0, vol: 0, rem: 0, ct: 0, cl: 0, agg: new Map() };
+      cycles.push({ cycle: i, elapsed: i * period, ba_ac: t.w > 0 ? r1(t.baw / t.w) : 0, volume: round(t.vol), removed_volume: round(t.rem), carbon_total: r1(t.ct), carbon_live_ag: r1(t.cl) }); dist.push([...t.agg.values()].map(x => ({ ...x, count: r1(x.count), ba: r1(x.ba) }))); }
+    return [this.len, cycles, dist];
+  }
 }
+function series(units, period) { const t = new Totals(); for (const [v, a, sym] of units) t.add(v, a, sym); return t.out(period); }
 /* the harvest logs of many runs as one (bau_merge) */
 function mergeBau(logs) {
   logs = logs.filter(Boolean); if (!logs.length) return null; const a = logs[0], n = a.replicates, KS = [...new Set(logs.flatMap(l => l.kinds || ['clearcut', 'thinning', 'other cutting']))], add = v => v.reduce((x, y) => x + y, 0), of = f => Object.fromEntries(KS.map(k => [k, f(k)]));

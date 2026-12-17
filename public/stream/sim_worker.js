@@ -3,18 +3,23 @@
 importScripts('zipstore.js', 'tiff.js', 'engine.js', 'catalogue.js', 'png.js', 'sim.js');
 const cfg = JSON.parse(new URL(self.location.href).searchParams.get('cfg') || '{}'), stores = new Map(), storeOf = u => { if (!stores.has(u)) stores.set(u, new ZipStore(u)); return stores.get(u); };
 let cat = null; const bundles = async type => (await (cat || (cat = catalogue(cfg, storeOf).catch(e => { cat = null; throw e; })))).filter(b => b.type === type);
-const asset = async f => { const r = await fetch('../engine/' + f, { cache: 'no-cache' }); if (!r.ok) throw new Error(`the engine's file ${f} was not found (${r.status})`); return new Uint8Array(await r.arrayBuffer()); };
+const asset = async f => { const r = await fetch('../engine/' + f, { cache: 'no-cache', signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`the engine's file ${f} was not found (${r.status})`); return new Uint8Array(await r.arrayBuffer()); };
 class Pool {                                                        // the engine's threads: each run goes to a free one
   constructor(size) { this.size = size; this.free = []; this.made = 0; this.queue = []; this.n = 0; this.wasm = null; }
   async thread() { if (!this.wasm) this.wasm = asset('pan_engine.wasm').catch(e => { this.wasm = null; throw e; }); const wasm = await this.wasm, w = new Worker('engine_worker.js'); w.have = new Set(); w.postMessage({ wasm }); return w; }
-  async take() { if (this.free.length) return this.free.pop(); if (this.made < this.size) { this.made++; try { return await this.thread(); } catch (e) { this.made--; throw e; } } return new Promise(ok => this.queue.push(ok)); }
-  give(w) { const q = this.queue.shift(); if (q) q(w); else this.free.push(w); }
+  async take() { if (this.free.length) return this.free.pop(); if (this.made < this.size) { this.made++; try { return await this.thread(); } catch (e) { this.made--; throw e; } } return new Promise((ok, no) => this.queue.push({ ok, no })); }
+  give(w) { const q = this.queue.shift(); if (q) q.ok(w); else this.free.push(w); }
+  /* A thread can end without a word (the browser takes it, for memory): a call that is not answered in its time (half a minute, or a tenth of a second a plot,
+     cycle and replicate if that is more: some ten times what it takes, 7 ms on one thread) counts as a thread that died, and the thread is made anew. */
   async run(req, tables, params) {
-    const w = await this.take(), id = ++this.n, send = [...tables || []].filter(([k]) => !w.have.has(k)); let dead = false;
+    const w = await this.take(), id = ++this.n, send = [...tables || []].filter(([k]) => !w.have.has(k)); let dead = false, timer = null;
+    const reps = Math.max(1, ...((req.plan && req.plan.actions) || []).map(a => +a.replicates || 1)), ms = Math.max(30000, 100 * ((req.plots || []).length || 1) * (+(req.plan && req.plan.cycles) || 1) * reps);
     try { return await new Promise((ok, no) => {
+      timer = setTimeout(() => { dead = true; no(new Error(`the engine did not answer in ${Math.round(ms / 1000)} s`)); }, ms);
       w.onmessage = e => { if (e.data.id !== id) return; if (e.data.error != null) { dead = e.data.dead; no(new Error(dead ? 'the engine stopped: ' + e.data.error : e.data.error)); } else { for (const [k] of send) w.have.add(k); ok(e.data.ok); } };
+      w.onmessageerror = () => no(new Error('the engine’s answer could not be read'));
       w.onerror = e => { dead = true; no(new Error('the engine’s thread failed: ' + (e.message || 'not loaded'))); }; w.postMessage({ id, req, tables: send, params: params && { id: params.id, yaml: params.yaml } }); }); }
-    finally { if (dead) { w.terminate(); this.made--; const q = this.queue.shift(); if (q) this.take().then(q); } else this.give(w); }
+    finally { clearTimeout(timer); if (dead) { w.terminate(); this.made--; const q = this.queue.shift(); if (q) this.take().then(q.ok, q.no); } else this.give(w); }
   }
 }
 const keep = [];
@@ -25,7 +30,7 @@ const json = async f => JSON.parse(new TextDecoder().decode(await asset(f)));
 self.onmessage = async e => {
   const { id, path, query, body } = e.data; let status = 200, out, headers = {};
   try {
-    if (path === '/api/simulate') out = await sim.simulate(JSON.parse(body)); else if (path === '/api/simprogress') out = sim.progress;
+    if (path === '/api/simulate') out = await sim.simulate(JSON.parse(body)); else if (path === '/api/simprogress') out = sim.status();
     else if (path === '/api/pan/climate_preview') out = await sim.climatePreview(JSON.parse(body)); else if (path === '/api/pan/params') out = await sim.loadParams(body);
     else if (path === '/api/pan/default_params') out = await sim.defaultParams(new URLSearchParams(query).get('plugin') || 'hbad4p'); else if (path === '/api/pan/samples') out = await json('samples/index.json');
     else if (path === '/api/pan/sample') { const f = new URLSearchParams(query).get('file') || ''; if (!/^[\w/-]+\.(ya?ml|json|geojson)$/.test(f)) throw new Error('no sample ' + f); out = { text: new TextDecoder().decode(await asset('samples/' + f)) }; }
