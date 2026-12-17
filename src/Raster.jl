@@ -160,7 +160,7 @@ function aoi_tally(ctx::RasterCtx, geom5070; max_pixels::Int = 200_000_000)
                                AG.getproj(src))            # [x,y] UInt8
 
         band = AG.getband(src, 1)
-        tm = AG.read(band, col0 + 1, row0 + 1, wcols, wrows)  # 1-based, [x,y]
+        tm = AG.read(band, col0, row0, wcols, wrows)  # [x,y]; the offsets count from 0 (GDAL's), as the mask's window does
         @inbounds for cix in 1:wcols, rix in 1:wrows
             mask[cix, rix] == 0x00 && continue
             v = tm[cix, rix]
@@ -194,7 +194,7 @@ function aoi_sites(ctx::RasterCtx, geom5070, l4_path::AbstractString)
         mask = _rasterize_mask(geom5070, wcols, wrows, wxmin, wymin, wxmax, wymax, AG.getproj(src))
         names, l4r = isfile(l4_path) ? _rasterize_l4(l4_path, wcols, wrows, wxmin, wymin, wxmax, wymax) :
                                        (String[], zeros(UInt16, wcols, wrows))
-        tm = AG.read(AG.getband(src, 1), col0 + 1, row0 + 1, wcols, wrows)
+        tm = AG.read(AG.getband(src, 1), col0, row0, wcols, wrows)      # offsets from 0
         acc = Dict{UInt32,Tuple{Dict{UInt16,Int},Float64,Float64,Int}}()
         @inbounds for cix in 1:wcols, rix in 1:wrows
             mask[cix, rix] == 0x00 && continue
