@@ -206,3 +206,11 @@ county's file beside the map. Stands inside a drawn polygon can be chosen over a
 - **An uploaded file** is the area itself (its polygons join as patches), or it only says which stands: those of the stand map chosen whose centre lies inside
   (the rule of "Select stands in polygon"), read county by county. The browser takes 1,000 stands in a run, the local server 100; of more, as many as fit are
   taken, spread evenly over the stands' numbers, so that they stand for the whole area. Osceola National Forest holds 5,771.
+- **Runs that stopped half way (2026-12-17; 99 of 100, 588 of 1,000 on the published page).** Not a race: two independent checks reproduced waits without end and
+  without a word: a read of the bucket that never answers (its promise kept, so every polygon needing that piece waited on it), and an engine thread that ends
+  without an error event. Mended: every read has a time limit (30 s and 1 s a 100 kB, body included) and is tried up to 4 times on a cut line, a busy host or a short
+  answer; an engine call not answered in ten times its usual time (at least 30 s) counts as a dead thread, which is made anew; a polygon that fails is tried once
+  more, then left out and named in the warnings, and the run stops only when more than a twentieth fail; each run has its own counter and its runners stop with it;
+  each polygon's answer is summed into the totals as it comes, in the polygons' order (the results are the same to the byte: checked with both engines), so that a
+  thousand stands do not hold a thousand answers. The progress line says what a slow polygon waits for, and when the run itself stops answering.
+  Tested: 300 stands with 2 % of reads hanging, cut, stalled or refused and 2 % of engine threads ending silently: all 300 done (before: stuck for good).
