@@ -21,6 +21,8 @@ The large rasters compress slowly on one thread: `build_source.py rasters` makes
 `python3 -I scripts/stream/range_server.py $OUT 9009` (the stand-in for the bucket) and `python3 -I scripts/stream/range_server.py public 9010` (the page), then open `http://localhost:9010/index.html?data=data.local.json`. A service worker needs https or localhost.
 
 ## 3. Put it on a host
+Data to Science: make the preview (`preview.tif`, a small picture of the basal area, made with the bundles), then run `scripts/stream/upload_d2s.py $OUT` in your own terminal (its head says how). Start with one small bundle (`--only aes-baker-2025.zip`) to see that the site takes it. Then press Publish on the project's page; the zips are copied to the public bucket only where the raw data are linked to the data product.
+
 Any host that answers byte ranges to other origins will do. Then write its address and the files' paths in `public/data.json` (as `data.local.json`, `"mode": "stream"`), and serve `public/` from any static site over https.
 
 ## Tests
