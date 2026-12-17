@@ -52,6 +52,10 @@ The page runs an engine itself when three things are there; without them it show
 | the ground: ecoregion, owner, site class, soil, climate, CO2 | a bundle of type `place` | `build_place.py LIKE.tif $OUT` (LIKE: a source's `ids.tif`) |
 | the trees of a raster source or of a stand map | a bundle of type `trees`; `for` names the source or the map | `build_trees.py source SOURCE_FOLDER $OUT`, `build_trees.py stands STANDS_FOLDER MAP_ID TITLE $OUT` |
 
+TreeMap's trees file (`trees-treemap2022`) is made in three steps: `build_trees.py cns VAT.dbf TREEMAP_BUNDLE CNS.txt` (its plot numbers); the Pan repository's
+`tools/wasm_plot_tables.jl CNS.txt TABLE.json` (their curated records; once with `PAN_FIA_DB` at the truth database, once at FIADB.duckdb for what that lacks) and
+standmap's `scripts/g69_treemap_tables.py` (their stand tables); `build_trees.py plots TRUTH.json,FIADB.json VAT.dbf TREEMAP_BUNDLE $OUT STANDS.json`.
+
 A stand of the map is read from the data source, micro-stand by micro-stand, as in the local Explorer; only under a source of *stand statistics* does it take
 its own tree table. So the large `trees-stands-...` bundles are needed for those sources alone.
 
