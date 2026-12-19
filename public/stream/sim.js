@@ -103,10 +103,10 @@ class Simulator {
 
   /* ---- the engine ---- */
   async engine(plots, req, plugin, inv = null, measured = '') {                                 // -> per plot the metrics and tallies, the warnings, the harvest log (pan_simulate)
-    const r = await this.simulate(plots, req, plugin, inv, 0);
+    const r = await this.runSet(plots, req, plugin, inv, 0);
     for (let k = 1; !req.params_id && k < DEFAULTS[plugin].length; k++) {                        // the default sets in turn, for the plots the earlier ones could not place
       const rest = plots.filter(p => r.plots[p.cn] && r.plots[p.cn].status === 'out_of_region'); if (!rest.length) break;
-      const r2 = await this.simulate(rest, req, plugin, inv, k); let n = 0;
+      const r2 = await this.runSet(rest, req, plugin, inv, k); let n = 0;
       for (const p of rest) { const v = r2.plots[p.cn]; if (v && v.status !== 'out_of_region') { r.plots[p.cn] = v; n++; } }
       if (n) {
         const a = (r.engine_info && r.engine_info.params_name) || 'the default set', b = (r2.engine_info && r2.engine_info.params_name) || 'the next default set';
@@ -116,7 +116,7 @@ class Simulator {
     }
     return this.read(r, plots, inv, measured);
   }
-  async simulate(plots, req, plugin, inv, k) {                                                    // one engine call with the request's set, or the k-th default
+  async runSet(plots, req, plugin, inv, k) {                                                    // one engine call with the request's set, or the k-th default
     const P = await this.parameters(req.params_id, plugin, k);
     return this.pool.run({ op: 'simulate', plugin, yaml_id: P.id, plots, plan: req.plan, climate: CLIMATE.includes(plugin) ? req.climate || null : null, seed: 1 }, await this.tables([...new Set(plots.map(p => p.l4).filter(Boolean))].sort(), inv && plots.map(p => p.cn), inv), P);
   }
