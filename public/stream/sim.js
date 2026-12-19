@@ -6,7 +6,9 @@
 const MAX_PLOTS = 200, MAX_UNITS = 1000, MAX_STANDS = 1000, HA_AC = 0.40468564224, ID_STEP = 1000000, PLUGIN = { 'pan-biomass': 'biomass', 'pan-pnet': 'pnet', 'pan-hbad4p': 'hbad4p' }, CLIMATE = ['pnet', 'hbad4p'];
 const SIM = { carbon: ['carbon_live_ag', 'greens'], ba: ['ba', 'viridis'], volume: ['tcuft', 'viridis'] };
 const TABLES = { 'volume_eqs.csv': 'tables/volume_eqs.csv', 'species.json': 'tables/species.json', 'harvest_rx.json': 'tables/harvest_rx.json', 'bau_gafl.json': 'tables/bau_gafl.json', 'bau_r4.json': 'tables/bau_r4.json', 'bau_verify.json': 'tables/bau_verify.json', 'outline.json': 'tables/outline.json', 'hbad_translation.json': 'tables/hbad_translation.json' };
-const DEFAULTS = { hbad4p: 'params/gafl_hbad4p.yaml', biomass: 'params/r4_biomass_v1.yaml', pnet: 'params/r4_pnet_v1.yaml' };
+// the default parameter sets of an engine, in order: a plot the first cannot place (out_of_region) is run with the next. Biomass: the GA+FL nested-CV
+// calibration first, the Region 4 set for plots outside its ecoregions.
+const DEFAULTS = { hbad4p: ['params/gafl_hbad4p.yaml'], biomass: ['params/gafl_biomass_ncv.yaml', 'params/r4_biomass_v1.yaml'], pnet: ['params/gafl_pnet_v1.yaml', 'params/r4_pnet_v1.yaml'] };
 const lonlat = (X, Y) => {                                          // CONUS Albers back to longitude and latitude (Snyder 14-8 to 14-11, 3-16)
   const { n, rho0, R } = Albers, a = 6378137, f = 1 / 298.257222101, e2 = f * (2 - f), e = Math.sqrt(e2), dy = rho0 - Y, rho = Math.hypot(X, dy);
   const s1 = Math.sin(29.5 * R), m1 = (1 - s1 * s1) / (1 - e2 * s1 * s1), qq = s => (1 - e2) * (s / (1 - e2 * s * s) - Math.log((1 - e * s) / (1 + e * s)) / (2 * e)), C = m1 + n * qq(s1), q = (C - (rho * n / a) ** 2) / n;
@@ -101,7 +103,24 @@ class Simulator {
 
   /* ---- the engine ---- */
   async engine(plots, req, plugin, inv = null, measured = '') {                                 // -> per plot the metrics and tallies, the warnings, the harvest log (pan_simulate)
-    const P = await this.parameters(req.params_id, plugin), r = await this.pool.run({ op: 'simulate', plugin, yaml_id: P.id, plots, plan: req.plan, climate: CLIMATE.includes(plugin) ? req.climate || null : null, seed: 1 }, await this.tables([...new Set(plots.map(p => p.l4).filter(Boolean))].sort(), inv && plots.map(p => p.cn), inv), P);
+    const r = await this.simulate(plots, req, plugin, inv, 0);
+    for (let k = 1; !req.params_id && k < DEFAULTS[plugin].length; k++) {                        // the default sets in turn, for the plots the earlier ones could not place
+      const rest = plots.filter(p => r.plots[p.cn] && r.plots[p.cn].status === 'out_of_region'); if (!rest.length) break;
+      const r2 = await this.simulate(rest, req, plugin, inv, k); let n = 0;
+      for (const p of rest) { const v = r2.plots[p.cn]; if (v && v.status !== 'out_of_region') { r.plots[p.cn] = v; n++; } }
+      if (n) {
+        const a = (r.engine_info && r.engine_info.params_name) || 'the default set', b = (r2.engine_info && r2.engine_info.params_name) || 'the next default set';
+        r.warnings = [...r.warnings, `${n} of ${plots.length} plots lie outside the ecoregions of “${a}” and were run with “${b}”`, ...r2.warnings.filter(w => !r.warnings.includes(w))];
+        r.engine_info = { ...r.engine_info, params_name: `${a} + ${b} (outside its ecoregions)` }; r.spsym = { ...r2.spsym, ...r.spsym }; r.bau = mergeBau([r.bau, r2.bau].filter(Boolean)) || r.bau;
+      }
+    }
+    return this.read(r, plots, inv, measured);
+  }
+  async simulate(plots, req, plugin, inv, k) {                                                    // one engine call with the request's set, or the k-th default
+    const P = await this.parameters(req.params_id, plugin, k);
+    return this.pool.run({ op: 'simulate', plugin, yaml_id: P.id, plots, plan: req.plan, climate: CLIMATE.includes(plugin) ? req.climate || null : null, seed: 1 }, await this.tables([...new Set(plots.map(p => p.l4).filter(Boolean))].sort(), inv && plots.map(p => p.cn), inv), P);
+  }
+  read(r, plots, inv, measured) {                                                                 // an engine's answer as the page reads it
     if (measured) r.warnings = r.warnings.map(w => w.startsWith(GENERATED) ? `initial vegetation: ${measured} (each FIA plot's trees as measured, in 1997 to 2022, standing for the ground in 2022 as TreeMap means them; ages read from diameters)` + w.slice(GENERATED.length).replace('state of', 'started in') : w);
     const out = new Map(), counts = {}; for (const p of plots) { const v = r.plots[p.cn]; if (!v) continue; counts[v.status] = (counts[v.status] || 0) + 1; if (v.status === 'ok') out.set(p.cn, v); }
     const moved = inv ? plots.filter(p => inv.visit[p.cn] && out.has(p.cn)) : [], far = moved.map(p => Math.abs(inv.visit[p.cn][0] - inv.visit[p.cn][1])).sort((a, b) => a - b), ac = v => v.reduce((a, p) => a + p.acres, 0);
@@ -110,9 +129,9 @@ class Simulator {
     if (nbad) warnings.unshift(`${nbad} of ${plots.length} plots not simulated by Pan: ${bad.map(([k, v]) => v + ' ' + k).join(', ')} (out_of_region = the AOI location is outside the parameter set's ecoregions; no_data = no FIA cohorts and no donor)`);
     return { out, warnings, info: r.engine_info, bau: r.bau, sym: r.spsym };
   }
-  async parameters(id, plugin) {
+  async parameters(id, plugin, k = 0) {
     if (id) { const p = this.params.get(id); if (!p) throw new Error(`unknown params_id ${id} — upload the parameter file again (worker restarted?)`); if (p.plugin !== plugin) throw new Error(`the parameter set '${p.name}' is for plugin '${p.plugin}', but the selected engine is '${plugin}'`); return p; }
-    if (!DEFAULTS[plugin]) throw new Error(`the engine '${plugin}' does not run in the browser yet`); return this.once('default ' + plugin, async () => { const p = await this.loadParams(new TextDecoder().decode(await this.asset(DEFAULTS[plugin]))); return this.params.get(p.params_id); });
+    if (!DEFAULTS[plugin]) throw new Error(`the engine '${plugin}' does not run in the browser yet`); return this.once(`default ${plugin} ${k}`, async () => { const p = await this.loadParams(new TextDecoder().decode(await this.asset(DEFAULTS[plugin][k]))); return this.params.get(p.params_id); });
   }
   async loadParams(yaml) { const d = await this.pool.run({ op: 'load_params', yaml }, await this.own()); this.params.set(d.params_id, { id: d.params_id, plugin: d.plugin, name: d.name, yaml, described: d }); return d; }
   async defaultParams(plugin) { return (await this.parameters(null, plugin)).described; }

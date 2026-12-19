@@ -1,18 +1,25 @@
 {
  "params": [
   {
+   "id": "gafl_biomass_ncv",
+   "file": "params/gafl_biomass_ncv.yaml",
+   "plugin": "biomass",
+   "name": "GA+FL Biomass Succession, nested-CV final",
+   "description": "DEFAULT in Georgia and Florida. Nested cross-validation (5 spatial-block folds, selection on inner validation); held out, pooled over folds: 42 of 47 species groups within ±20 %, 27 within ±10 % (plot-cluster bootstrap TOST); the final fit on all GA+FL plots"
+  },
+  {
    "id": "r4_biomass_v1",
    "file": "params/r4_biomass_v1.yaml",
    "plugin": "biomass",
    "name": "Region 4 Biomass Succession v1",
-   "description": "DEFAULT. EPA Region 4 (AL FL GA KY MS NC SC TN, 14 L3 ecoregions) coordinate calibration on all R4 plots; in-sample 44/46/49 of 50 groups at ±5/10/20 %; no cross-validation yet"
+   "description": "DEFAULT outside Georgia and Florida. EPA Region 4 (AL FL GA KY MS NC SC TN, 14 L3 ecoregions) coordinate calibration on all R4 plots; in-sample 44/46/49 of 50 groups at ±5/10/20 %; no cross-validation yet"
   },
   {
    "id": "r4_pnet_v1",
    "file": "params/r4_pnet_v1.yaml",
    "plugin": "pnet",
    "name": "Region 4 PnET-Succession v1",
-   "description": "DEFAULT. EPA Region 4 (AL FL GA KY MS NC SC TN, 14 L3 ecoregions) coordinate calibration on all R4 plots; in-sample 42/47/47 of 50; no cross-validation yet"
+   "description": "DEFAULT outside Georgia and Florida. EPA Region 4 (AL FL GA KY MS NC SC TN, 14 L3 ecoregions) coordinate calibration on all R4 plots; in-sample 42/47/47 of 50; no cross-validation yet"
   },
   {
    "id": "gafl_biomass_v1",
@@ -26,7 +33,7 @@
    "file": "params/gafl_pnet_v1.yaml",
    "plugin": "pnet",
    "name": "GA+FL PnET-Succession v1",
-   "description": "GA+FL-specific, 3-fold cross-validated calibration (better validated inside GA/FL). FolN calibrated per group; held-out ≈16/46 at ±10 %; responds to climate scenarios"
+   "description": "DEFAULT in Georgia and Florida. GA+FL-specific, 3-fold cross-validated calibration (better validated inside GA/FL). FolN calibrated per group; held-out ≈16/46 at ±10 %; responds to climate scenarios"
   },
   {
    "id": "gafl_biomass_alt1",
