@@ -128,7 +128,7 @@ const RxUI = (() => {
   }
   function summary(a) {
     const n = Object.keys(a.rules || {}).reduce((s, c) => s + allRules(a.rules[c]).filter(r => edited(r)).length + changes(a, c).length, 0);
-    return `prescriptions (rules): ${a.owner === 'recorded' ? 'recorded owners' : a.owner === 'map' ? 'owners from the map' : a.owner}${a.reserved ? ', reserved' : ''}${a.multiplier !== 1 ? ` × ${esc(String(a.multiplier))}` : ''}` +
+    return `prescriptions (rules): ${a.owner === 'recorded' ? 'recorded owners' : a.owner === 'map' ? 'owners from the map' : a.owner}${a.reserved && ['national forest', 'other federal', 'state and local'].includes(a.owner) ? ', reserved' : ''}${a.multiplier !== 1 ? ` × ${esc(String(a.multiplier))}` : ''}` +
       `${n ? `, ${n} change${n === 1 ? '' : 's'} to the rules` : ''}, ${esc(String(a.replicates))} run${a.replicates === 1 ? '' : 's'}`;
   }
   const opt = (items, sel) => items.map(([v, t]) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(t)}</option>`).join('');
@@ -207,7 +207,7 @@ const RxUI = (() => {
       <label>owner</label><select data-b="owner" data-i="${i}" title="the owner class whose rules apply. 'From the ownership map' reads each selected stand's class (family, corporate, timber investment, federal, state and local) from the Forest Service's ownership maps (about 2022; timber investment: corporate land that was a TIMO's or a REIT's about 2017); a drawn area takes the class of most of its forest. 'As recorded' takes each inventory plot's own owner (private land as the class beside it), which is the owner of the plot the vegetation was taken from, not of this place.">${opt(OWNERS, a.owner)}</select>
       ${a.owner === 'recorded' ? `<label>private is</label><select data-b="private_class" data-i="${i}">${opt(OWNERS.slice(0, 3), a.private_class || 'family')}</select>` : ''}
       ${a.owner === 'map' ? `<label>federal is</label><select data-b="federal_class" data-i="${i}" title="the map knows federal land as one class: which federal rules apply">${opt([['national forest', 'national forest'], ['other federal', 'other federal']], a.federal_class || 'national forest')}</select>` : ''}
-      <label title="reserved land: withdrawn by law from timber production; not cut"><input type="checkbox" data-b="reserved" data-i="${i}"${a.reserved ? ' checked' : ''}> reserved</label>
+      ${['national forest', 'other federal', 'state and local'].includes(a.owner) ? `<label title="reserved land: withdrawn by law from timber production; not cut"><input type="checkbox" data-b="reserved" data-i="${i}"${a.reserved ? ' checked' : ''}> reserved</label>` : ''}
       <label>× rate</label><input type="number" class="num" min="0.1" max="10" step="0.1" value="${esc(String(a.multiplier))}" data-b="multiplier" data-i="${i}" title="multiply every rate (1 = as in the rules)">
       <label>runs</label><input type="number" class="num" min="1" max="30" step="1" value="${esc(String(a.replicates))}" data-b="replicates" data-i="${i}" title="which stand is cut is drawn at random: the result is the mean of this many runs">
       <button class="mini" data-rx="toggle" data-i="${i}">${ui.open[i] ? 'hide the rules' : 'show / change the rules'}</button>
