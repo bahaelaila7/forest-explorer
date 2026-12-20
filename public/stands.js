@@ -116,23 +116,33 @@ const StandsUI = (() => {
     const walk = c => { if (typeof c[0] === 'number') { w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]); } else c.forEach(walk); };
     fc.features.forEach(f => walk(f.geometry.coordinates)); return [[w, s], [e, n]];
   }
+  /* TreeMap's numbers of a stand. A stand map made without TreeMap (the one cut on the generated vegetation) holds none of them: its popup shows
+     none and its colour menu offers none (the record of its tiles says what its stands hold) */
+  const TM_FIELDS = ['BALIVE', 'STANDHT', 'QMD', 'TPA_LIVE', 'CANOPYPCT', 'SOFTWOOD_FRAC', 'tm_frac', 'tm_main', 'tm_share', 'tm_n'];
+  function fitColors(a) {
+    const og = $('stColorTM'); if (!og || !a) return;
+    const t = a.tiles ? a : AREAS.find(x => x.tiles && (x.pre || '') === (a.pre || '') && (x.nth || 0) === (a.nth || 0)), keep = t && t.rec && t.rec.keep;
+    const none = Array.isArray(keep) && !TM_FIELDS.some(k => keep.includes(k)); og.hidden = og.disabled = none;
+    if (none && TM_FIELDS.includes(S.color)) { S.color = keep.includes('AE_BA') ? 'AE_BA' : 'status'; $('stColor').value = S.color; legend(); }
+  }
   function popupHtml(p) {
     const st = STATUS[p.status] ? STATUS[p.status][0] : p.status;
+    const tm = TM_FIELDS.some(k => p[k] !== undefined);          // a stand map made without TreeMap holds none of TreeMap's numbers: nothing of TreeMap is shown for it
     const rows = [['status', st], ['area', f1(p.area_ha) + ' ha'], p.loss_year ? ['harvest (loss) year', p.loss_year] : null,
-      ['basal area', f1(p.BALIVE) + ' ft²/ac'], ['stand height', f1(p.STANDHT) + ' ft'], ['QMD', f1(p.QMD) + ' in'], ['live TPA', f1(p.TPA_LIVE)],
-      ['canopy cover', f1(p.CANOPYPCT) + ' %'], ['softwood share (BA)', f1(100 * (p.SOFTWOOD_FRAC ?? NaN)) + ' %'],
-      ['TreeMap pixels', f1(100 * (p.tm_frac ?? 0)) + ' % of the stand'],
+      ...(tm ? [['basal area (TreeMap 2022)', f1(p.BALIVE) + ' ft²/ac'], ['stand height (TreeMap 2022)', f1(p.STANDHT) + ' ft'], ['QMD (TreeMap 2022)', f1(p.QMD) + ' in'], ['live TPA (TreeMap 2022)', f1(p.TPA_LIVE)],
+        ['canopy cover (TreeMap 2022)', f1(p.CANOPYPCT) + ' %'], ['softwood share (BA; TreeMap 2022)', f1(100 * (p.SOFTWOOD_FRAC ?? NaN)) + ' %'],
+        ['TreeMap pixels', f1(100 * (p.tm_frac ?? 0)) + ' % of the stand']] : []),
       p.BARE != null ? [`bare forest land (cleared ${p.BARE_YEARS || 'in the last years'}, not converted)`, f1(100 * p.BARE) + ' % of the stand'] : null,
       p.OPEN22 != null ? ['open in LANDFIRE 2022 (mostly regrown)', f1(100 * p.OPEN22) + ' % of the stand'] : null,
       p.AE_BA != null ? ['AlphaEarth-anchored map', `BA ${f1(p.AE_BA)} ft²/ac · ${f1(p.AE_TPA)} TPA · QMD ${f1(p.AE_QMD)} in · softwood ${f1(100 * p.AE_SOFT)} % · most basal area: ${p.AE_DOM}`] : null,
       p.AE_AGE != null ? [`stand age (${p.AE_AGE_FROM === 'cleared' ? 'years since the clearing on record' : 'bank-weighted'}; given to the harvest generators)`, f1(p.AE_AGE) + ' yr'] : null,
       p.AE_PLANTED != null ? ['chance of being planted (a harvest run draws the origin from it)', f1(100 * p.AE_PLANTED) + ' %'] : null,
       p.AE_TYPE != null ? ['largest forest type (to look at; not given to the engines)', p.AE_TYPE] : null,
-      p.GEN_BA != null ? ['generative (prototype)', `BA ${f1(p.GEN_BA)} ± ${f1(p.GEN_BA_SD)} ft²/ac · ${f1(p.GEN_TPA)} TPA · QMD ${f1(p.GEN_QMD)} in`] : null, ['TreeMap plots', `${p.tm_n ?? 0} (main ${f1(100 * (p.tm_share ?? 0))} %)`],
+      p.GEN_BA != null ? ['generative (prototype)', `BA ${f1(p.GEN_BA)} ± ${f1(p.GEN_BA_SD)} ft²/ac · ${f1(p.GEN_TPA)} TPA · QMD ${f1(p.GEN_QMD)} in`] : null, tm ? ['TreeMap plots', `${p.tm_n ?? 0} (main ${f1(100 * (p.tm_share ?? 0))} %)`] : null,
       ['available water 0–30 cm', p.awc030 == null ? '–' : `${f1(300 * p.awc030)} mm (${(+p.awc030).toFixed(3)} cm/cm)`], ['clay / sand 0–30 cm', `${f1(p.clay030)} / ${f1(p.sand030)} %`]].filter(Boolean);
     for (const c of declared()) if (p[c.name] != null) rows.push([c.label, `${f1(p[c.name])} ${c.units || ''}`]);
     return `<div class="stpop"><b>Stand ${p.stand_id}</b><table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table>
-      <button type="button" class="btn" id="stSim" title="This stand alone becomes the area of interest${p.status === 2 && !(p.tm_frac > 0) ? ' (harvested stand: no TreeMap pixels; on the TreeMap source there is no vegetation for it)' : ''}">Simulate this stand</button>
+      <button type="button" class="btn" id="stSim" title="This stand alone becomes the area of interest${tm && p.status === 2 && !(p.tm_frac > 0) ? ' (harvested stand: no TreeMap pixels; on the TreeMap source there is no vegetation for it)' : ''}">Simulate this stand</button>
       <button type="button" class="btn sec" id="stAdd" style="margin-top:6px" title="Add this stand to the polygons of the area of interest, or take it out (the same as a Shift-click on it)">${sel().has(p.stand_id) ? 'Remove from the area of interest' : 'Add to the area of interest'}</button></div>`;
   }
   const pickFilter = () => ['in', ['get', 'stand_id'], ['literal', [...sel()]]];
@@ -319,7 +329,7 @@ const StandsUI = (() => {
   function setArea(a, fit, show = false) {                       // show: turn the layer on when it is off (the select alone does not)
     if (!a) return;
     const other = (a.pre || '') !== (S.area.pre || ''); if (other) standPartsToPatches();
-    S.area = a; if (other) ownNumbers(a); S.data = null; $('stArea').value = a.id; about();   // (the stands already among the AOI's polygons stay: the AOI holds their outlines)
+    S.area = a; if (other) ownNumbers(a); fitColors(a); S.data = null; $('stArea').value = a.id; about();   // (the stands already among the AOI's polygons stay: the AOI holds their outlines)
     if (S.on) { removeLayers(); toggle(true, fit); } else if (show) { $('stOn').checked = true; toggle(true, fit); }
   }
   /* every stand map's areas: all its counties as one tiled layer, then county by county. The first map's ids are plain, a further one's begin with its own */
@@ -337,8 +347,9 @@ const StandsUI = (() => {
       if (ix && (ix.counties || []).length) $('stHere').hidden = false; $('stArea').innerHTML = areaOptions();
     }));
     const first = AREAS.find(a => a.tiles && a.nth === 0);
+    fitColors(S.area);
     if (streamed() && first && !S.on) {                              // the streamed page starts with the first stand map, coloured by its vegetation
-      ownNumbers(first);
+      ownNumbers(first); fitColors(first);
       const go = () => setArea(first, false, true); if (map.isStyleLoaded()) go(); else map.once('idle', go);
     }
   }
@@ -354,8 +365,9 @@ const StandsUI = (() => {
       ${InfoUI.selectHtml()}
       <label class="field" for="stArea">Area / stand run</label><select id="stArea">${areaOptions()}</select>
       <button type="button" id="stHere" class="mini" hidden title="Show the stands of the county at the centre of the map">County at the map centre</button>
-      <label class="field" for="stColor">Color by</label><select id="stColor"><option value="status">status</option><option value="BALIVE">basal area</option>
-      <option value="STANDHT">stand height</option><option value="QMD">QMD</option><option value="CANOPYPCT">canopy cover</option>
+      <label class="field" for="stColor">Color by</label><select id="stColor"><option value="status">status</option>
+      <optgroup id="stColorTM" label="TreeMap 2022 (stand maps that hold it)"><option value="BALIVE">basal area — TreeMap</option>
+      <option value="STANDHT">stand height — TreeMap</option><option value="QMD">QMD — TreeMap</option><option value="CANOPYPCT">canopy cover — TreeMap</option></optgroup>
       <optgroup label="Generative vegetation (prototype, TreeMap-independent)"><option value="GEN_BA">basal area — generative</option><option value="GEN_TPA">trees per acre — generative</option>
       <option value="GEN_QMD">QMD — generative</option><option value="GEN_BA_SD">basal area — sample spread</option></optgroup>
       <optgroup label="AlphaEarth-anchored vegetation map (TreeMap-independent) — new"><option value="AE_BA">basal area — AlphaEarth map</option><option value="AE_TPA">trees per acre — AlphaEarth map</option>
