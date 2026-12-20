@@ -15,14 +15,14 @@ plan(owner, kind = "rx_harvest") = Dict{String,Any}("cycles" => 2, "period" => 5
 check("a plan asks for the ownership map only with a harvest generator and owner map", FE._wants_owner_map(plan("map")) && !FE._wants_owner_map(plan("family")) && FE._wants_owner_map(plan("map", "bau_harvest")) &&
       !FE._wants_owner_map(plan("private", "bau_harvest")) && !FE._wants_owner_map(plan("map", "harvest")) &&
       !FE._wants_owner_map(nothing) && !FE._wants_owner_map(Dict{String,Any}("actions" => Any[])))
-# a stand that is not harvestable (standmap G78: a riparian stand) runs without the plan's cutting, and the plan of the other stands is not changed
+# a riparian stand (standmap G78) runs without the plan's cutting, and the plan of the other stands is not changed
 acts(ks...) = Dict{String,Any}("name" => "p", "cycles" => 4, "actions" => Any[Dict{String,Any}("kind" => k, "cycle" => 1) for k in ks])
-full = acts("grow", "harvest", "thin", "plant", "bau_harvest", "rx_harvest", "land_use_change"); cut = FE._no_harvest_plan(full)
-check("a stand that is not harvestable: the plan without its cutting; planting, growth and the loss of forest land stay; the plan itself is not changed",
+full = acts("grow", "harvest", "thin", "plant", "bau_harvest", "rx_harvest", "land_use_change"); cut = FE._no_cut_plan(full)
+check("a riparian stand: the plan without its cutting; planting, growth and the loss of forest land stay; the plan itself is not changed",
       [a["kind"] for a in cut["actions"]] == ["grow", "plant", "land_use_change"] && length(full["actions"]) == 7 && cut["cycles"] == 4 && cut["name"] == "p" &&
-      FE._no_harvest_plan(nothing) === nothing && FE._cuts(full) && !FE._cuts(cut) && !FE._cuts(nothing) && !FE._cuts(acts("grow", "plant")))
-check("the stands the page marks not harvestable: `no_harvest` true only",
-      FE._no_harvest_ids(JSON3.read("""[{"id":13221000007,"no_harvest":true},{"id":13221000008},{"id":13221000009,"no_harvest":false},{"id":-1,"no_harvest":1}]""")) == Set([13221000007]))
+      FE._no_cut_plan(nothing) === nothing && FE._cuts(full) && !FE._cuts(cut) && !FE._cuts(nothing) && !FE._cuts(acts("grow", "plant")))
+check("the stands the page marks riparian: `riparian` true only",
+      FE._riparian_ids(JSON3.read("""[{"id":13221000007,"riparian":true},{"id":13221000008},{"id":13221000009,"riparian":false},{"id":-1,"riparian":1}]""")) == Set([13221000007]))
 recs = FE.PanEngine._plot_records(["a", "b"], Dict("a" => 1.0, "b" => 2.0), nothing; stand = "7", owner = "corporate")
 check("plot records carry the owner class, and none without one", all(r -> r["owner"] == "corporate" && r["stand"] == "7", recs) && !haskey(FE.PanEngine._plot_records(["a"], Dict("a" => 1.0), nothing)[1], "owner"))
 box(lon, lat, d) = FE.Aoi.geom_from_geojson("""{"type":"Polygon","coordinates":[[[$(lon-d),$(lat-d)],[$(lon+d),$(lat-d)],[$(lon+d),$(lat+d)],[$(lon-d),$(lat+d)],[$(lon-d),$(lat-d)]]]}""")

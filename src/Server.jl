@@ -618,7 +618,7 @@ simulates the union of the plots once. Results are aggregated per stand and over
 Each stand is capped to its `MAX_SIM_PLOTS` largest plots.
 """
 function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs", raw_plan = nothing,
-                                   params_id = nothing, climate = nothing, vegetation::AbstractString = "treemap", no_harvest = Set{Int}())
+                                   params_id = nothing, climate = nothing, vegetation::AbstractString = "treemap", riparian = Set{Int}())
     app = _app()
     cache = get(ENV, "FE_CACHE_DIR", joinpath(app.datadir, "derived", "sim_cache"))
     is_pan = startswith(engine, "pan-")
@@ -640,11 +640,11 @@ function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs",
     bau_logs = Any[]            # a business-as-usual harvest: what each stand's run cut
     by_map = is_pan && _wants_owner_map(raw_plan)      # harvest prescriptions: each stand's owner class from the ownership map
     res_for = Vector{Dict{String,FiaSim.PlotResult}}()
-    nocut = [st for st in info if st.id in no_harvest]; plan_nocut = isempty(nocut) ? raw_plan : _no_harvest_plan(raw_plan)
-    plan_of(st) = st.id in no_harvest ? plan_nocut : raw_plan      # a stand that is not harvestable runs without the plan's cutting (G78)
+    nocut = [st for st in info if st.id in riparian]; plan_nocut = isempty(nocut) ? raw_plan : _no_cut_plan(raw_plan)
+    plan_of(st) = st.id in riparian ? plan_nocut : raw_plan      # a riparian stand runs without the plan's cutting (G78)
     (!isempty(nocut) && _cuts(raw_plan)) && push!(warnings, is_pan ?
-        "$(length(nocut)) of $(length(info)) stands are not harvestable (riparian zone; $(round(Int, sum(sum(values(st.acres); init = 0.0) for st in nocut))) acres): the plan's cutting was not applied to them" :
-        "$(length(nocut)) of $(length(info)) stands are not harvestable (riparian zone), but FVSjl runs the stands as one and does not leave them out of the plan's cutting (the Pan engines do)")
+        "$(length(nocut)) of $(length(info)) stands are riparian ($(round(Int, sum(sum(values(st.acres); init = 0.0) for st in nocut))) acres): the plan's cutting was not applied to them" :
+        "$(length(nocut)) of $(length(info)) stands are riparian, but FVSjl runs the stands as one and does not leave them out of the plan's cutting (the Pan engines do)")
     if is_pan
         for st in info
             if isempty(st.sim_cns)
@@ -897,18 +897,18 @@ end
 # JSON3 objects → plain Dict/Vector (so they can be re-serialized to the Pan worker)
 _plain(x) = x === nothing ? nothing : x isa JSON3.Object ? Dict{String,Any}(String(k) => _plain(v) for (k, v) in pairs(x)) :
             x isa JSON3.Array ? Any[_plain(v) for v in x] : x
-# Stands that are not harvestable (standmap G78: a riparian stand, `harvestable` 0 in the stands layer; the page sends `no_harvest` with such a stand):
+# Riparian stands (standmap G78: `riparian` 1 in the stands layer; the page sends `riparian` with such a stand):
 # their run takes the plan without its cutting actions, whatever cuts: a planned harvest or thinning, the survival model, the prescriptions.
 # Planting, growth and the loss of forest land stay.
 const _CUT_KINDS = ("harvest", "thin", "bau_harvest", "rx_harvest")
 _cuts(p) = p !== nothing && any(a -> String(get(a, "kind", "")) in _CUT_KINDS, get(p, "actions", Any[]))
-function _no_harvest_plan(p)
+function _no_cut_plan(p)
     p === nothing && return nothing
     d = Dict{String,Any}(String(k) => v for (k, v) in pairs(p))          # the plan itself is not changed: the other stands run with it
     d["actions"] = Any[a for a in get(d, "actions", Any[]) if !(String(get(a, "kind", "")) in _CUT_KINDS)]
     d
 end
-_no_harvest_ids(stands) = Set{Int}(Int(st.id) for st in stands if get(st, :no_harvest, false) === true)
+_riparian_ids(stands) = Set{Int}(Int(st.id) for st in stands if get(st, :riparian, false) === true)
 # FVS plan parser input without the Pan-only `harvest` actions
 _strip_harvest(p) = (d = _plain(p); d["actions"] = [a for a in get(d, "actions", Any[]) if get(a, "kind", "") != "harvest"]; JSON3.read(JSON3.write(d)))
 
@@ -1060,7 +1060,7 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
             return _simulate_stands_response(stands, plan; engine = engine, raw_plan = _plain(body.plan),
                                              params_id = pid === nothing ? nothing : String(pid),
                                              climate = _plain(get(body, :climate, nothing)),
-                                             vegetation = veg, no_harvest = _no_harvest_ids(body.stands))
+                                             vegetation = veg, riparian = _riparian_ids(body.stands))
         end
         geom = Aoi.geom_from_geojson(JSON3.write(body.geometry))
         return _simulate_response(geom, plan; engine = engine, raw_plan = _plain(body.plan),

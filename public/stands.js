@@ -43,7 +43,7 @@ const StandsUI = (() => {
   const AREAS = [{ id: 'baker_fl', label: 'Baker County, FL (prototype)', url: '/stands/baker_fl.geojson' }];   // + every stand run of /proto/manifest.json (init)
   const STATUS = { 1: ['forest', '#2e7d32'], 2: ['harvested (loss since 2017)', '#e65100'], 3: ['regenerating', '#f9a825'], 4: ['forest (not in TreeMap)', '#6a1b9a'],
                    5: ['open in LANDFIRE 2022, was forest, not converted (stand added)', '#1565c0'],
-                   6: ['riparian (stream, shore or floodplain forest): not harvestable', '#00838f'] };   // 6: standmap G78, forest land in the riparian zone: stands of its own, never cut   // 5: standmap g32, on ground open in LANDFIRE's 2022 heights that no stand covered (mostly regrown: G55 am. 18)
+                   6: ['riparian (stream, shore or floodplain forest)', '#00838f'] };   // 6: standmap G78, forest land in the riparian zone: stands of its own (`riparian` 1 in the layer)   // 5: standmap g32, on ground open in LANDFIRE's 2022 heights that no stand covered (mostly regrown: G55 am. 18)
   const S = { on: false, data: null, area: AREAS[0], popup: null, color: 'status', byId: new Map(), simOn: false, simPopup: null };
   const MAX_SEL = () => maxUnits();                                           // polygons of the AOI simulated one by one (server limit MAX_STANDS; app.js MAX_UNITS)
   /* the stands selected are the stands among the AOI's polygons (app.js aoiStandIds): the AOI keeps their outlines, so stands of several counties
@@ -129,7 +129,7 @@ const StandsUI = (() => {
   function popupHtml(p) {
     const st = STATUS[p.status] ? STATUS[p.status][0] : p.status;
     const tm = TM_FIELDS.some(k => p[k] !== undefined);          // a stand map made without TreeMap holds none of TreeMap's numbers: nothing of TreeMap is shown for it
-    const rows = [['status', st], p.harvestable === 0 ? ['harvest', 'not harvestable (riparian zone)'] : null, ['area', f1(p.area_ha) + ' ha'], p.loss_year ? ['harvest (loss) year', p.loss_year] : null,
+    const rows = [['status', st], p.riparian === 1 ? ['zone', 'Riparian'] : null, ['area', f1(p.area_ha) + ' ha'], p.loss_year ? ['harvest (loss) year', p.loss_year] : null,
       ...(tm ? [['basal area (TreeMap 2022)', f1(p.BALIVE) + ' ft²/ac'], ['stand height (TreeMap 2022)', f1(p.STANDHT) + ' ft'], ['QMD (TreeMap 2022)', f1(p.QMD) + ' in'], ['live TPA (TreeMap 2022)', f1(p.TPA_LIVE)],
         ['canopy cover (TreeMap 2022)', f1(p.CANOPYPCT) + ' %'], ['softwood share (BA; TreeMap 2022)', f1(100 * (p.SOFTWOOD_FRAC ?? NaN)) + ' %'],
         ['TreeMap pixels', f1(100 * (p.tm_frac ?? 0)) + ' % of the stand']] : []),
@@ -155,7 +155,7 @@ const StandsUI = (() => {
   function toggleStand(id, f) {                                    // a stand joins the AOI's polygons with its whole outline, or leaves them (app.js)
     if (sel().has(id)) { removeStandPart(id); return; }
     if (full()) return;
-    noteStandHarvest(f); addStandParts([[id, f.geometry]]);
+    noteStandRiparian(f); addStandParts([[id, f.geometry]]);
   }
   function centroid(f) {                                          // area-weighted centroid of the largest polygon's outer ring
     const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
@@ -186,7 +186,7 @@ const StandsUI = (() => {
      takes, spread evenly over the stands' numbers, and the status line says how many and what share of the area. -> the number added */
   async function selectInPolygon(geom, what = 'the polygon') {
     const at = insideOf(geom), have = sel(), list = [], start = S.area, pre = start.pre || ''; let had = 0;
-    const take = fs => { for (const f of fs) { const c = centroid(f); if (!c || !at.has(c)) continue; if (have.has(f.properties.stand_id)) had++; else { noteStandHarvest(f); list.push([f.properties.stand_id, f.geometry, f.properties.area_ha || 0]); } } };
+    const take = fs => { for (const f of fs) { const c = centroid(f); if (!c || !at.has(c)) continue; if (have.has(f.properties.stand_id)) had++; else { noteStandRiparian(f); list.push([f.properties.stand_id, f.geometry, f.properties.area_ha || 0]); } } };
     try {
       if (isTiles() || start.id.startsWith(pre + 'county:')) {
         const under = AREAS.filter(a => a.id.startsWith(pre + 'county:') && a.bounds && at.meets(a.bounds)); let k = 0;
@@ -242,7 +242,7 @@ const StandsUI = (() => {
     const b = root && root.querySelector('#stSim');
     if (b) b.onclick = async () => {
       const g = await whole(id); if (!g) return;                                                  // full-resolution geometry (not the tile-clipped one)
-      noteStandHarvest(g); setAoiToStand(id, g.geometry);                                                              // the stand alone becomes the AOI (app.js)
+      noteStandRiparian(g); setAoiToStand(id, g.geometry);                                                              // the stand alone becomes the AOI (app.js)
       InfoUI.close();
       setStatus(`stand ${id} (${f1(f.properties.area_ha)} ha) set as the AOI — choose an engine and Simulate`);
     };
