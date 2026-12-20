@@ -159,7 +159,7 @@ class Simulator {
       const own = ownOf(st); run.live.set(i, { what: 'data', stand: st.id, t: Date.now() });
       const o = byMap ? await this.owner(st.geometry) : null; if (!own && !src) src = this.source(b.source).catch(e => { src = null; throw e; });
       const u = own ? await this.ownStand(st, map, o) : await this.ground(st, await src, o, MAX_PLOTS, plugin); run.live.set(i, { what: 'engine', stand: st.id, t: Date.now() });
-      return { u, r: u.plots.length ? await this.engine(u.plots, b, plugin, u.inv, u.measured) : { out: new Map(), warnings: [], bau: null, sym: {} } };
+      return { u, r: u.plots.length ? await this.engine(u.plots, st.no_harvest === true ? { ...b, plan: noHarvestPlan(b.plan) } : b, plugin, u.inv, u.measured) : { out: new Map(), warnings: [], bau: null, sym: {} } };
     };
     const one = async () => { while (next < n && !fatal) {
       const i = next++, st = b.stands[i]; let got = null, err = null;
@@ -177,6 +177,7 @@ class Simulator {
     const ok = keep.filter(k => !k.failed), totalAll = ok.reduce((a, k) => a + k.ac, 0);
     for (const k of ok) { if (k.info) info = k.info; for (const w of k.warnings) if (w.startsWith('Pan volumes')) { if (!warnings.includes(w)) warnings.push(w); } else notes.push([k.id, w, k.ac]); }
     summarise(warnings, details, notes, n, totalAll);
+    const nocut = ok.filter(k => b.stands.some(st => st.id === k.id && st.no_harvest === true)); if (nocut.length && cuts(b.plan)) warnings.push(`${nocut.length} of ${n} stands are not harvestable (riparian zone; ${Math.round(nocut.reduce((a, k) => a + k.ac, 0))} acres): the plan's cutting was not applied to them`);
     const sums = ok.map(k => k.sum), none = ok.filter(k => !k.nsim), [ncyc, cycles, dist] = tot.out(b.plan.period), domains = {}; for (const k of Object.keys(SIM)) { const v = sums.flatMap(s => s.map[k]).filter(x => !isNaN(x)), lo = Math.min(...v), hi = Math.max(...v); if (isFinite(lo) && hi > lo) domains[k] = [Math.floor(lo), Math.ceil(hi)]; }
     const label = id => id < 0 ? 'patch ' + -id : String(id), g = none.filter(u => u.gen).map(u => label(u.id)), s = none.filter(u => !u.gen).map(u => label(u.id)), bare = ok.filter(k => k.gen && k.bare).length;
     if (failed.length) warnings.unshift(`${failed.length} of ${n} polygons could not be simulated and are left out: ` + failed.map(([id, w]) => `${label(id)} (${w})`).join('; '));
@@ -205,6 +206,8 @@ class Simulator {
   }
   async climatePreview(b) { const src = await this.source(b.source), u = await this.ground({ id: null, geometry: b.geometry }, src, null, MAX_PLOTS); if (!u.plots.length) return { error: 'no plots resolved in the AOI' }; return this.pool.run({ op: 'climate_preview', plots: u.plots, climate: b.climate || null, start_year: b.start_year || 2025, years: b.years || 100 }, await this.tables([...new Set(u.plots.map(p => p.l4).filter(Boolean))].sort())); }
 }
+const CUT_KINDS = ['harvest', 'thin', 'bau_harvest', 'rx_harvest'], cuts = plan => (plan.actions || []).some(a => CUT_KINDS.includes(a.kind));      // (Server.jl _CUT_KINDS)
+const noHarvestPlan = plan => ({ ...plan, actions: (plan.actions || []).filter(a => !CUT_KINDS.includes(a.kind)) });   // a stand that is not harvestable (a riparian stand, standmap G78) runs without the plan's cutting
 const wantsOwner = plan => (plan.actions || []).some(a => (a.kind === 'rx_harvest' || a.kind === 'bau_harvest') && a.owner === 'map');
 /* the notes of many stands, one line a kind of note (_summarise_stand_notes!) */
 function summarise(warnings, details, notes, nstands, total) {
@@ -251,4 +254,4 @@ function unitCohorts(U, X, mean) {
   for (const r of rows) { if (cb >= X.keep * tb && cs >= X.keep * ts) break; cb += r.b; cs += r.n; const d = Math.sqrt(r.b / (0.005454 * r.n)), [a, sl] = X.age[r.g]; out.push({ sym: r.y, age: r1(Math.exp(a + sl * Math.log(d)) + X.to_bh), tph: r.n * X.ac_ha, qmd_cm: round(d * 2.54, 2), ht_m: round(r.h / r.n * 0.3048, 2), cr: round(r.c / r.n / 100, 3) }); }
   for (const r of out) r.tph = round(r.tph * tb / cb, 3); return out;
 }
-if (typeof module !== 'undefined') module.exports = { Simulator, shape, lonlat, unitCohorts, mergeBau, series };
+if (typeof module !== 'undefined') module.exports = { Simulator, shape, lonlat, unitCohorts, mergeBau, series, noHarvestPlan };

@@ -355,6 +355,11 @@ function scheduleAoi(){
   syncVeg(); renderPatchList(); if(map.getSource('aoi')) map.getSource('aoi').setData(aoiFeatureCollection());
   clearTimeout(aoiTimer); aoiTimer = setTimeout(() => { aoiParts.length ? submitAoiUnion() : clearAoi(); }, 500);
 }
+/* the chosen outlines that are not harvestable (a riparian stand: `harvestable` 0 in the stands layer, standmap G78); their run leaves the plan's cutting out.
+   Kept by the outline itself, not by the stand's number: the mark stays when another stand map is chosen and the stand becomes a plain patch, and a number
+   that another map uses for another stand cannot inherit it */
+const aoiNoHarvest = new WeakSet();
+function noteStandHarvest(f){ if(f && f.geometry && f.properties && (f.properties.harvestable === 0 || f.properties.harvestable === '0')) aoiNoHarvest.add(f.geometry); }
 function addStandParts(list){               // [[id, geometry], ...]
   for(const [id, g] of list){ if(aoiStandIds.includes(id)) continue; aoiParts.push(g); aoiStandIds[aoiParts.length - 1] = id; }
   scheduleAoi();
@@ -706,7 +711,7 @@ async function loadPlan(e){
 function simRequest(){
   const b = PanUI.simBody(currentAoiGeom, plan);
   if(isStandSrc()){                                                        // a stand among the polygons: every polygon is a unit, with its own vegetation
-    b.stands = aoiParts.map((g,i)=>({id:unitId(i), geometry:g, vegetation:partVeg(i)}));
+    b.stands = aoiParts.map((g,i)=>({id:unitId(i), geometry:g, vegetation:partVeg(i), ...(aoiNoHarvest.has(g) ? {no_harvest:true} : {})}));
     const kinds = new Set(b.stands.map(st => st.vegetation)); b.vegetation = kinds.size===1 ? [...kinds][0] : 'treemap';   // (the request's own: what a polygon without one would take)
   }
   if(b.stands && StandsUI.map) b.stand_map = StandsUI.map();                // which stand map the stands' numbers are of (the streamed page has several)

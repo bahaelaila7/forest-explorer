@@ -25,7 +25,7 @@ const BundleUI = (() => {
     });
     return {
       format: 'forest-explorer-bundle', version: 1, created: stamp,
-      aoi: { patches: aoiParts.map((g, i) => ({ type: 'Feature', properties: aoiStandIds[i] != null ? { name: `Stand ${aoiStandIds[i]}`, stand_id: aoiStandIds[i] } : { name: `Patch ${i + 1}` }, geometry: g })) },
+      aoi: { patches: aoiParts.map((g, i) => ({ type: 'Feature', properties: { ...(aoiStandIds[i] != null ? { name: `Stand ${aoiStandIds[i]}`, stand_id: aoiStandIds[i] } : { name: `Patch ${i + 1}` }), ...(aoiNoHarvest.has(g) ? { harvestable: 0 } : {}) }, geometry: g })) /* harvestable 0: a riparian stand, not cut (app.js aoiNoHarvest) */ },
       scenarios: out, active: activeIdx >= 0 ? activeIdx : 0,
     };
   }
@@ -56,8 +56,9 @@ const BundleUI = (() => {
     aoiParts = []; aoiStandIds = [];
     patches.forEach(f => {                                       // a stand comes back whole, with its id; any other polygon becomes a patch
       const g = f.type === 'Feature' ? f.geometry : f, id = f.type === 'Feature' && f.properties ? f.properties.stand_id : null; if (!g) return;
-      if (Number.isFinite(id) && !aoiStandIds.includes(id)) { aoiParts.push(g); aoiStandIds[aoiParts.length - 1] = id; }
-      else polysOf(g).forEach(c => { aoiParts.push({ type: 'Polygon', coordinates: c }); aoiStandIds[aoiParts.length - 1] = null; });
+      const nh = f.type === 'Feature' && f.properties && (f.properties.harvestable === 0 || f.properties.harvestable === '0');      // not harvestable when it was exported: it stays so
+      if (Number.isFinite(id) && !aoiStandIds.includes(id)) { aoiParts.push(g); aoiStandIds[aoiParts.length - 1] = id; if (nh) aoiNoHarvest.add(g); }
+      else polysOf(g).forEach(c => { const q = { type: 'Polygon', coordinates: c }; aoiParts.push(q); aoiStandIds[aoiParts.length - 1] = null; if (nh) aoiNoHarvest.add(q); });
     });
     scenarios = []; activeIdx = -1; lastSim = null;
     if (aoiParts.length) await submitAoiUnion(); else clearAoi();
