@@ -489,6 +489,26 @@ const StandsUI = (() => {
     }
     await shiftAdd(standId);
   }
+  /* ---- for the page's commands (commands.js): the areas of the stand maps, a stand by its number, the stand at a point ---- */
+  const countyOf = id => { const pre = S.area.pre || '', step = (S.area.rec && S.area.rec.id_step) || COUNTY_STAND_STEP; return AREAS.find(x => x.id === pre + 'county:' + String(Math.floor(id / step)).padStart(5, '0')) || null; };
+  /* a stand's whole feature by its number, of the stand map shown: from its county's file, else from the area shown. null: there is none */
+  async function feature(id) {
+    const a = countyOf(id); if (a) { const f = (await wholeCounty(a)).get(id); if (f) return f; }
+    if (!isTiles() && !S.data) { try { await load(); } catch (_) { return null; } }
+    return S.byId.get(id) || null;
+  }
+  /* the stand of the stand map shown that covers a point (its whole feature), or null: the counties whose bounds hold the point are read, the smallest first */
+  async function standAt(lng, lat) {
+    const pre = S.area.pre || '', pt = [lng, lat], size = b => (b[2] - b[0]) * (b[3] - b[1]);
+    const covers = g => g && (g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []).some(p => inRing(pt, p[0]) && !p.slice(1).some(h => inRing(pt, h)));
+    const under = AREAS.filter(a => a.state && (a.pre || '') === pre && a.bounds && lng >= a.bounds[0] && lng <= a.bounds[2] && lat >= a.bounds[1] && lat <= a.bounds[3]).sort((x, y) => size(x.bounds) - size(y.bounds));
+    for (const a of under) for (const f of (await wholeCounty(a)).values()) if (covers(f.geometry)) return f;
+    if (!under.length && S.data) for (const f of S.data.features) if (covers(f.geometry)) return f;
+    return null;
+  }
+  const areas = () => AREAS.map(a => ({ id: a.id, label: a.label, kind: a.tiles ? 'all counties' : a.state ? 'county' : 'other', state: a.state || '', stands: a.tiles ? a.rec.stands : a.stands, map: a.map || '', same_map: (a.pre || '') === (S.area.pre || '') }));
+  const showArea = (id, fit = true) => { const a = AREAS.find(x => x.id === id); if (a) setArea(a, fit, true); return !!a; };
   return { init, add: shiftAdd, selectInPolygon, said, refreshPick, showSim, clearSim, isSim: () => S.simOn, on: () => S.on, lineText, legendHTML: () => ($('stLegend') || {}).innerHTML || '',
-           colorLabel: () => S.color === 'status' ? 'status' : ($('stColor').selectedOptions[0] || {}).textContent || S.color, map: () => (maps[S.area.nth || 0] || {}).id || null, addFromProto, addKey };
+           colorLabel: () => S.color === 'status' ? 'status' : ($('stColor').selectedOptions[0] || {}).textContent || S.color, map: () => (maps[S.area.nth || 0] || {}).id || null, addFromProto, addKey,
+           feature, standAt, areas, showArea, area: () => ({ id: S.area.id, label: S.area.label }), ready: () => S.ready };
 })();
