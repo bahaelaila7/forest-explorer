@@ -24,9 +24,9 @@ const Messages = (() => {
   const P = [
     // ---- the server (src/Server.jl) ----
     [/^(\d+) of (\d+) stands are riparian \((\d+) acres\): the plan's cutting was not applied to them$/, 'problem',
-      m => `${n(m[1])} of the ${n(m[2])} stands are streamside (riparian, ${n(m[3])} acres): they grew without the plan's cutting, as streamside rules ask. Their results are in the totals.`],
+      m => `${n(m[1])} of the ${n(m[2])} stands ${s1(m[1], 'is', 'are')} riparian (${n(m[3])} acres): riparian stands are not cut, so ${s1(m[1], 'it', 'they')} grew without the plan's cutting. ${s1(m[1], 'Its', 'Their')} results are in the totals.`],
     [/^(\d+) of (\d+) stands are riparian, but FVSjl runs the stands as one and does not leave them out of the plan's cutting \(the Pan engines do\)$/, 'problem',
-      m => `${n(m[1])} of the ${n(m[2])} stands are streamside (riparian), but FVSjl cut them like the others: it runs all stands as one. To leave them uncut, choose a Pan engine (Biomass Succession, PnET or HBAD).`],
+      m => `${n(m[1])} of the ${n(m[2])} stands ${s1(m[1], 'is', 'are')} riparian, but FVSjl cut ${s1(m[1], 'it', 'them')} like the others: it runs all stands as one. To leave them uncut, choose a Pan engine (Biomass Succession, PnET or HBAD).`],
     [/^FVSjl: the selected stands use more than (\d+) distinct plots; the \d+ with the largest area were simulated$/, 'problem',
       m => `The stands draw on more than ${n(m[1])} inventory plots; FVSjl ran the ${n(m[1])} that cover the most ground and left the rest out. Choose fewer stands for a complete run.`],
     [/^not simulated \(no L4 ecoregion at the centroid, or outside the parameter set's ecoregions\): stand\(s\) (.+)$/, 'problem',

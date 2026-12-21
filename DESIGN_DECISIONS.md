@@ -222,7 +222,7 @@ Built as docs/USABILITY.md says, in stages A to G, one commit each. Version 0.2.
 - **One plan for every engine** (`plan.js`): FVSjl gets its thins and plants from it; what an engine cannot do is marked on the action, with "change the action"
   or "use another engine". FVSjl does not offer an SDI thin: its THINSDI reads its fields one place off and does nothing (read in FVSjl, not run). Not built:
   translating species codes between engines (B4): FVSjl reads FVS alpha codes only and no table maps them both ways without guesses.
-- **The map** has a legend, a background picker, streamside outlines, "no stand here", a find field, and starts where it was left (`feUI`). The left panel goes
+- **The map** has a legend, a background picker, riparian outlines, "no stand here", a find field, and starts where it was left (`feUI`). The left panel goes
   in three steps; the FIA plots are their own group.
 - **What the server found** is one table in the log and at `/api/health`, shown in About. `FE_DEV=1` mounts the page with Oxygen's `dynamicfiles`. Not taken:
   a file watcher (a new package for what a reload does).

@@ -12,7 +12,7 @@ bundle of the version before is no longer read. MINOR: something new. PATCH: a f
 - One plan for every engine: one "+ Add action" menu (thinning, clearcut and plant, partial cut, plant, harvest as usual); what an engine cannot do is marked on the action, with a way out.
 - The harvest budget of FVSjl is a stand choice of a cut.
 - Saved plans carry the Explorer's version and are read by every engine; plans of before are still read.
-- The map has a legend of what it shows, a background picker, a dashed outline on streamside stands, and says why there is no stand where you click.
+- The map has a legend of what it shows, a background picker, a dashed outline on riparian stands, and says why there is no stand where you click.
 - The page starts where you left it: the county, colouring, background, source and view.
 - Find a county by its name, or go to a latitude and longitude.
 - The left panel: three steps at the top; vegetation data apart from map display; the FIA plots in their own group.

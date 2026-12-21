@@ -45,7 +45,7 @@ const StandsUI = (() => {
                    5: ['open in LANDFIRE 2022, was forest, not converted (stand added)', '#1565c0'],
                    6: ['riparian (stream, shore or floodplain forest)', '#00838f'] };   // 6: standmap G78, forest land in the riparian zone: stands of its own (`riparian` 1 in the layer)   // 5: standmap g32, on ground open in LANDFIRE's 2022 heights that no stand covered (mostly regrown: G55 am. 18)
   const S = { on: false, data: null, area: AREAS[0], popup: null, color: 'status', byId: new Map(), simOn: false, simPopup: null, ready: false };
-  const L_RIP = 'stands-rip';                                     // streamside (riparian) stands: a teal dashed outline under every colouring
+  const L_RIP = 'stands-rip';                                     // riparian stands: a teal dashed outline under every colouring
   const MAX_SEL = () => maxUnits();                                           // polygons of the AOI simulated one by one (server limit MAX_STANDS; app.js MAX_UNITS)
   /* the stands selected are the stands among the AOI's polygons (app.js aoiStandIds): the AOI keeps their outlines, so stands of several counties
      and drawn patches go together, and the selection outlives a change of the area shown */
@@ -369,7 +369,7 @@ const StandsUI = (() => {
       const go = () => setArea(first, false, true); if (map.isStyleLoaded()) go(); else map.once('idle', go);
     }
   }
-  /* the stands line (docs/USABILITY.md C1): which stand map, which county, how many stands and how many streamside; or that there is none and what
+  /* the stands line (docs/USABILITY.md C1): which stand map, which county, how many stands and how many riparian; or that there is none and what
      to set. Shown at the top of the stands group and in the map's legend (app.js updateMapLegend). */
   function lineText() {
     const counties = AREAS.filter(a => a.state || a.tiles);
@@ -381,7 +381,7 @@ const StandsUI = (() => {
     const where = S.area.tiles ? `all ${S.area.rec.counties} counties` : S.area.label;
     let n = S.area.tiles ? S.area.rec.stands : S.area.stands, rip = null;
     if (S.data && !S.area.tiles) { n = S.data.features.length; rip = S.data.features.filter(f => f.properties.riparian === 1 || f.properties.status === 6).length; }
-    return [name ? `Stand map: ${name}` : 'Stands', where, n != null ? `${(+n).toLocaleString()} stands` : '', rip != null ? `${rip.toLocaleString()} streamside` : '', S.on ? '' : 'the layer is off'].filter(Boolean).join(' · ');
+    return [name ? `Stand map: ${name}` : 'Stands', where, n != null ? `${(+n).toLocaleString()} stands` : '', rip != null ? `${rip.toLocaleString()} riparian` : '', S.on ? '' : 'the layer is off'].filter(Boolean).join(' · ');
   }
   function line() { const e = $('stLine'); if (e) e.textContent = lineText(); if (typeof updateMapLegend === 'function') updateMapLegend(); }
   /* find a county by its name, or go to a point (C6): local only */

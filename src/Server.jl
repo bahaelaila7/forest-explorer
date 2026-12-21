@@ -1227,7 +1227,11 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     (_dev_mode() ? dynamicfiles : staticfiles)(PUBLIC, "/"; headers = ["Cache-Control" => "no-cache"])
     _dev_mode() && @info "FE_DEV=1: the page's files are read anew at every request (a new file still needs a restart)"
 
-    @info "what this server found (also at /api/health)\n" * _data_lines(_data_table())
+    try                                         # (a fault in the table must never stop the start)
+        @info "what this server found (also at /api/health)\n" * _data_lines(_data_table())
+    catch err
+        @warn "the table of what the server found could not be made" err
+    end
     PanEngine.autostart!()   # warm the Pan worker in the background (PAN_AUTOSTART=0 to disable)
     @info "Forest Growth Explorer serving — press Ctrl-C to stop" host port public = PUBLIC
 

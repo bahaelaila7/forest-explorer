@@ -315,7 +315,7 @@ async function showHealth(){
     `<details><summary>every folder and file (${rows.length})</summary><ul>${rows.map(r => `<li>${r.found === true ? '✓' : r.found === false ? '✗' : '?'} ${esc(r.what)}<br><code>${esc(r.path)}</code></li>`).join('')}</ul></details>`;
 }
 /* The map's own controls (docs/USABILITY.md C2, C3): the background at the map's edge (#basemap of the panel stays the one element behind it), and
-   ONE legend of what is coloured now: the source's attribute, the stands' colouring with the streamside outline, a run's result, the land layers. */
+   ONE legend of what is coloured now: the source's attribute, the stands' colouring with the riparian outline, a run's result, the land layers. */
 function mapControls(){
   const bg = document.createElement('div'); bg.className = 'maplibregl-ctrl mapctl';
   bg.innerHTML = `<select id="mapBg" aria-label="Background of the map" title="Background of the map">${[...el('basemap').options].map(o => `<option value="${o.value}">${o.textContent}</option>`).join('')}</select>`;
@@ -343,7 +343,7 @@ function updateMapLegend(){
   const sim = lastSim && el('showSim').checked && (map.getLayer('simlayer') || map.getLayer('simstands-fill'));
   if (sim) parts.push(ramp(`Run result: ${(el('simMapMetric').selectedOptions[0] || {}).textContent || ''} · ${el('simTime').textContent}`, el('simLegbar').style.background, el('simLegLo').textContent, el('simLegHi').textContent));
   if (typeof StandsUI !== 'undefined' && StandsUI.on && StandsUI.on() && !sim) parts.push(`<div class="lg-s"><div class="lg-h">Stands: ${esc(StandsUI.colorLabel())}</div><div class="lg-keys">${StandsUI.legendHTML()}</div>
-      <span class="stkey"><i class="rip"></i>streamside (riparian) stand: dashed outline</span></div>`);
+      <span class="stkey"><i class="rip"></i>riparian stand (not cut): dashed outline</span></div>`);
   if (typeof StandsUI !== 'undefined' && StandsUI.lineText) parts.push(`<div class="lg-s lg-line">${esc(StandsUI.lineText())}</div>`);
   host.innerHTML = parts.length > (typeof StandsUI !== 'undefined' ? 1 : 0) ? parts.join('') : '<div class="lg-s">Nothing is coloured on the map: turn on a layer under the map display.</div>' + parts.join('');
 }
@@ -659,8 +659,8 @@ function renderResult(d){
   ] : [
     first,
     ['Area', fmt(d.acres), 'acres'],
-    ['Live carbon', fmt(d.carbon_l), 'tons AG'],
-    ['Live biomass', fmt(d.drybio_l), 'tons AG'],
+    ['Live carbon', fmt(d.carbon_l), 'tons, above ground'],
+    ['Live biomass', fmt(d.drybio_l), 'tons, above ground'],
     ['Live volume', fmt(d.volcfnet_l), 'ft³ net'],
     ['Basal area', fmt(d.ba_total/Math.max(d.acres,1),1), 'ft²/ac'],
   ];
@@ -963,7 +963,7 @@ function updateRunLine(){
   const nr = aoiParts.filter(g => aoiRiparian.has(g)).length, cy = +el('pCycles').value || plan.cycles, pr = +el('pPeriod').value || plan.period;
   const acts = plan.actions.length ? plural(plan.actions.length, 'action') : 'grow only';
   host.className = 'runline';
-  host.textContent = [aoiCountText() + (nr ? ` (${nr} streamside: not cut)` : ''), lastAoi ? `${fmt(lastAoi.acres)} acres` : '', PanUI.engineLabel(),
+  host.textContent = [aoiCountText() + (nr ? ` (${nr} riparian: not cut)` : ''), lastAoi ? `${fmt(lastAoi.acres)} acres` : '', PanUI.engineLabel(),
     `${plural(cy, 'period')} of ${plural(pr, 'year')}, to ${new Date().getFullYear() + cy * pr}`, acts].filter(Boolean).join(' · ');
 }
 
@@ -1009,7 +1009,7 @@ function updateLeftForCycle(){
   const cards=[
     ['When', when, 'period '+simCycle],
     ['Basal area', fmt(c.ba_ac,1), 'ft²/ac'],
-    ['Live carbon', fmt(c.carbon_total), 'tons AG'],
+    ['Live carbon', fmt(c.carbon_total), 'tons, above ground'],
     ['Live volume'+PanUI.approx(lastSim.engine), fmt(c.volume), 'ft³'],
     ['Removed vol'+PanUI.approx(lastSim.engine), fmt(c.removed_volume), 'ft³'],
     ['Area simulated', fmt(lastSim.sim_acres != null ? lastSim.sim_acres : lastSim.acres), 'acres'],

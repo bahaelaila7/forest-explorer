@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The usability pass (docs/USABILITY.md) walked in headless Chromium: public/ from disk as a plain static server would give it, the API from
 public/mock_pan.js (?mock=1; every /api/ request of the page is refused here, so the mock answers), /countystands/* from the made counties of
-test/data/stand_tiles (some stands given an age and the streamside mark here), every address outside this page answered with a grey tile: no place of
+test/data/stand_tiles (some stands given an age and the riparian mark here), every address outside this page answered with a grey tile: no place of
 ours leaves the machine. NO server is started.
 
   LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python apps/forest-explorer/test/ui_usability.py [shots dir]
@@ -34,7 +34,7 @@ def png(width, height, rgb):
 TILE = png(256, 256, (128, 128, 128))
 
 
-def county(geoid):                                                 # the made county, some stands with an age and the streamside mark (as the stand maps carry them)
+def county(geoid):                                                 # the made county, some stands with an age and the riparian mark (as the stand maps carry them)
     fc = json.load(open(os.path.join(DATA, geoid + '.geojson')))
     for k, f in enumerate(fc['features']):
         p = f['properties']
@@ -69,7 +69,7 @@ def shot(pg, name):
     if SHOTS: pg.screenshot(path=os.path.join(SHOTS, name + '.png'))
 
 
-A1, A2, A3 = 12001000001, 12001000002, 12001000003                # stands of the first made county: 1 and 2 carry an age, 2 is streamside, 3 has no age
+A1, A2, A3 = 12001000001, 12001000002, 12001000003                # stands of the first made county: 1 and 2 carry an age, 2 is riparian, 3 has no age
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
     ctx = b.new_context(viewport={'width': 1500, 'height': 950}); ctx.route('**/*', serve)
@@ -84,10 +84,10 @@ with sync_playwright() as p:
     pg.wait_for_function("map.getLayer('stands-fill')", timeout=30000); time.sleep(1.0)
     st0 = pg.evaluate("[document.getElementById('stOn').checked, document.getElementById('stArea').value, document.getElementById('stLine').textContent]")
     check('C5: a server with a county stand map starts with the stands on, at the first county', st0[0] and st0[1] == 'county:12001', st0)
-    check('C1: the stands line: the stand map, the county, the stands, the streamside ones', re.search(r'^(Stand map: .+|Stands) · Made 12001 County, FL · 120 stands · 12 streamside$', st0[2]) is not None, st0[2])
+    check('C1: the stands line: the stand map, the county, the stands, the riparian ones', re.search(r'^(Stand map: .+|Stands) · Made 12001 County, FL · 120 stands · 12 riparian$', st0[2]) is not None, st0[2])
     lg = pg.text_content('#mapLegend')
-    check('C3: one legend on the map: the stands\' colouring, the streamside outline, the stands line', 'Stands: status' in lg and 'streamside (riparian) stand: dashed outline' in lg and '120 stands' in lg, lg)
-    check('C3: the streamside stands carry a dashed outline layer', pg.evaluate("!!map.getLayer('stands-rip') && JSON.stringify(map.getPaintProperty('stands-rip', 'line-dasharray'))") == '[2,1.5]')
+    check('C3: one legend on the map: the stands\' colouring, the riparian outline, the stands line', 'Stands: status' in lg and 'riparian stand (not cut): dashed outline' in lg and '120 stands' in lg, lg)
+    check('C3: the riparian stands carry a dashed outline layer', pg.evaluate("!!map.getLayer('stands-rip') && JSON.stringify(map.getPaintProperty('stands-rip', 'line-dasharray'))") == '[2,1.5]')
     shot(pg, '08_start_stands_legend')
     # ---- D: the panels ----
     d = pg.evaluate("[document.querySelector('#steps li.now').dataset.step, document.getElementById('stepNow').textContent, document.querySelector('#accSource h2').textContent, document.querySelector('#dispSub h2').textContent, !!document.querySelector('#layersBody #stGrp'), !document.querySelector('#layersBody #fiaGrp'), document.getElementById('fiaGrp').open, document.querySelector('#fiaGrp h2').textContent]")
@@ -106,7 +106,7 @@ with sync_playwright() as p:
     check('A3: the status line says the acres of forest and what was chosen', re.search(r'acres of forest in 3 stands', st) is not None and 'plots' not in st, st)
     check('D8: with stands chosen, step 2 is marked', pg.evaluate("document.querySelector('#steps li.now').dataset.step") == '2')
     rl = pg.inner_text('#runLine')
-    check('A4: the run line: stands, the streamside one, acres, engine, periods to a year, the actions', '3 stands' in rl and 'streamside' in rl and 'acres' in rl and re.search(r'10 periods of 10 years, to \d{4}', rl) and 'grow only' in rl, rl)
+    check('A4: the run line: stands, the riparian one, acres, engine, periods to a year, the actions', '3 stands' in rl and 'riparian' in rl and 'acres' in rl and re.search(r'10 periods of 10 years, to \d{4}', rl) and 'grow only' in rl, rl)
 
     # ---- a run with a Pan engine: the ring ----
     pg.select_option('#engine', 'pan-hbad4p'); time.sleep(0.8)
