@@ -673,7 +673,9 @@ function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs",
         "$(length(nocut)) of $(length(info)) stands are riparian ($(round(Int, sum(sum(values(st.acres); init = 0.0) for st in nocut))) acres): the plan's cutting was not applied to them" :
         "$(length(nocut)) of $(length(info)) stands are riparian, but FVSjl runs the stands as one and does not leave them out of the plan's cutting (the Pan engines do)")
     if is_pan
-        for st in info
+        FiaSim._PROG.units_total[] = length(info)                 # the page's progress ring: stands done, and the steps of the one under way
+        for (k, st) in enumerate(info)
+            FiaSim._PROG.units_done[] = k - 1
             if isempty(st.sim_cns)
                 push!(res_for, Dict{String,FiaSim.PlotResult}()); continue
             end
@@ -695,6 +697,7 @@ function _simulate_stands_response(stands, plan; engine::AbstractString = "fvs",
                 else push!(stand_notes, (st.id, sum(values(st.acres); init=0.0), x)); end
             end
         end
+        FiaSim._PROG.units_done[] = length(info)
         _summarise_stand_notes!(warnings, details, stand_notes, length(info), sum(sum(values(st.acres); init=0.0) for st in info))
     else
         uacres = Dict{String,Float64}()
@@ -1078,6 +1081,7 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
 
     # Phase 2: run a management plan on the AOI's plots -> per-cycle aggregate
     _simulate_route = function (body)
+        FiaSim._PROG.units_total[] = 0; FiaSim._PROG.units_done[] = 0      # (set again by a run stand by stand)
         engine = String(get(body, :engine, "fvs"))
         engine == "fvsjl" && (engine = "fvs")
         plan = engine == "fvs" ? _parse_plan(body.plan) :

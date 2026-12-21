@@ -118,6 +118,22 @@
   #engineHelp summary{cursor:pointer;display:inline-block;color:var(--accent)}
   #engineHelp .etext{margin-top:4px;line-height:1.5;max-width:70ch}
   .vegnote{margin-top:6px}
+  /* the progress of a run: a pill at the top centre of the map (on a phone fixed to the window: the map may be scrolled away) */
+  #runPill{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:10px;background:rgba(10,16,13,.94);
+           border:1px solid var(--accent);border-radius:28px;padding:6px 10px 6px 6px;box-shadow:var(--shadow);max-width:min(560px,92%);font-size:12px}
+  #runPill[hidden]{display:none}
+  #runPill .ring{width:40px;height:40px;flex:none;transform:rotate(-90deg)} #runPill circle{fill:none;stroke-width:4}
+  #runPill .rbg{stroke:var(--line)} #runPill .rfg{stroke:var(--accent);stroke-linecap:round;transition:stroke-dashoffset .3s}
+  #runPill.spin .ring{animation:ringspin 1.1s linear infinite} @keyframes ringspin{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}
+  #runPill #ringPct{position:absolute;left:6px;top:50%;transform:translateY(-50%);width:40px;text-align:center;font:600 11px var(--mono)}
+  #runPill .ptext{min-width:0} #pillLine{font-weight:600} #runPill .psub{color:var(--muted);font-family:var(--mono);font-size:11px}
+  #runPill.err{border-color:#f87171} #runPill.err .rfg{stroke:#f87171} #runPill.done .rfg{stroke:var(--accent2)}
+  #pillX{background:none;border:none;color:var(--ink);font-size:18px;cursor:pointer;line-height:1}
+  @media(max-width:760px){#runPill{position:fixed;top:6px}}
+  /* the run line: Run, and what a run will do or why it cannot start, kept in view at the top of the plan */
+  .runbar{position:sticky;top:-12px;z-index:3;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--panel);margin:-12px -16px 10px;padding:10px 16px;border-bottom:1px solid var(--line)}
+  .runline{font-size:12px;color:var(--muted);flex:1;min-width:200px} .runline.bad{color:var(--warn)} .runline button{margin-left:6px}
+  #status.err{color:#fca5a5}   /* (clicks still pass to the map under it: the original text is in its title and in the console) */
 </style>
 <link rel="stylesheet" href="pan.css">
 <link rel="stylesheet" href="fiatraj.css">
@@ -336,6 +352,8 @@
     <div id="map"></div>
     <div id="drawhint">Click to add vertices · double-click to finish · Esc to cancel</div>
     <div id="status">loading…</div>
+    <div id="runPill" hidden role="status" aria-live="polite"><svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="rbg" cx="18" cy="18" r="15"/><circle class="rfg" id="ringArc" cx="18" cy="18" r="15"/></svg><span id="ringPct"></span>
+      <div class="ptext"><div id="pillLine"></div><div class="psub"><span id="pillSub"></span> <span id="pillTime"></span></div></div><button type="button" id="pillX" hidden title="Close" aria-label="Close">×</button></div>
     <div id="fiaPanel" hidden role="dialog" aria-labelledby="fiaTitle">
       <div class="fhead"><h2 id="fiaTitle">Plot</h2><button class="mini" id="fiaClose" title="Close (Esc)">✕</button></div>
       <div class="fscroll">
@@ -350,6 +368,7 @@
     <summary><h2>Scenarios &amp; plan</h2><span id="planSub">select an area of interest to start</span></summary>
     <div id="planBody" class="solo">
     <div class="planL">
+      <div class="runbar"><button class="mini go" id="runSim" disabled>▶ Run scenario</button><div id="runLine" class="runline" role="status" aria-live="polite"></div></div>
       <div id="scenarioBar" class="row" style="gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
         <span style="color:var(--muted);font-size:11px">Scenarios</span>
         <span id="scenarioChips" class="row" style="gap:6px;flex-wrap:wrap"></span>
@@ -391,7 +410,6 @@
         <button class="mini" id="loadPlan">Load plan</button>
         <input type="file" id="planFile" accept=".json,.geojson" hidden>
         <datalist id="splist"></datalist>
-        <button class="mini go" id="runSim" disabled>▶ Run scenario</button>
       </div>
       <div class="actions" id="actions"></div>
       <div class="hint" id="planHint" style="margin-top:10px">
@@ -429,12 +447,6 @@
       </details>
       <div id="simWarn" class="simwarn" hidden></div>
       <div id="bauBox" class="baubox" hidden></div>
-      <div id="simprog" style="display:none;margin-top:10px">
-        <div style="height:6px;background:var(--panel2);border:1px solid var(--line);border-radius:4px;overflow:hidden">
-          <div id="simprogbar" style="height:100%;width:0;background:var(--accent2);transition:width .25s"></div>
-        </div>
-        <div id="simprogtxt" class="hint" style="margin-top:5px;font-family:var(--mono);font-size:11px"></div>
-      </div>
     </div>
     <div class="planR" id="planR" hidden>
       <div class="planhdr"><h2>Projection</h2><span class="sp"></span>
@@ -475,6 +487,7 @@
 <script>if(/[?&]mock=1\b/.test(location.search)) document.write('<script src="mock_pan.js"><\/script>');</script>
 <script src="charts.js"></script>
 <script src="rx.js"></script>
+<script src="messages.js"></script>
 <script src="pan.js"></script>
 <script src="climate.js"></script>
 <script src="bundle.js"></script>

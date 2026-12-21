@@ -104,8 +104,13 @@
   /* ---- simulate ---- */
   function simulate(body) {
     const p = body.plan || {}, cyc = p.cycles || 10, per = p.period || 10, acts = p.actions || [];
-    const warn = ['MOCK: canned response, not a real simulation'];
-    if (body.engine === 'pan-pnet') warn.push(body.climate ? 'mock: climate scenario received (' + (body.climate.changes || []).length + ' change(s))' : 'mock: default climate');
+    // texts as the server and the Pan worker write them (messages.js reads them into plain words)
+    const fvs = !body.engine || body.engine === 'fvs';
+    const warn = fvs ? [] : ['Pan volumes: FIA Region-4 species equations at each cohort\'s QMD and height (total-stem ft³; board feet International ¼-inch); carbon_total = live above + belowground (roots 0.2×AG); no dead-wood pools',
+      '2 plots (12.5 % of the area) have no curated FIA cohorts (mostly pre-2008 visits); their vegetation comes from a TreeMap donor plot of the same forest type',
+      'eco cell 65|lu=C not in the parameter set; used 65|lu=NA'];
+    if (body.engine === 'pan-pnet' && body.climate) warn.unshift('PnET climate: pan_climate.duckdb not found — using the 1980–2025 cache (later years repeat 2025); climate scenarios unavailable');
+    if (fvs && body.stands && body.stands.some(st => st.riparian)) warn.push(`${body.stands.filter(st => st.riparian).length} of ${body.stands.length} stands are riparian, but FVSjl runs the stands as one and does not leave them out of the plan's cutting (the Pan engines do)`);
     const cycles = []; const dist = []; let ba = 60, rem = 0;
     for (let i = 0; i <= cyc; i++) {
       let removed = 0;
@@ -118,7 +123,7 @@
       dist.push([['PITA', 'Loblolly pine', 0.55], ['QUAL', 'Laurel oak', 0.3], ['LIST', 'Sweetgum', 0.15]].flatMap(([s, cm, w]) =>
         [0, 2, 4, 6, 8, 10, 14, 20].map((d, k) => ({ symbol: s, common: cm, dbh_lo: d, ba: ba * w * Math.exp(-Math.pow((d - 8 - i), 2) / 40) / 3 }))));
     }
-    const out = { engine: body.engine, warnings: warn, engine_info: { params_name: body.params_id ? (knownParams[body.params_id] || {}).name || body.params_id : 'default', plugin: (ENGINES.find(e => e.id === body.engine) || {}).plugin },
+    const out = { engine: body.engine || 'fvs', warnings: warn, acres: 480, sim_acres: 452.5, engine_info: { params_name: body.params_id ? (knownParams[body.params_id] || {}).name || body.params_id : 'default', plugin: (ENGINES.find(e => e.id === body.engine) || {}).plugin },
       cycles, dist, ncycles: cycles.length, period: per, nplots_sim: 12, nplots_aoi: 12, capped: false, image: null, domains: {} };
     if (body.stands && body.stands.length) {            // the stands source: a per-stand result, each stand a little different, values per cycle for the map
       out.stands = body.stands.map((st, k) => {
@@ -127,11 +132,12 @@
                  map: { ba: own.map(c => c.ba_ac), carbon: own.map(c => c.ba_ac * 0.9), volume: own.map(c => c.ba_ac * 30) } };
       });
       const range = m => { const v = out.stands.flatMap(st => st.map[m]); return [Math.min(...v), Math.max(...v)]; };
-      out.nstands = out.stands.length; out.domains = { carbon: range('carbon'), ba: range('ba'), volume: range('volume') };
+      out.nstands = out.stands.length; out.acres = out.sim_acres = out.stands.reduce((a, st) => a + st.area_ac, 0); out.domains = { carbon: range('carbon'), ba: range('ba'), volume: range('volume') };
     }
     return out;
   }
 
+  const RUN_MS = 2400; let RUN = null;                   // the run under way (for /api/simprogress)
   const bodyJSON = init => { try { return JSON.parse(init && init.body); } catch (_) { return {}; } };
 
   window.fetch = async function (input, init) {
@@ -168,13 +174,32 @@
       return info.error ? json({ error: info.error }, 400) : json(info);
     }
     if (path === '/api/pan/climate_preview' && method === 'POST') { await delay(250); return json(climatePreview(bodyJSON(init))); }
+    if (path === '/api/simprogress') {                    // a run of the mock lasts RUN_MS: the share done by the clock, stand by stand
+      if (!RUN) { try { return await realFetch(input, init); } catch (_) { return json({ done: 0, total: 0, running: false }); } }
+      const f = Math.min(1, (Date.now() - RUN.t0) / RUN_MS), n = RUN.units;
+      return json(n > 1 ? { done: Math.floor(10 * ((f * n) % 1)), total: 10, running: true, units_done: Math.floor(f * n), units_total: n } : { done: Math.floor(f * 20), total: 20, running: true });
+    }
     if (path === '/api/simulate' && method === 'POST') {
       const b = bodyJSON(init);
       if (b.engine && b.engine !== 'fvs') {
-        await delay(500);
+        RUN = { t0: Date.now(), units: (b.stands || []).length }; await delay(RUN_MS); RUN = null;
         if (b.params_id && !knownParams[b.params_id] && !String(b.params_id).startsWith('mock-default')) return json({ error: 'unknown params_id ' + b.params_id }, 400);
         return json(simulate(b));
       }
+      try { return await realFetch(input, init); }               // FVSjl: the server's, else a canned run that reads only what the server's _parse_plan reads
+      catch (_) {
+        const odd = ((b.plan || {}).actions || []).filter(a => !['thin', 'plant'].includes(a.kind));
+        if (odd.length) return json({ error: `mock FVSjl: the plan holds actions FVSjl does not read (${odd.map(a => a.kind).join(', ')})` }, 400);
+        RUN = { t0: Date.now(), units: 0 }; await delay(RUN_MS); RUN = null; return json(simulate(b));
+      }
+    }
+    if (path === '/api/landscape' && method === 'POST') {
+      try { return await realFetch(input, init); }
+      catch (_) { const pol = bodyJSON(init).policy || {}; return json({ variant: 'SN', nplots: 12, nexcluded: 0, capped: false, cycles: Array.from({ length: pol.cycles || 3 }, (_, i) => ({ elapsed: i * (pol.period || 10), target: 1000, resource: 800 + 60 * i, pct_of_target: 80 + 6 * i, ncut: 3 + i, nstands: 12, hvpart: 0 })) }); }
+    }
+    if (path === '/landat') {                              // the ground at a point (the map tools, a click beside the stands)
+      try { const r = await realFetch(input, init); if (r.ok) return r; throw new Error('absent'); }
+      catch (_) { return json({ class: 3, reason: { name: 'road', last_seen: '2016', why: 'a road of the road map crosses this pixel' } }); }
     }
     return realFetch(input, init);
   };

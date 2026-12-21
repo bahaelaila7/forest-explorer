@@ -192,7 +192,7 @@ const StandsUI = (() => {
         const under = AREAS.filter(a => a.id.startsWith(pre + 'county:') && a.bounds && at.meets(a.bounds)); let k = 0;
         for (const a of under) { setStatus(`reading the stands inside ${what}… county ${++k} of ${under.length} (${a.label})`); take((await wholeCounty(a)).values()); if (S.area !== start) { setStatus('another stand map was chosen meanwhile: no stand was added'); return 0; } }
       } else { if (!S.data) await load(); if (!S.data || S.area !== start) return 0; take(S.data.features); }
-    } catch (err) { setStatus('error: ' + err.message); return 0; }
+    } catch (err) { setError('error', err); return 0; }
     const room = Math.max(0, MAX_SEL() - aoiParts.length), n = list.length, ha = v => v.reduce((a, x) => a + x[2], 0); let got = list;
     if (n > room) { list.sort((a, b) => a[0] - b[0]); got = Array.from({ length: room }, (_, i) => list[Math.floor((i + 0.5) * n / room)]); }
     if (got.length) addStandParts(got.map(([id, g]) => [id, g]));
@@ -226,7 +226,7 @@ const StandsUI = (() => {
     try {
       setStatus(`reading the outline of stand ${id}…`); const f = (await wholeCounty(a)).get(id); if ((S.area.pre || '') !== from) return null;      // (another stand map was chosen meanwhile)
       setStatus(f ? `stand ${id} (${a.label})` : `stand ${id} is not in the layer of ${a.label}`); return f || null;
-    } catch (err) { setStatus('error: ' + err.message); return null; }
+    } catch (err) { setError('error', err); return null; }
   }
   async function shiftAdd(id) {                                  // shift-click: add / remove a stand to the simulation selection (switches to stands mode)
     const f = sel().has(id) ? null : await whole(id); if (!f && !sel().has(id)) return;      // the AOI holds whole outlines

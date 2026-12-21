@@ -279,9 +279,11 @@ const _MEM = Dict{String,PlotResult}()   # cache: "plt_cn|planhash" => PlotResul
 const _MEM_LOCK = ReentrantLock()
 
 # live progress of the current simulate_plots call (polled by /api/simprogress)
+# units_done / units_total: the stands of a request run one Pan call each (Server.jl _simulate_stands_response); done / total then count the steps of
+# the current call. 0 / 0 when a request is not run stand by stand: the page reads done / total alone.
 const _PROG = (done = Threads.Atomic{Int}(0), total = Threads.Atomic{Int}(0),
-               running = Threads.Atomic{Bool}(false))
-progress() = (; done = _PROG.done[], total = _PROG.total[], running = _PROG.running[])
+               running = Threads.Atomic{Bool}(false), units_done = Threads.Atomic{Int}(0), units_total = Threads.Atomic{Int}(0))
+progress() = (; done = _PROG.done[], total = _PROG.total[], running = _PROG.running[], units_done = _PROG.units_done[], units_total = _PROG.units_total[])
 _tick!() = Threads.atomic_add!(_PROG.done, 1)
 
 "Run one plot; returns its `PlotResult` (metrics + per-cycle species×DBH) or `nothing`."

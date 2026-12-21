@@ -33,8 +33,8 @@ const status = el('status');
 const fmt = (n, d=0) => Number(n).toLocaleString(undefined,{maximumFractionDigits:d});
 
 // never fail silently — surface any uncaught error to the status bar + console
-window.addEventListener('error', e => { try { status.textContent = 'JS error: ' + e.message; } catch(_){} });
-window.addEventListener('unhandledrejection', e => { try { status.textContent = 'error: ' + (e.reason && e.reason.message || e.reason); } catch(_){} });
+window.addEventListener('error', e => { try { setError('JS error', e.message); } catch(_){} });
+window.addEventListener('unhandledrejection', e => { try { setError('error', e.reason && e.reason.message || e.reason); } catch(_){} });
 
 let map, attrs = {}, curAttr = 'carbon_l';
 const RASTER_SRC = 'treemap';
@@ -112,7 +112,7 @@ async function boot() {
   });
   map.addControl(new maplibregl.NavigationControl({showCompass:false}), 'top-right');
   map.boxZoom.disable();      // shift-drag box zoom swallows every shift-click (the library suppresses the click): shift-click selects stands instead
-  map.on('error', e => { console.error('map error', e && e.error); setStatus('map error: '+((e&&e.error&&e.error.message)||'see console')); });
+  map.on('error', e => { console.error('map error', e && e.error); setError('map error', (e&&e.error&&e.error.message)||'see the console'); });
   map.on('load', () => {
     map.fitBounds([[meta.bounds.west,meta.bounds.south],[meta.bounds.east,meta.bounds.north]],
                   {padding:20, duration:0});
@@ -139,7 +139,7 @@ async function boot() {
   el('compareBtn').onclick = openCompare;
   // the report: from the compare dialog, or straight from the scenario bar (one run scenario is enough)
   const report = btn => () => { btn.disabled = true;
-    ReportUI.download().catch(err => setStatus('report error: '+err.message)).finally(() => { btn.disabled = !cmpS().length; }); };
+    ReportUI.download().catch(err => setError('report error', err)).finally(() => { btn.disabled = !cmpS().length; }); };
   el('cmpDownload').onclick = report(el('cmpDownload')); el('reportBtn').onclick = report(el('reportBtn'));
   el('cmpClose').onclick = closeCompare;
   el('compareModal').onclick = e => { if(e.target===el('compareModal')) closeCompare(); };
@@ -151,7 +151,7 @@ async function boot() {
     renderActions(); setStatus('thin action scheduled by the PPE budget added to the plan');
   };
   for (const f of [() => PanUI.init(meta), () => ClimateUI.init(), () => BundleUI.init(), () => FiaUI.init(), () => StandsUI.init(), () => ProtoUI.init(), () => MapTools.init()]) {
-    try { f(); } catch (err) { console.error(err); setStatus('UI init error: ' + err.message); }
+    try { f(); } catch (err) { console.error(err); setError('UI init error', err); }
   }
   el('simMetric').onchange = () => { drawSimChart(); if(lastSim) setSimLayer(); };
   el('simSlider').oninput = e => onSlider(e.target.value);
@@ -161,8 +161,10 @@ async function boot() {
   el('simOp').oninput = e => { el('simOpv').textContent=e.target.value+'%';
     if(map.getLayer('simlayer')) map.setPaintProperty('simlayer','raster-opacity',(+e.target.value)/100);
     if(map.getLayer('simstands-fill')) map.setPaintProperty('simstands-fill','fill-opacity',(+e.target.value)/100); };
-  el('pCycles').onchange = e => plan.cycles = +e.target.value;
-  el('pPeriod').onchange = e => plan.period = +e.target.value;
+  el('pCycles').onchange = e => { plan.cycles = +e.target.value; updateRunLine(); };
+  el('pPeriod').onchange = e => { plan.period = +e.target.value; updateRunLine(); };
+  el('pCycles').oninput = el('pPeriod').oninput = () => updateRunLine();
+  Progress.init();
   renderActions();
   el('draw').onclick = () => startDraw();
   el('clear').onclick = clearAoi;
@@ -270,7 +272,9 @@ function updateLegend(){
   el('legHi').textContent = fmt(a.hi);
   el('legLabel').textContent = a.units || '';
 }
-function setStatus(t){ status.textContent = t; }
+function setStatus(t){ status.textContent = t; status.title = ''; status.classList.remove('err'); }
+/* an error in plain words (messages.js); its own words stay in the tooltip */
+function setError(what, err){ const r = Messages.error(err, what); status.textContent = r.text; status.title = r.original; status.classList.add('err'); console.info('[status]', r.original); return r; }
 
 /* AOI + draft layers are declared in the initial style (see boot). */
 const aoiBeforeId = () => (map && map.getLayer('aoi-fill')) ? 'aoi-fill' : undefined;
@@ -379,7 +383,23 @@ function scheduleAoi(){
    Kept by the outline itself, not by the stand's number: the mark stays when another stand map is chosen and the stand becomes a plain patch, and a number
    that another map uses for another stand cannot inherit it */
 const aoiRiparian = new WeakSet();
-function noteStandRiparian(f){ if(f && f.geometry && f.properties && (f.properties.riparian === 1 || f.properties.riparian === '1')) aoiRiparian.add(f.geometry); }
+/* what a chosen stand's own record says that the area's summary shows: its age (AE_AGE of the stand maps) and its area, kept by the outline as above */
+const standInfo = new WeakMap();
+function noteStandRiparian(f){
+  if(!f || !f.geometry || !f.properties) return; const p = f.properties;
+  if(p.riparian === 1 || p.riparian === '1') aoiRiparian.add(f.geometry);
+  standInfo.set(f.geometry, { age: p.AE_AGE == null || p.AE_AGE === '' ? null : +p.AE_AGE, ha: +p.area_ha || 0 });
+}
+const plural = (k, one, many = one + 's') => `${fmt(k)} ${k === 1 ? one : many}`;
+/* "3 stands + 1 patch": what the area of interest is made of */
+function aoiCountText(){ const ns = aoiStandIds.filter(id => id != null).length, np = aoiParts.length - ns;
+  return [ns ? plural(ns, 'stand') : '', np ? plural(np, 'patch', 'patches') : ''].filter(Boolean).join(' + ') || 'nothing chosen'; }
+/* the area-weighted mean age of the chosen stands that carry one, with the least and the most; null when none does (a drawn patch has no age) */
+function aoiStandAge(){
+  const xs = aoiParts.map(g => standInfo.get(g)).filter(x => x && x.age != null && isFinite(x.age)); if(!xs.length) return null;
+  const w = xs.reduce((a, x) => a + (x.ha || 0), 0), mean = w > 0 ? xs.reduce((a, x) => a + x.age * (x.ha || 0), 0) / w : xs.reduce((a, x) => a + x.age, 0) / xs.length;
+  return { mean, lo: Math.min(...xs.map(x => x.age)), hi: Math.max(...xs.map(x => x.age)), n: xs.length };
+}
 function addStandParts(list){               // [[id, geometry], ...]
   for(const [id, g] of list){ if(aoiStandIds.includes(id)) continue; aoiParts.push(g); aoiStandIds[aoiParts.length - 1] = id; }
   scheduleAoi();
@@ -393,6 +413,7 @@ function clearStandParts(){                 // the stands leave, the patches sta
 function setAoiToStand(id, geom){ clearTimeout(aoiTimer); aoiParts = [geom]; aoiStandIds = [id]; submitAoiUnion(); }   // "Simulate this stand"
 function setStandVeg(v){ standVeg = v; if(aoiParts.length) submitAoiUnion(); }
 let currentAoiGeom = null;                 // the union MultiPolygon actually sent to the API
+let aoiOk = false;                         // the server has read the area (its summary is shown): a run can start
 // flatten any Polygon/MultiPolygon into a list of Polygon coordinate-arrays
 function polysOf(geom){
   if(!geom) return [];
@@ -424,7 +445,7 @@ function renderPatchList(){
       ? (nr === 1 ? 'This stand is riparian: it will not be scheduled for cutting. A plan runs on it without its harvests.' : `All ${nr} chosen stands are riparian: none will be scheduled for cutting. A plan runs on them without its harvests.`)
       : `${nr} of the ${aoiParts.length} chosen stands ${nr === 1 ? 'is' : 'are'} riparian and will not be scheduled for cutting; a plan's harvests apply to the other ${aoiParts.length - nr}.`); }
   if(typeof StandsUI !== 'undefined' && StandsUI.refreshPick) StandsUI.refreshPick();     // the stands among the polygons are the stands marked on the stands layer
-  el('zoomAoi').disabled = aoiParts.length===0;
+  el('zoomAoi').disabled = aoiParts.length===0; updateRunLine();
   highlightPatch(-1);                                              // the list is new: nothing is under the pointer yet
   host.querySelectorAll('[data-row]').forEach(r=>{                 // the row under the pointer (or in focus) is the polygon highlighted on the map
     const k=+r.dataset.row, on=()=>{ highlightPatch(k); r.style.background='rgba(255,213,79,.16)'; }, off=()=>{ highlightPatch(-1); r.style.background=''; };
@@ -485,7 +506,7 @@ function clearAoi(){
   cancelDraw(); clearTimeout(aoiTimer);
   aoiParts = []; currentAoiGeom = null; aoiStandIds = []; syncVeg();
   if (map.getSource('aoi')) map.getSource('aoi').setData(emptyFC());
-  el('download').disabled = true; el('runSim').disabled = true;
+  el('download').disabled = true; aoiOk = false; lastAoi = null;
   renderPatchList();
   clearScenarios();
   lastSim = null; clearSimLayer(); drawSimChart();
@@ -509,11 +530,11 @@ async function onUpload(e){
     const res = await fetch('/api/aoi',{method:'POST',
       body:buf, headers:{'Content-Type':'application/octet-stream','X-Filename':f.name, ...(asStands ? {'X-Geometry-Only':'1'} : {}), ...(dataSource ? {'X-Source':dataSource} : {})}});
     const d = await res.json();
-    if(!res.ok||d.error){ setStatus('upload error: '+(d.error||res.status)); e.target.value=''; return; }
+    if(!res.ok||d.error){ setError('upload error', d.error||res.status); e.target.value=''; return; }
     if(asStands){ e.target.value=''; await StandsUI.selectInPolygon(d.geometry, `the polygons of ${f.name}`) && zoomToAoi(); return; }
     polysOf(d.geometry).forEach(coords => aoiParts.push({type:'Polygon', coordinates:coords}));
     submitAoiUnion();
-  } catch(err){ setStatus('upload error: '+err.message); }
+  } catch(err){ setError('upload error', err); }
   e.target.value='';
 }
 
@@ -526,31 +547,35 @@ async function submitAoiUnion(){
   if(!currentAoiGeom){ clearAoi(); return; }
   const hadScenarios = scenarios.length;
   if(hadScenarios) clearScenarios();          // AOI changed → prior scenarios are stale
-  el('download').disabled = false;
-  setStatus('resolving AOI…');
+  el('download').disabled = false; aoiOk = false; updateRunLine();
+  setStatus('reading the area…');
   try {
     const res = await fetch('/api/aoi',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({geometry:currentAoiGeom, ...(dataSource ? {source:dataSource} : {})})});
     const data = await res.json();
-    if (!res.ok || data.error){ setStatus('AOI error: '+(data.error||res.status)); return; }
+    if (!res.ok || data.error){ setError('AOI error', data.error||res.status); return; }
     renderResult(data); const said = StandsUI.said(); if(said) setStatus(said);
     if(hadScenarios) setStatus(`AOI changed (${aoiParts.length} patch${aoiParts.length===1?'':'es'}) — ${hadScenarios} prior scenario${hadScenarios===1?'':'s'} cleared (stale). Re-run to compare.`);
-  } catch(err){ setStatus('AOI error: '+err.message); }
+  } catch(err){ setError('AOI error', err); }
 }
 
+let lastAoi = null;                         // the last answer of /api/aoi (acres of forest), for the run line
 function renderResult(d){
   if (map.getSource('aoi')) map.getSource('aoi').setData(aoiFeatureCollection());
   if (d.bbox && !isStandSrc()) map.fitBounds([[d.bbox.west,d.bbox.south],[d.bbox.east,d.bbox.north]],
                             {padding:60,maxZoom:13,duration:600});
   const stats = sourceInfo().kind === 'units';                 // micro-stands with stand statistics: no tree list, so no carbon, biomass or volume
+  const age = aoiStandAge(), first = age      // the number of inventory plots says nothing of the stands (2026-12-21): the stands' age, else what was chosen
+    ? ['Stand age', fmt(age.mean), `years (area-weighted) · ${fmt(age.lo)} to ${fmt(age.hi)}${age.n < aoiParts.length ? ` · ${age.n} of ${aoiParts.length} carry an age` : ''}`]
+    : ['Stands', aoiCountText(), 'chosen'];
   const cards = stats ? [
-    ['Micro-stands', fmt(d.nplots), ''],
+    first,
     ['Area', fmt(d.acres), 'acres'],
     ...(d.bare_acres > 0 ? [['Bare forest land', fmt(d.bare_acres), 'acres']] : []),
     ['Basal area', fmt(d.ba_total/Math.max(d.acres,1),1), 'ft²/ac'],
     ['Stems', fmt(d.tpa_expanded/Math.max(d.acres,1)), '/ac'],
   ] : [
-    ['Plots', fmt(d.nplots), ''],
+    first,
     ['Area', fmt(d.acres), 'acres'],
     ['Live carbon', fmt(d.carbon_l), 'tons AG'],
     ['Live biomass', fmt(d.drybio_l), 'tons AG'],
@@ -561,9 +586,9 @@ function renderResult(d){
     `<div class="card"><div class="k">${k}</div><div class="v">${v}</div><div class="u">${u}</div></div>`).join('');
   el('statsGrp').hidden = false;
   if(el('cycleBadge')) el('cycleBadge').textContent = 'cycle 0 · current';
-  drawChart(d.cells);
+  drawChart(d.cells); lastAoi = d;
   onAoiReady(d.cells);
-  setStatus(`${fmt(d.nplots)} ${stats ? 'micro-stands' : 'plots'} · ${fmt(d.acres)} ac · ${fmt(d.npixels)} px`);
+  setStatus(`${fmt(d.acres)} acres of forest in ${aoiCountText()}`);
 }
 
 
@@ -637,7 +662,7 @@ function activateScenario(i){
   lastSim = s.result; drawSimChart(); setupSlider(s.result);
   PanUI.refreshLabels(); PanUI.showWarnings(s.result);
   renderScenarioChips();
-  setStatus(`scenario “${s.name}” (${PanUI.engineLabel(s.engine||'fvs')}) · ${fmt(s.result.nplots_sim)} plots · ${s.result.ncycles} cycles`);
+  setStatus(`scenario “${s.name}” (${PanUI.engineLabel(s.engine||'fvs')}) · ${fmt(s.result.sim_acres != null ? s.result.sim_acres : s.result.acres)} acres · ${s.plan.cycles} periods`);
 }
 function newScenario(){
   // fork a fresh draft FROM the current builder plan (DD6): keep its actions/cycles so the
@@ -661,7 +686,7 @@ function renderActions(){
   const host = el('actions'); if(!host) return; host.innerHTML='';
   if(!plan.actions.length){
     host.innerHTML = '<div class="act"><span class="tag">grow</span>&nbsp;No intervention — grow the stands only.</div>';
-    return;
+    updateRunLine(); return;
   }
   plan.actions.forEach((a,i)=>{
     const d=document.createElement('div'); d.className='act '+a.kind;
@@ -709,7 +734,7 @@ function renderActions(){
   });
   host.querySelectorAll('[data-rm]').forEach(b => b.onclick = e => {
     plan.actions.splice(+e.currentTarget.dataset.rm,1); renderActions(); });
-  PanUI.bindActions(host);
+  PanUI.bindActions(host); updateRunLine();
 }
 function addThin(){ plan.actions.push({kind:'thin',cycle:1,metric:'BA',target:80,direction:'below',species:'all',dbh_lo:0,dbh_hi:999,mode:'rule',target_expr:'1000',priority_expr:'BBA',credit_expr:'BBA'}); renderActions(); }
 function addPlant(){ plan.actions.push({kind:'plant',cycle:1,species:'DF',tpa:300,survival:85}); renderActions(); }
@@ -728,7 +753,7 @@ async function loadPlan(e){
     plan={name:p.name||'plan',cycles:+p.cycles||10,period:+p.period||10,actions:Array.isArray(p.actions)?p.actions:[]};
     el('pCycles').value=plan.cycles; el('pPeriod').value=plan.period; renderActions();
     setStatus('plan loaded: '+(plan.name||'')+' ('+plan.actions.length+' actions)');
-  }catch(err){ setStatus('plan load error: '+err.message); }
+  }catch(err){ setError('plan load error', err); }
   e.target.value='';
 }
 
@@ -742,27 +767,60 @@ function simRequest(){
   if(dataSource) b.source = dataSource;                                    // the source the polygons are read from
   return b;
 }
+/* The progress of a run (2026-12-21; the bar under the plan was out of sight): a pill fixed at the top centre of the map with a ring, what is done
+   of what, and the seconds; the Run button and the tab's title carry the percentage. Before the first count the ring turns without a number. */
+const Progress = (() => {
+  const TITLE = document.title, C = 2 * Math.PI * 15; let t0 = 0, tick = null, hideT = null, pct = null;
+  const runLabel = '▶ Run scenario';
+  function show(cls){ const p = el('runPill'); clearTimeout(hideT); p.hidden = false; p.className = cls; el('pillX').hidden = cls !== 'err'; }
+  function elapsed(){ const s = Math.round((Date.now() - t0) / 1000); el('pillTime').textContent = s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; }
+  function start(){
+    t0 = Date.now(); pct = null; show('spin'); el('ringPct').textContent = ''; el('ringArc').style.strokeDashoffset = C * 0.75;
+    el('pillLine').textContent = 'Starting the run…'; el('pillSub').textContent = ''; elapsed();
+    clearInterval(tick); tick = setInterval(elapsed, 1000);
+    el('runSim').textContent = 'Running…'; document.title = '… ' + TITLE;
+  }
+  function set(p, line, sub){                              // p: 0..100, or null (no count yet)
+    if(p == null){ el('pillLine').textContent = line; el('pillSub').textContent = sub || ''; return; }
+    pct = Math.max(0, Math.min(100, Math.round(p)));
+    show('run'); el('ringArc').style.strokeDashoffset = C * (1 - pct / 100); el('ringPct').textContent = pct + '%';
+    el('pillLine').textContent = line; el('pillSub').textContent = sub || '';
+    el('runSim').textContent = `Running… ${pct} %`; document.title = `${pct} % · ${TITLE}`;
+  }
+  function stop(){ clearInterval(tick); el('runSim').textContent = runLabel; document.title = TITLE; }
+  function done(line){
+    stop(); show('done'); el('ringArc').style.strokeDashoffset = 0; el('ringPct').textContent = '✓';
+    el('pillLine').textContent = line || 'Done'; el('pillSub').textContent = '';
+    hideT = setTimeout(() => { el('runPill').hidden = true; }, 2000);
+  }
+  function fail(r){                                       // r: Messages.error(): stays, with a ×
+    stop(); show('err'); el('ringPct').textContent = '!'; el('pillLine').textContent = r.text; el('pillLine').title = r.original; el('pillSub').textContent = '';
+  }
+  function init(){ el('pillX').onclick = () => { el('runPill').hidden = true; }; el('ringArc').style.strokeDasharray = C; }
+  return { start, set, done, fail, init, running: () => !!(tick && !el('runPill').hidden && el('runPill').className !== 'done' && el('runPill').className !== 'err') };
+})();
+let running = false;
 async function runSim(){
-  if(!currentAoiGeom){ setStatus('select an AOI first'); return; }
+  if(!currentAoiGeom){ setStatus('Choose stands or draw an area first'); return; }
   plan.cycles=+el('pCycles').value; plan.period=+el('pPeriod').value;
-  const pe = PanUI.preflight(plan); if(pe){ setStatus(pe); return; }
-  setStatus(`running ${PanUI.engineLabel()} simulation…`);
+  const block = runBlock(); if(block){ setStatus(block.text); updateRunLine(); return; }
+  setStatus(`running ${PanUI.engineLabel()}…`);
   PanUI.showWarnings(null);
-  el('runSim').disabled=true;
-  el('simprog').style.display='block'; el('simprogbar').style.width='4%'; el('simprogtxt').textContent='starting…';
+  running = true; el('runSim').disabled=true; Progress.start();
+  const units = isStandSrc() ? (aoiStandIds.every(id => id != null) ? 'stands' : 'stands and areas') : 'areas';
   let asking=false, heard=Date.now();                         // one question at a time; a run that stops answering is said
   const poll=setInterval(async()=>{
-    if(asking){ if(Date.now()-heard>20000) el('simprogtxt').textContent='the simulation has not answered for '+Math.round((Date.now()-heard)/1000)+' s: if this stays, reload the page'; return; }
+    if(asking){ if(Date.now()-heard>20000) Progress.set(null, 'The run has not answered for '+Math.round((Date.now()-heard)/1000)+' s', 'if this stays, reload the page'); return; }
     asking=true;
     try{
       const p=await fetch('/api/simprogress').then(r=>r.json()); heard=Date.now();
-      if(p && p.total>0){
-        const pct=Math.min(100,Math.max(4,Math.round(100*p.done/p.total))), w=p.wait;      // wait: what the oldest polygon under way has waited for, once long
-        el('simprogbar').style.width=pct+'%';
-        el('simprogtxt').textContent = (p.done===0 ? (streamed() ? 'reading the trees and running the engine in this browser…' : `${p.total} plots — first run is compiling FVS…`)
-                                                   : `${p.done} / ${p.total} ${streamed() ? 'polygons' : 'plots'}`)
-          + (w ? ` — waiting ${w.s} s ${w.what==='engine' ? 'for the engine on' : 'for the data of'} ${w.stand<0 ? 'patch '+(-w.stand) : 'stand '+w.stand}` : '');
-      }
+      const w = p && p.wait, waits = w ? `waiting ${w.s} s ${w.what==='engine' ? 'for the engine on' : 'for the data of'} ${w.stand<0 ? 'area '+(-w.stand) : 'stand '+w.stand}` : '';
+      if(p && p.units_total>0){                               // the server, stand by stand: the stands done, and the steps of the one under way
+        const f = p.total>0 ? Math.min(1, p.done/p.total) : 0;
+        Progress.set(100*(p.units_done+f)/p.units_total, `${fmt(Math.min(p.units_done+1, p.units_total))} of ${fmt(p.units_total)} ${units}`, waits);
+      } else if(p && p.total>1){
+        Progress.set(100*p.done/p.total, streamed() ? `${fmt(p.done)} of ${fmt(p.total)} ${units} done` : (p.done===0 && PanUI.engineLabel()==='FVSjl' ? 'Preparing FVSjl (the first run compiles it)…' : `${fmt(p.done)} of ${fmt(p.total)} steps`), waits);
+      } else if(p && p.total===1 && streamed()) Progress.set(null, 'Reading the trees and running the engine in this browser…', waits);
     }catch(_){} finally { asking=false; }
   }, 400);
   try{
@@ -774,12 +832,13 @@ async function runSim(){
       if((!res.ok||d.error) && attempt===0 && await PanUI.recoverFromError(d.error)) continue;   // stale params_id -> re-upload once
       break;
     }
-    if(!res.ok||d.error){ setStatus('simulate error: '+(d.error||res.status)); return; }
+    if(!res.ok||d.error){ Progress.fail(setError('simulate error', d.error||res.status)); return; }
     plan.period=d.period||plan.period;
     // store as a scenario (update the active one if re-running it, else append)
     const updating = activeIdx>=0 && activeIdx<scenarios.length;
     if(!updating && scenarios.length>=MAX_SCENARIOS){          // DD9 soft cap
-      setStatus(`scenario limit is ${MAX_SCENARIOS} — delete one to add another (or re-run to overwrite the active scenario)`);
+      const m = `At most ${MAX_SCENARIOS} scenarios: delete one to add another (or run the active one again to replace it)`;
+      setStatus(m); Progress.fail({text: m, original: m});
       return;
     }
     const nm = el('scenName').value.trim() || `Scenario ${++scenSeq}`;
@@ -789,9 +848,31 @@ async function runSim(){
     else { scenarios.push(scen); activeIdx=scenarios.length-1; }
     el('scenName').value = nm;
     lastSim=d; drawSimChart(); setupSlider(d); renderScenarioChips(); PanUI.refreshLabels();
-    PanUI.statusWithWarnings(`“${nm}” (${PanUI.engineLabel(scen.engine)}): ${d.stands?fmt(d.nstands)+' stands · ':''}${fmt(d.nplots_sim)} of ${fmt(d.nplots_aoi)} plots · ${d.ncycles} cycles${d.capped?' (largest '+d.nplots_sim+' run)':''}`, d);
-  }catch(err){ setStatus('simulate error: '+err.message); }
-  finally{ clearInterval(poll); el('runSim').disabled=false; el('simprog').style.display='none'; }
+    const ac = d.sim_acres != null ? d.sim_acres : d.acres;
+    PanUI.statusWithWarnings(`“${nm}” (${PanUI.engineLabel(scen.engine)}): ${d.stands?plural(d.nstands, 'stand')+' · ':''}${fmt(ac)}${d.acres > ac ? ' of '+fmt(d.acres) : ''} acres simulated · ${plan.cycles} periods${d.capped?' (the largest part of the area only)':''}`, d);
+    Progress.done(`Done: “${nm}”`);
+  }catch(err){ Progress.fail(setError('simulate error', err)); }
+  finally{ clearInterval(poll); running = false; updateRunLine(); }
+}
+
+/* The run line (A4): beside Run, what a run will do, or why it cannot start. runBlock -> null | { text, fix: [{ label, act }] } */
+function runBlock(){
+  if(!currentAoiGeom) return { text: 'Choose stands or draw an area first (step 1).', fix: [] };
+  if(!aoiOk) return { text: 'Reading the area…', fix: [] };
+  const pe = PanUI.preflight(plan); if(pe) return { text: pe, fix: [] };
+  return null;
+}
+function updateRunLine(){
+  const host = el('runLine'); if(!host) return;
+  const block = runBlock();
+  el('runSim').disabled = running || !!block;
+  if(block){ host.className = 'runline bad'; host.innerHTML = `<span>⚠ ${PanUI.esc(block.text)}</span>` + (block.fix || []).map((f, k) => ` <button class="mini" data-fix="${k}">${PanUI.esc(f.label)}</button>`).join('');
+    host.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => block.fix[+b.dataset.fix].act()); return; }
+  const nr = aoiParts.filter(g => aoiRiparian.has(g)).length, cy = +el('pCycles').value || plan.cycles, pr = +el('pPeriod').value || plan.period;
+  const acts = plan.actions.length ? plural(plan.actions.length, 'action') : 'grow only';
+  host.className = 'runline';
+  host.textContent = [aoiCountText() + (nr ? ` (${nr} streamside: not cut)` : ''), lastAoi ? `${fmt(lastAoi.acres)} acres` : '', PanUI.engineLabel(),
+    `${plural(cy, 'period')} of ${plural(pr, 'year')}, to ${new Date().getFullYear() + cy * pr}`, acts].filter(Boolean).join(' · ');
 }
 
 /* time slider — recolor the AOI's pixels to the projected state at each cycle */
@@ -834,12 +915,12 @@ function updateLeftForCycle(){
   const when = simCycle===0 ? 'now' : '+'+simCycle*(lastSim.period||plan.period)+'yr';
   if(el('cycleBadge')) el('cycleBadge').textContent = 'projected · '+when;
   const cards=[
-    ['When', when, 'cyc '+simCycle],
+    ['When', when, 'period '+simCycle],
     ['Basal area', fmt(c.ba_ac,1), 'ft²/ac'],
     ['Live carbon', fmt(c.carbon_total), 'tons AG'],
     ['Live volume'+PanUI.approx(lastSim.engine), fmt(c.volume), 'ft³'],
     ['Removed vol'+PanUI.approx(lastSim.engine), fmt(c.removed_volume), 'ft³'],
-    ['Plots', fmt(lastSim.nplots_sim), 'simulated'],
+    ['Area simulated', fmt(lastSim.sim_acres != null ? lastSim.sim_acres : lastSim.acres), 'acres'],
   ];
   el('cards').innerHTML = cards.map(([k,v,u])=>
     `<div class="card"><div class="k">${k}</div><div class="v">${v}</div><div class="u">${u}</div></div>`).join('');
@@ -927,7 +1008,7 @@ function drawSimChart(){
 }
 
 function onAoiReady(cells){
-  el('runSim').disabled = false;
+  aoiOk = true; updateRunLine();
   el('landscapeGrp').hidden = PanUI.isPan();      // PPE budget is FVS-only
   el('planDet').open = true;
   el('planSub').textContent = isStandSrc() ? `${aoiParts.length} polygon${aoiParts.length===1?'':'s'}, each simulated on its own` : 'ready — add actions and run';
@@ -1000,11 +1081,11 @@ function compareTableHTML(){
       <td>${fmt(L.carbon_total)} ${d('carbon_total')}</td>
       <td>${fmt(L.volume)} ${d('volume')}</td>
       <td>${fmt(totRem(s.result))}</td>
-      <td>${fmt(s.result.nplots_sim)}</td></tr>`;
+      <td>${fmt(s.result.sim_acres != null ? s.result.sim_acres : s.result.acres)}</td></tr>`;
   }).join('');
   return `<table style="width:100%;border-collapse:collapse;font-size:12px">
     <tr style="color:var(--muted);text-align:left"><th>Scenario</th><th>Final BA</th><th>Final carbon (t)</th>
-      <th>Final volume (ft³)</th><th>Σ removed (ft³)</th><th>Plots</th></tr>${rows}</table>
+      <th>Final volume (ft³)</th><th>Σ removed (ft³)</th><th>Area simulated (acres)</th></tr>${rows}</table>
     ${cmpS().length > 1 ? '<div class="hint" style="margin-top:6px">Deltas in parentheses are vs the first scenario (baseline), at the final projected cycle.</div>' : ''}`;
 }
 // which metrics have any non-zero data across scenarios (skip all-zero charts, e.g.
@@ -1027,4 +1108,4 @@ function renderCompare(){
      <div style="margin-top:14px">${compareTableHTML()}</div>`;
 }
 
-(window.FE_READY || Promise.resolve()).then(boot).catch(err => { console.error(err); try { status.textContent = 'startup error: ' + err.message; } catch(_){} });
+(window.FE_READY || Promise.resolve()).then(boot).catch(err => { console.error(err); try { setError('startup error', err); } catch(_){} });

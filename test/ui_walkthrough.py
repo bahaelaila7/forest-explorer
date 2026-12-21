@@ -74,7 +74,7 @@ with sync_playwright() as p:
 
     # ---- 3. AOI
     pg.set_input_files("#file", files=[{"name": "small.geojson", "mimeType": "application/geo+json", "buffer": AOI}])
-    pg.wait_for_function("document.getElementById('status').textContent.includes('plots') && !document.getElementById('status').textContent.includes('resolving')", timeout=120000)
+    pg.wait_for_function("document.getElementById('status').textContent.includes('acres of forest') && !document.getElementById('status').textContent.includes('reading')", timeout=120000)
     pg.wait_for_timeout(4000); shot(pg, "02_aoi")
     check("AOI: plan panel opened, summary + chart groups shown, projection column still hidden",
           pg.evaluate("document.getElementById('planDet').open") and vis("#statsGrp") and vis("#chartGrp") and not vis("#planR"), pg.inner_text("#status")[:80])

@@ -232,7 +232,8 @@ const ReportUI = (() => {
       : (s.veg === 'stands-mixed') ? `vegetation: ${s.vegName || 'the data source'}; stands and drawn patches together, each polygon simulated on its own (a stand of that source with its own stand table, any other polygon read from the source)`
       : (s.veg === 'stands' || (s.result && s.result.stands)) ? `vegetation: delineated stands read from ${s.vegName || 'the data source'}, simulated per stand` : `vegetation: ${s.vegName || 'TreeMap 2022 pixels'}`;
     return `<h2>${scenarios.length === 1 ? 'Scenario' : 'Scenarios'}</h2><ol class="scenarios">` + scenarios.map((s, i) => {
-      const warnings = (s.result && s.result.warnings && s.result.warnings.length) ? `<div class="muted">warnings: ${s.result.warnings.map(esc).join('; ')}</div>` : '';
+      const g = Messages.group((s.result && s.result.warnings) || []), say = (h, l) => l.length ? `<div class="muted">${h}: ${l.map(r => esc(r.text)).join(' ')}</div>` : '';     // the run's messages in plain words (messages.js)
+      const warnings = say('Not done as asked', g.problem) + say('Data filled in', g.data) + say('How this run was made', g.method);
       return `<li><b style="color:${scenColor(i)}">${esc(s.name)}</b> — ${esc(planSummary(s.plan))} · ${s.plan.cycles} × ${s.plan.period} yr
         <div class="muted">${esc(vegetation(s))} · ${esc(PanUI.scenMeta(s))}</div>${warnings}</li>`; }).join('') + '</ol>';
   }

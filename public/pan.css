@@ -11,8 +11,12 @@
 .panmsg{margin-top:6px;font-size:12px}
 .panmsg.err{color:#f87171} .panmsg.warn{color:var(--warn)} .panmsg.ok{color:var(--accent)}
 .panmsg button{margin-left:8px}
-.simwarn{margin-top:8px;font-size:12px;color:var(--warn);border:1px solid var(--warn);border-radius:8px;padding:6px 10px}
-.simwarn ul{margin:4px 0 0 16px;padding:0}
+/* "About this run" (pan.js showWarnings, messages.js): what was not done as asked first, the rest folded */
+.simwarn{margin-top:8px;font-size:12px;color:var(--ink);border:1px solid var(--warn);border-radius:8px;padding:6px 10px;line-height:1.45}
+.simwarn.ok{border-color:var(--line)}
+.simwarn ul{margin:4px 0 0 16px;padding:0} .simwarn li{margin:2px 0}
+.simwarn .wprob{margin-top:4px;color:var(--warn)} .simwarn .whead{font-weight:600} .simwarn .wnone{color:var(--muted);margin-top:2px}
+.simwarn details.wsec{margin-top:4px;color:var(--muted)} .simwarn details.wsec summary{cursor:pointer}
 .act.harvest{border-left-color:#f472b6}
 .act .tag.harvest{color:#f472b6}
 .act.harvest.invalid{border-color:#f87171}

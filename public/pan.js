@@ -120,13 +120,13 @@ const PanUI = (() => {
        · ${p.n_ecos != null ? esc(p.n_ecos) : '?'} ecoregions${p.region ? ' · region ' + esc(regionText(p.region)) : ''}</span>
        ${p.description ? `<div class="dim">${esc(p.description)}</div>` : ''}
        ${(p.species || []).length ? `<details><summary>species (${p.species.length})</summary><div>${p.species.map(esc).join(', ')}</div></details>` : ''}
-       ${warn.length ? `<details open><summary style="color:var(--warn)">${warn.length} warning${warn.length === 1 ? '' : 's'}</summary><ul>${warn.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
+       ${warn.length ? `<details open><summary style="color:var(--warn)">${warn.length} note${warn.length === 1 ? '' : 's'} on this file</summary><ul>${warn.map(w => li(Messages.read(w))).join('')}</ul></details>` : ''}`;
   }
 
-  function panMsg(kind, text, btn) {
+  function panMsg(kind, text, btn, original) {            // original: an error's own words, kept in the tooltip
     const m = el('panMsg');
     m.className = 'panmsg ' + (kind || '');
-    m.textContent = text || '';
+    m.textContent = text || ''; m.title = original || '';
     if (btn) {
       const b = document.createElement('button'); b.className = 'mini'; b.textContent = btn.text; b.onclick = btn.fn;
       m.appendChild(b);
@@ -156,7 +156,7 @@ const PanUI = (() => {
     panMsg('', 'uploading parameter set…');
     let info;
     try { info = await postYaml(text); }
-    catch (err) { panMsg('err', 'Parameter file rejected: ' + err.message); setStatus('parameter file rejected: ' + err.message); return; }
+    catch (err) { const e = Messages.error(err.message, 'parameter file'); panMsg('err', 'The parameter file was not taken. ' + e.text, null, e.original); setStatus('The parameter file was not taken: see the plan panel'); return; }
     if (info.plugin !== plugin()) {
       PAN.pending = info;
       const target = PAN.engines.find(e => e.plugin === info.plugin && e.enabled);
@@ -185,7 +185,7 @@ const PanUI = (() => {
       if (announce) panMsg('ok', `Using the default ${pl} parameter set.`);
     } catch (err) {
       if (plugin() === pl) { PAN.paramsByPlugin[pl] = { isDefault: true, name: 'default (unavailable)', plugin: pl, warnings: [err.message] }; renderParamsInfo(); }
-      panMsg('err', 'Could not load default parameters: ' + err.message);
+      const e = Messages.error(err.message, 'default parameters'); panMsg('err', 'The default parameter set could not be loaded. ' + e.text, null, e.original);
     }
   }
 
@@ -211,7 +211,7 @@ const PanUI = (() => {
       const r = await fetch('/api/pan/sample?file=' + encodeURIComponent(file));
       if (!r.ok) throw new Error('HTTP ' + r.status);
       submitYaml(await r.text());
-    } catch (err) { panMsg('err', 'Could not fetch sample: ' + err.message); }
+    } catch (err) { const e = Messages.error(err.message, 'sample'); panMsg('err', 'The sample could not be loaded. ' + e.text, null, e.original); }
   }
 
   // species suggestions
@@ -517,19 +517,24 @@ const PanUI = (() => {
     RxUI.bind(host, plan, renderActions);
   }
 
-  /* ---------------- warnings / status ---------------- */
+  /* ---------------- the messages of a run: "About this run" (messages.js reads them into plain words) ---------------- */
+  const li = r => `<li title="${esc(r.original)}">${esc(r.text)}</li>`;
   function showWarnings(d) {
     showBau(d);
     const box = el('simWarn'), w = (d && d.warnings) || [];
     if (!w.length) { box.hidden = true; box.innerHTML = ''; return; }
     box.hidden = false;
-    const det = (d && d.warning_details) || [];
-    box.innerHTML = `<b>${w.length} warning${w.length === 1 ? '' : 's'} from the engine</b><ul>${w.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` +
-      (det.length ? `<details><summary>per-stand details (${det.length})</summary><ul>${det.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '');
+    const g = Messages.group(w), det = (d && d.warning_details) || [];
+    const part = (list, head, open) => list.length ? `<details class="wsec"${open ? ' open' : ''}><summary>${head} (${list.length})</summary><ul>${list.map(li).join('')}</ul></details>` : '';
+    box.classList.toggle('ok', !g.problem.length);
+    box.innerHTML = `<b>About this run</b>` +
+      (g.problem.length ? `<div class="wprob"><div class="whead">Not done as asked</div><ul>${g.problem.map(li).join('')}</ul></div>` : '<div class="wnone">Everything asked was done.</div>') +
+      part(g.data, 'Data filled in', false) + part(g.method, 'How this run was made', false) +
+      (det.length ? `<details class="wsec"><summary>Stand by stand (${det.length})</summary><ul>${det.map(x => li(Messages.read(x))).join('')}</ul></details>` : '');
   }
   function statusWithWarnings(msg, d) {
-    const w = (d && d.warnings) || [];
-    setStatus(msg + (w.length ? ` — ⚠ ${w.length} warning${w.length === 1 ? '' : 's'}: ${w[0]}${w.length > 1 ? ' …' : ''}` : ''));
+    const np = Messages.group((d && d.warnings) || []).problem.length;      // the status line counts what was not done as asked; the rest is in "About this run"
+    setStatus(msg + (np ? ` — ⚠ ${np} thing${np === 1 ? '' : 's'} not done as asked: see "About this run"` : ''));
     showWarnings(d);
   }
 
