@@ -133,6 +133,17 @@
   /* the run line: Run, and what a run will do or why it cannot start, kept in view at the top of the plan */
   .runbar{position:sticky;top:-12px;z-index:3;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--panel);margin:-12px -16px 10px;padding:10px 16px;border-bottom:1px solid var(--line)}
   .runline{font-size:12px;color:var(--muted);flex:1;min-width:200px} .runline.bad{color:var(--warn)} .runline button{margin-left:6px}
+  /* the map's own controls (app.js mapControls): background, one legend; the stands line (stands.js) */
+  .mapctl{background:rgba(10,16,13,.88);border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:12px}
+  .mapctl select{background:transparent;color:var(--ink);border:none;padding:5px 6px;font-size:12px;max-width:190px}
+  .maplegend{padding:6px 9px;max-width:270px;max-height:46vh;overflow:auto}
+  .maplegend .lg-t{display:flex;justify-content:space-between;cursor:pointer;color:var(--muted);font-size:11px;user-select:none}
+  .maplegend .lg-s{margin-top:5px} .maplegend .lg-h{font-weight:600;font-size:11px;margin-bottom:2px}
+  .maplegend .lg-ramp{height:8px;border-radius:3px} .maplegend .lg-lh{display:flex;justify-content:space-between;font:10px var(--mono);color:var(--muted)}
+  .maplegend .lg-keys{line-height:1.5;font-size:11px} .maplegend .lg-line{color:var(--muted);font-size:11px;border-top:1px solid var(--line);padding-top:4px}
+  .stkey i.rip, i.rip{display:inline-block;width:14px;height:0;border-top:2px dashed #26c6da;vertical-align:middle;margin-right:4px;background:none!important}
+  .stline{font-size:12px;margin:2px 0 8px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;color:var(--ink)}
+  @media(max-width:760px){.maplegend{max-width:190px}}
   .addact{max-width:150px} .nw{outline:1px dashed var(--warn)} .nwtag{font-size:10px;color:var(--warn);border:1px solid var(--warn);border-radius:8px;padding:0 5px;margin:0 3px;cursor:help;white-space:nowrap}
   .flash{box-shadow:0 0 0 2px var(--accent)} .dim{color:var(--muted);font-size:11px}
   #status.err{color:#fca5a5}   /* (clicks still pass to the map under it: the original text is in its title and in the console) */

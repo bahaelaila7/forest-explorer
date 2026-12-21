@@ -28,6 +28,14 @@ const BASEMAPS = {
 };
 let curBasemap = 'satellite';
 
+/* What the page keeps of a visit, to start the next one where the user was (docs/USABILITY.md C5): the stands' county and colouring (stands.js),
+   the background, the data source and the map's view. One key; a page that cannot store simply starts as new. */
+const FEUI = {
+  KEY: 'feUI',
+  get(){ try { return JSON.parse(localStorage.getItem(this.KEY)) || {}; } catch(_) { return {}; } },
+  set(o){ try { localStorage.setItem(this.KEY, JSON.stringify({ ...this.get(), ...o })); } catch(_) { /* not kept */ } },
+};
+
 const el = id => document.getElementById(id);
 const status = el('status');
 const fmt = (n, d=0) => Number(n).toLocaleString(undefined,{maximumFractionDigits:d});
@@ -42,7 +50,8 @@ const RASTER_SRC = 'treemap';
 /* the streamed version (data.json, stream/register.js): maps and summaries from a static host, answered by the service worker (sw.js) */
 const streamed = () => (window.FE_DATA || {}).mode === 'stream', NO_ENGINE = 'maps and summaries only: no simulation here'; let RUNS = true;
 async function boot() {
-  const meta = await fetch('/api/meta').then(r=>r.json()); if (meta.error) throw new Error(meta.error); if(meta.max_stands > 0) MAX_UNITS = meta.max_stands;
+  const meta = await fetch('/api/meta').then(r=>r.json()); if (meta.error) throw new Error(meta.error); window.FE_META = meta;
+  const ui = FEUI.get(); if (BASEMAPS[ui.basemap]) { curBasemap = ui.basemap; el('basemap').value = ui.basemap; } if(meta.max_stands > 0) MAX_UNITS = meta.max_stands;
   const list = await fetch('/api/attrs').then(r=>r.json());
   list.forEach(a => attrs[a.name] = a);
   curAttr = meta.default_attr;
@@ -114,8 +123,12 @@ async function boot() {
   map.boxZoom.disable();      // shift-drag box zoom swallows every shift-click (the library suppresses the click): shift-click selects stands instead
   map.on('error', e => { console.error('map error', e && e.error); setError('map error', (e&&e.error&&e.error.message)||'see the console'); });
   map.on('load', () => {
-    map.fitBounds([[meta.bounds.west,meta.bounds.south],[meta.bounds.east,meta.bounds.north]],
+    if (ui.view && isFinite(ui.view.lng) && isFinite(ui.view.lat) && isFinite(ui.view.zoom)) map.jumpTo({ center: [ui.view.lng, ui.view.lat], zoom: ui.view.zoom });      // where the user was (C5)
+    else map.fitBounds([[meta.bounds.west,meta.bounds.south],[meta.bounds.east,meta.bounds.north]],
                   {padding:20, duration:0});
+    if (ui.source && SOURCES.some(s => s.id === ui.source) && !streamed()) { el('source').value = ui.source; setDataSource(ui.source, true); }
+    let viewT = null; map.on('moveend', () => { clearTimeout(viewT); viewT = setTimeout(() => { const c = map.getCenter(); FEUI.set({ view: { lng: +c.lng.toFixed(5), lat: +c.lat.toFixed(5), zoom: +map.getZoom().toFixed(2) } }); }, 400); });
+    mapControls();
     setAttrVisible(attrVisible());     // sync: off by default -> no whole-map tiles fetched
     updateLegend();
     setStatus((meta.nplots_total ? `${fmt(meta.nplots_total)} plots · ` : '') + 'draw or upload an AOI to compute stats');
@@ -181,7 +194,7 @@ async function boot() {
 }
 
 function setBasemap(key){
-  curBasemap = key;
+  curBasemap = key; FEUI.set({ basemap: key }); if (el('mapBg')) el('mapBg').value = key;
   const b = BASEMAPS[key];
   if (map.getLayer('base')) map.removeLayer('base');
   if (map.getSource('base')) map.removeSource('base');
@@ -210,10 +223,10 @@ function updateBare(layer = true){                              // layer false: 
 }
 const REASON_COLORS = {1:'#4d4d4d', 2:'#f48fb1', 3:'#c2185b', 4:'#dce775', 5:'#fdd835', 6:'#8d6e63', 7:'#bdbdbd', 8:'#7e57c2', 9:'#00bcd4', 10:'#ff7043'};    // as the server's REASON_RGBA
 const offerAttrs = info => { [...el('attr').options].forEach(o => { o.disabled = !!info.attrs && !info.attrs.includes(o.value); }); };   // a statistics source holds some attributes only
-function setDataSource(id){
+function setDataSource(id, quiet){                               // quiet: the start (C5), the map's view kept
   const next = (SOURCES[0] && id === SOURCES[0].id) ? '' : id;
   if (next === dataSource) return;
-  dataSource = next; const info = sourceInfo();
+  dataSource = next; const info = sourceInfo(); FEUI.set({ source: id });
   if (typeof clearScenarios === 'function') clearScenarios();
   offerAttrs(info);
   if (info.attrs && !info.attrs.includes(curAttr)) { curAttr = info.attrs.includes('balive') ? 'balive' : info.attrs[0]; el('attr').value = curAttr; if (attrs[curAttr]) updateLegend(); }
@@ -223,7 +236,7 @@ function setDataSource(id){
     const o = [...el('engine').options].find(x => x.value.startsWith('pan-') && !x.disabled); if (o) PanUI.setEngine(o.value, true);
   }
   el('subline').textContent = [info.detail, !RUNS ? NO_ENGINE : 'engine: ' + (el('engine').selectedOptions[0] ? el('engine').selectedOptions[0].textContent : '')].filter(Boolean).join(' · ');
-  if (info.bounds && !currentAoiGeom) map.fitBounds([[info.bounds.west,info.bounds.south],[info.bounds.east,info.bounds.north]], {padding:30, duration:600});
+  if (info.bounds && !currentAoiGeom && !quiet) map.fitBounds([[info.bounds.west,info.bounds.south],[info.bounds.east,info.bounds.north]], {padding:30, duration:600});
   setStatus('data source: ' + (info.name || id) + (info.pan_only ? ' (Pan engines only)' : ''));
   if (currentAoiGeom) submitAoiUnion();                                              // the polygons stay; their summary and their vegetation are of the new source
 }
@@ -264,6 +277,39 @@ function setAttrVisible(on){
   if(on){ if(!map.getLayer('treemap')) swapTiles();
           else map.setLayoutProperty('treemap','visibility','visible'); }
   else if(map.getLayer('treemap')){ map.removeLayer('treemap'); if(map.getSource(RASTER_SRC)) map.removeSource(RASTER_SRC); }
+}
+/* The map's own controls (docs/USABILITY.md C2, C3): the background at the map's edge (#basemap of the panel stays the one element behind it), and
+   ONE legend of what is coloured now: the source's attribute, the stands' colouring with the streamside outline, a run's result, the land layers. */
+function mapControls(){
+  const bg = document.createElement('div'); bg.className = 'maplibregl-ctrl mapctl';
+  bg.innerHTML = `<select id="mapBg" aria-label="Background of the map" title="Background of the map">${[...el('basemap').options].map(o => `<option value="${o.value}">${o.textContent}</option>`).join('')}</select>`;
+  map.addControl({ onAdd: () => bg, onRemove: () => bg.remove() }, 'top-right');
+  el('mapBg').value = curBasemap;
+  el('mapBg').onchange = e => { el('basemap').value = e.target.value; el('basemap').dispatchEvent(new Event('change')); };
+  const lg = document.createElement('div'); lg.className = 'maplibregl-ctrl mapctl maplegend'; lg.id = 'mapLegend';
+  lg.innerHTML = '<div class="lg-t" id="lgHead" title="Show or hide the legend"><span>Legend</span><span id="lgTog">–</span></div><div id="lgBody"></div>';
+  map.addControl({ onAdd: () => lg, onRemove: () => lg.remove() }, 'top-left');
+  const ui = FEUI.get(), open = ui.legend != null ? ui.legend : window.innerWidth > 760;
+  const setOpen = o => { el('lgBody').hidden = !o; el('lgTog').textContent = o ? '–' : '+'; };
+  setOpen(open); el('lgHead').onclick = () => { const o = el('lgBody').hidden; setOpen(o); FEUI.set({ legend: o }); };
+  let t = null; map.on('styledata', () => { clearTimeout(t); t = setTimeout(updateMapLegend, 120); });
+  document.addEventListener('change', e => { if (/^(showAttr|attr|showSim|simMapMetric|showBare|showConv|showChange|stOn|stColor)$/.test(e.target.id)) setTimeout(updateMapLegend, 50); });
+  updateMapLegend();
+}
+function updateMapLegend(){
+  const host = el('lgBody'); if (!host) return;
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])), parts = [];
+  const ramp = (title, bg, lo, hi) => `<div class="lg-s"><div class="lg-h">${esc(title)}</div><div class="lg-ramp" style="background:${bg}"></div><div class="lg-lh"><span>${esc(lo)}</span><span>${esc(hi)}</span></div></div>`;
+  if (attrVisible() && map.getLayer('treemap') && attrs[curAttr]) { const a = attrs[curAttr]; parts.push(ramp(`${a.label}${a.units ? ' (' + a.units + ')' : ''} · ${sourceInfo().name || ''}`, CMAP_CSS[a.cmap] || CMAP_CSS.viridis, fmt(a.lo), fmt(a.hi))); }
+  if (map.getLayer('bareland')) parts.push(`<div class="lg-s"><span class="stkey"><i style="background:${el('bareKey').style.background}"></i>bare forest land (cleared, not converted)</span></div>`);
+  if (map.getLayer('convland')) parts.push(`<div class="lg-s"><span class="stkey"><i style="background:${el('convKey').style.background}"></i>converted ground (not forest land)</span></div>`);
+  if (map.getLayer('landchange')) parts.push(`<div class="lg-s"><span class="stkey"><i style="background:#00e676"></i>would become forest land</span> <span class="stkey"><i style="background:#ff1744"></i>would leave it</span></div>`);
+  const sim = lastSim && el('showSim').checked && (map.getLayer('simlayer') || map.getLayer('simstands-fill'));
+  if (sim) parts.push(ramp(`Run result: ${(el('simMapMetric').selectedOptions[0] || {}).textContent || ''} · ${el('simTime').textContent}`, el('simLegbar').style.background, el('simLegLo').textContent, el('simLegHi').textContent));
+  if (typeof StandsUI !== 'undefined' && StandsUI.on && StandsUI.on() && !sim) parts.push(`<div class="lg-s"><div class="lg-h">Stands: ${esc(StandsUI.colorLabel())}</div><div class="lg-keys">${StandsUI.legendHTML()}</div>
+      <span class="stkey"><i class="rip"></i>streamside (riparian) stand: dashed outline</span></div>`);
+  if (typeof StandsUI !== 'undefined' && StandsUI.lineText) parts.push(`<div class="lg-s lg-line">${esc(StandsUI.lineText())}</div>`);
+  host.innerHTML = parts.length > (typeof StandsUI !== 'undefined' ? 1 : 0) ? parts.join('') : '<div class="lg-s">Nothing is coloured on the map: turn on a layer under the map display.</div>' + parts.join('');
 }
 function updateLegend(){
   const a = attrs[curAttr];

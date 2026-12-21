@@ -1056,7 +1056,8 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
                                        attrs = a.units === nothing ? nothing : sort([k for (k, v) in ATTRS if uppercase(String(v.field)) in a.units.attr_names]),      # the display attributes a statistics source holds
                                        bounds = a.info.bounds, year = a.info.year, land = a.land === nothing ? nothing : get(a.info, :land, nothing),
                                        land_change = _land_change(a) !== nothing) for a in sort(collect(values(APPS)); by = a -> a.id)]),
-           engines = ENGINES, pan = PanEngine.pan_status())
+           engines = ENGINES, pan = PanEngine.pan_status(),
+           stand_map = isfile(joinpath(COUNTY_STANDS_DIR[], "index.json")) ? basename(rstrip(COUNTY_STANDS_DIR[], ['/', '\\'])) : nothing)     # the folder's name, for the page's stands line (no stand map: nothing, and the page says what to set)
     end
 
     # AOI: JSON body {"geometry": <geojson geometry>} (drawn), or raw file upload

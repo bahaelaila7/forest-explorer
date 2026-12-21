@@ -55,6 +55,7 @@ def serve(route):
         if name not in ('index.json', 'counties_outline.geojson') or not os.path.isfile(file): return route.fulfill(status=404, body='{}')      # the counties one at a time (no tiles here)
         return route.fulfill(status=200, content_type='application/json', body=open(file, 'rb').read())
     if path == '/api/simulate': SIMS.append(json.loads(route.request.post_data or '{}'))
+    if path.startswith('/tiles/') or path.startswith('/landtiles/'): return route.fulfill(status=200, content_type='image/png', body=TILE)      # the source's layer: a grey tile
     if path.startswith('/api/') or path.startswith('/tiles/') or path.startswith('/landtiles/') or path.startswith('/proto/') or path == '/landat': return route.abort()
     file = os.path.join(PUBLIC, 'index.html' if path in ('', '/') else path.lstrip('/'))
     if not os.path.isfile(file): return route.fulfill(status=404, body='not found')
@@ -77,6 +78,14 @@ with sync_playwright() as p:
     shot(pg, '01_start')
     check('start: the run line says what to do first, Run is off', pg.evaluate("document.getElementById('runSim').disabled") and 'Choose stands' in pg.text_content('#runLine'), [pg.text_content('#runLine'), pg.evaluate("document.getElementById('runSim').disabled")])
     check('start: no progress pill, no bar under the plan', pg.evaluate("document.getElementById('runPill').hidden && !document.getElementById('simprog')"))
+    pg.wait_for_function("map.getLayer('stands-fill')", timeout=30000); time.sleep(1.0)
+    st0 = pg.evaluate("[document.getElementById('stOn').checked, document.getElementById('stArea').value, document.getElementById('stLine').textContent]")
+    check('C5: a server with a county stand map starts with the stands on, at the first county', st0[0] and st0[1] == 'county:12001', st0)
+    check('C1: the stands line: the stand map, the county, the stands, the streamside ones', re.search(r'^(Stand map: .+|Stands) · Made 12001 County, FL · 120 stands · 12 streamside$', st0[2]) is not None, st0[2])
+    lg = pg.text_content('#mapLegend')
+    check('C3: one legend on the map: the stands\' colouring, the streamside outline, the stands line', 'Stands: status' in lg and 'streamside (riparian) stand: dashed outline' in lg and '120 stands' in lg, lg)
+    check('C3: the streamside stands carry a dashed outline layer', pg.evaluate("!!map.getLayer('stands-rip') && JSON.stringify(map.getPaintProperty('stands-rip', 'line-dasharray'))") == '[2,1.5]')
+    shot(pg, '08_start_stands_legend')
 
     # ---- stands chosen: the age card, the status line, the run line ----
     pg.evaluate("document.getElementById('accLayers').open = true; null")
@@ -159,6 +168,45 @@ with sync_playwright() as p:
     saved = json.load(open(dl.value.path()))
     check('B3: a saved plan is engine-neutral: the one cutting action, format 2', saved.get('format') == 2 and saved['actions'][0]['kind'] == 'harvest' and 'engine' not in saved, saved)
     pg.select_option('#engine', 'pan-hbad4p'); time.sleep(0.4)
+
+    # ---- C: the map ----
+    pg.select_option('#mapBg', 'osm'); time.sleep(0.6)
+    check('C2: the background on the map sets the panel\'s #basemap', pg.evaluate("[document.getElementById('basemap').value, curBasemap]") == ['osm', 'osm'])
+    pg.evaluate("document.getElementById('showAttr').checked = true; document.getElementById('showAttr').dispatchEvent(new Event('change', {bubbles: true}))"); time.sleep(0.8)
+    lg = pg.text_content('#mapLegend'); check('C3: the attribute shown is in the legend with its units', 'Live carbon (t/ha) · mock source' in lg, lg[:200])
+    pg.evaluate("document.getElementById('showAttr').checked = false; document.getElementById('showAttr').dispatchEvent(new Event('change', {bubbles: true}))"); time.sleep(0.5)
+    # a click beside the stands
+    pg.evaluate("window.scrollTo(0, 0); document.getElementById('map').scrollIntoView({block: 'start'}); InfoUI.setMode('popup'); map.jumpTo({center: [-82.40, 30.07], zoom: 13}); null"); time.sleep(1.5)
+    pt = pg.evaluate("(() => { const r = map.getCanvas().getBoundingClientRect(); for (let y = 60; y < r.height - 60; y += 25) for (let x = 300; x < r.width - 300; x += 25) { if (!map.queryRenderedFeatures([x, y]).some(f => !/^(aoi-|draft-)/.test(f.layer.id))) return [x + r.left, y + r.top]; } return null; })()")
+    if pt:
+        pg.mouse.click(pt[0], pt[1])
+        try: pg.wait_for_function("document.querySelector('.maplibregl-popup') && /The ground here: (?!reading)/.test(document.querySelector('.maplibregl-popup').textContent)", timeout=20000)
+        except Exception: pass
+        txt = pg.text_content('.maplibregl-popup'); shot(pg, '09_no_stand_here')
+        check('C4: a click on no stand says why, with the ground at the point', 'No stand here' in txt and 'The ground here:' in txt, txt)
+    else: check('C4: a point beside the stands was found to click', False)
+    pg.evaluate("InfoUI.close()")
+    # the search
+    pg.evaluate("document.getElementById('accLayers').open = true; document.getElementById('stGrp').open = true; document.getElementById('stFind').scrollIntoView({block: 'center'}); null")
+    pg.fill('#stFind', 'made 12003'); time.sleep(0.3)
+    vis = pg.evaluate("[...document.getElementById('stArea').options].filter(o => !o.hidden).map(o => o.value)")
+    check('C6: typing narrows the counties', vis == ['county:12003'], vis)
+    pg.press('#stFind', 'Enter'); pg.wait_for_function("document.getElementById('stArea').value === 'county:12003' && /Made 12003/.test(document.getElementById('stLine').textContent)", timeout=20000)
+    check('C6: Enter takes the first; the stands line follows', True)
+    pg.fill('#stFind', '33.9, -83.1'); pg.press('#stFind', 'Enter'); time.sleep(0.8)
+    c = pg.evaluate("[map.getCenter().lat, map.getCenter().lng]"); check('C6: "33.9, -83.1" moves the map there', abs(c[0] - 33.9) < 1e-3 and abs(c[1] + 83.1) < 1e-3, c)
+    shot(pg, '10_find_point')
+    ui = pg.evaluate("JSON.parse(localStorage.getItem('feUI'))")
+    check('C5: what is kept for the next visit: county, background, view', ui.get('area') == 'county:12003' and ui.get('basemap') == 'osm' and abs(ui['view']['lat'] - 33.9) < 1e-3, ui)
+    pg2 = ctx.new_page(); pg2.on('pageerror', lambda e: errors.append('2: ' + str(e)))
+    pg2.goto(BASE + '/?mock=1'); pg2.wait_for_function("typeof map !== 'undefined' && map.getLayer && map.getLayer('stands-fill')", timeout=180000); time.sleep(2.0)
+    again = pg2.evaluate("[document.getElementById('stArea').value, curBasemap, +map.getCenter().lat.toFixed(3), document.getElementById('stOn').checked]")
+    check('C5: the next visit starts at the county, background and view last seen', again == ['county:12003', 'osm', 33.9, True], again)
+    pg2.close()
+    pg.set_viewport_size({'width': 390, 'height': 844}); time.sleep(1.2); shot(pg, '11_phone')
+    ph = pg.evaluate("(() => { const p = document.getElementById('runPill').getBoundingClientRect(), l = document.getElementById('mapLegend').getBoundingClientRect(); return [l.width <= 200, document.documentElement.scrollWidth <= 400]; })()")
+    check('phone width: the legend stays small, nothing wider than the screen', ph == [True, True], ph)
+    pg.set_viewport_size({'width': 1500, 'height': 950}); time.sleep(0.5)
 
     #@@STAGES@@
 

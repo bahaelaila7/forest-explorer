@@ -136,5 +136,5 @@ const MapTools = (() => {
       });
     });
   }
-  return { init, countyAt, groundText, pins: () => S.pins.map(({ marker, ...p }) => p) };
+  return { init, countyAt, groundText, groundAt, pins: () => S.pins.map(({ marker, ...p }) => p) };
 })();

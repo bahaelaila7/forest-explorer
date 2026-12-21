@@ -54,6 +54,7 @@ def serve(route):
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
     ctx = b.new_context(viewport={'width': 1500, 'height': 950}); ctx.route('**/*', serve)
+    ctx.add_init_script("try { if (!localStorage.getItem('feUI')) localStorage.setItem('feUI', JSON.stringify({ stands: false })); } catch (e) {}")      # these checks begin with the stands off: since 2026-12-21 a page with a county stand map starts with them on (docs/USABILITY.md C5) unless they were turned off
     pg = ctx.new_page(); errors = []
     pg.on('pageerror', lambda e: errors.append(str(e)))
     pg.on('console', lambda m: m.type == 'error' and 'Failed to load resource' not in m.text and 'net::ERR' not in m.text and errors.append(m.text))
