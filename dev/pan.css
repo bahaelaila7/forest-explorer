@@ -95,3 +95,16 @@
 .rxwarn { margin: 4px 0; color: #b45309; }
 .rxtypes { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; }
 .rxtypes label { font-weight: normal; white-space: nowrap; }
+
+/* a species field: a dropdown checklist (pan.js speciesPick) */
+.spdd{display:inline-block}
+.spdd>summary{list-style:none;cursor:pointer;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:4px 22px 4px 7px;font-size:12px;min-width:92px;max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative}
+.spdd>summary::-webkit-details-marker{display:none}
+.spdd>summary::after{content:'▾';position:absolute;right:7px;top:3px;color:var(--muted)}
+.spdd[open]>summary{border-color:var(--accent)}
+.spdd.bad>summary{border-color:#f87171;background:rgba(248,113,113,.12)}
+.spdd-list{position:fixed;z-index:80;min-width:170px;max-width:260px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px;box-shadow:0 6px 24px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:1px}
+.act .spdd-i{display:flex;align-items:center;gap:7px;padding:4px 5px;border-radius:5px;color:var(--ink);font-size:12px;cursor:pointer;white-space:nowrap}
+.act .spdd-i:hover{background:var(--panel2)}
+.act .spdd-i input{padding:0;margin:0}
+.act .spdd-all{border-bottom:1px solid var(--line);border-radius:5px 5px 0 0;padding-bottom:6px;margin-bottom:3px}

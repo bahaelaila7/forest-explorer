@@ -153,7 +153,8 @@ async function boot() {
     center: [(meta.bounds.west+meta.bounds.east)/2, (meta.bounds.south+meta.bounds.north)/2],
     zoom: 3.4
   });
-  map.addControl(new maplibregl.NavigationControl({showCompass:false}), 'top-right');
+  map.addControl(new maplibregl.NavigationControl({showCompass:true, visualizePitch:true}), 'top-right');      // the compass: a click turns the map north up and looks straight down again
+  const north = document.querySelector('.maplibregl-ctrl-compass'); if (north) { north.title = 'North up, seen from straight above'; north.setAttribute('aria-label', north.title); }
   map.boxZoom.disable();      // shift-drag box zoom swallows every shift-click (the library suppresses the click): shift-click selects stands instead
   map.on('error', e => { console.error('map error', e && e.error); setError('map error', (e&&e.error&&e.error.message)||'see the console'); });
   map.on('load', () => {
@@ -757,15 +758,15 @@ function renderResult(d){
     `<div class="card"><div class="k">${k}</div><div class="v">${v}</div><div class="u">${u}</div></div>`).join('');
   el('statsGrp').hidden = false;
   if(el('cycleBadge')) el('cycleBadge').textContent = 'now';
-  drawChart(d.cells); lastAoi = d;
+  drawChart(d.cells, d.acres); lastAoi = d;
   onAoiReady(d.cells);
   setStatus(`${fmt(d.acres)} acres of forest in ${aoiCountText()}`);
 }
 
 
 /* species × DBH stacked bar of basal area (charts.js draws it; the report uses the same function) */
-function drawChart(cells){
-  const svg = el('chart');
+function drawChart(cells, acres){                                // cells: totals over `acres`; drawn per acre (a large area's totals ran off the axis)
+  cells = Charts.perAcre(cells, acres); const svg = el('chart');
   if(!cells || !cells.length){ svg.innerHTML=''; el('chartGrp').hidden=true; return; }
   el('chartGrp').hidden=false;
   const species = Charts.speciesColors([cells]), W = Math.max(280, svg.parentNode.clientWidth || 300);
@@ -862,15 +863,15 @@ function renderActions(){
     else if(a.kind==='harvest') d.innerHTML = PanUI.harvestRow(a,i,plan);
     else {
       d.innerHTML = `<span class="tag plant">Plant</span>${cy(a)}
-        <label>species</label><input list="splist" value="${PanUI.esc(a.species)}" data-i="${i}" data-f="species" style="width:80px" title="the species to plant: one code, or several with commas between">
+        <label>species</label>${PanUI.speciesPick(a.species, `data-i="${i}" data-f="species"`, 'the species to plant', false)}
         <input type="number" class="num" value="${a.tpa}" data-i="${i}" data-f="tpa" title="trees per acre (of each species)">trees/ac
         <label>survive</label><input type="number" class="num" value="${a.survival}" data-i="${i}" data-f="survival" title="the share of the planted trees that survive">%
         <button class="rm" data-rm="${i}" title="remove the action">×</button>`;
     }
     host.appendChild(d);
   });
-  host.querySelectorAll('[data-f]').forEach(inp => inp.onchange = e => {
-    const i=+e.target.dataset.i, f=e.target.dataset.f; let v=e.target.value;
+  host.querySelectorAll('[data-f]').forEach(inp => inp.onchange = () => {      // (inp, not the event's target: a species checklist's change comes from one of its boxes)
+    const i=+inp.dataset.i, f=inp.dataset.f; let v = inp.tagName === 'DETAILS' ? inp.dataset.v : inp.value;
     if(f!=='species') v = +v;
     plan.actions[i][f] = v;
     if(f==='cycle') renderActions(); else { PanUI.markEngine(host); updateRunLine(); }
@@ -882,7 +883,7 @@ function renderActions(){
 /* "+ Add action": the three cuts are one action with other starting values (plan.js Plan.cut) */
 function addAction(k){
   const sp = PanUI.isPan() ? ((PanUI.curParams() && (PanUI.curParams().species || [])[0]) || 'PITA') : 'LP';
-  if(k === 'bau'){ if(plan.actions.some(a => a.kind === 'bau_harvest' || a.kind === 'rx_harvest')){ setStatus('A plan holds one Harvest as usual: it is in the plan already.'); return; }
+  if(k === 'bau'){ if(plan.actions.some(a => a.kind === 'bau_harvest' || a.kind === 'rx_harvest')){ setStatus('A plan holds one Cut as usual: it is in the plan already.'); return; }
     plan.actions.push({ kind: 'bau_harvest', label: 'Business as usual', owner: 'private', reserved: false, level: 'recent', multiplier: 1, replicates: 5 }); }
   else if(k === 'plant') plan.actions.push(Plan.plant(sp));
   else plan.actions.push(Plan.cut(k, sp));
@@ -1092,7 +1093,7 @@ function setupSlider(d){
 function updateLeftForCycle(){
   if(!lastSim || !lastSim.dist) return;
   const c=lastSim.cycles[simCycle]||{}, cells=lastSim.dist[simCycle]||[];
-  drawChart(cells);
+  drawChart(cells, lastSim.sim_acres != null ? lastSim.sim_acres : lastSim.acres);
   const when = simCycle===0 ? 'now' : '+'+simCycle*(lastSim.period||plan.period)+'yr';
   if(el('cycleBadge')) el('cycleBadge').textContent = 'projected · '+when;
   const cards=[

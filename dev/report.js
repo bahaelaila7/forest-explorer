@@ -200,7 +200,7 @@ const ReportUI = (() => {
     const rows = scenarios.map((s, i) => {
       const dist = s.result.dist; if (!dist || !dist.length) return null;
       const last = dist.length - 1, cycles = [...new Set([0, Math.round(last / 2), last])], period = s.result.period || s.plan.period;
-      return { name: s.name, color: scenColor(i), panels: cycles.map(c => ({ when: c === 0 ? 'today' : `+${c * period} yr`, cells: dist[c] })) };
+      return { name: s.name, color: scenColor(i), panels: cycles.map(c => ({ when: c === 0 ? 'today' : `+${c * period} yr`, cells: Charts.perAcre(dist[c], s.result.sim_acres != null ? s.result.sim_acres : s.result.acres) })) };      // (the run's cells are totals over its acres)
     }).filter(Boolean);
     if (!rows.length) return '';
     const lists = rows.flatMap(r => r.panels.map(p => p.cells)), species = Charts.speciesColors(lists), axis = Charts.dbhClasses(lists);
