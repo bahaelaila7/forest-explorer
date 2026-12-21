@@ -215,6 +215,12 @@ with sync_playwright() as p:
     check('phone width: the legend stays small, nothing wider than the screen', ph == [True, True], ph)
     pg.set_viewport_size({'width': 1500, 'height': 950}); time.sleep(0.5)
 
+    # ---- E: what the server found, in "About" ----
+    pg.evaluate("document.getElementById('accAbout').open = true; document.getElementById('accAbout').scrollIntoView(); null"); time.sleep(0.4)
+    ab = pg.text_content('#aboutData')
+    check('E12: "About" shows what the server found, what is missing first in plain words', 'What this server found: 1 of 2' in ab and 'ownership map' in ab and 'an owner class is chosen instead' in ab, ab[:200])
+    shot(pg, '12_about_data')
+
     #@@STAGES@@
 
     seen = pg.evaluate("[...document.querySelectorAll('aside, #planpanel')].map(e => e.innerText).join(' ')")

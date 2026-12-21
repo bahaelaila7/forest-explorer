@@ -23,6 +23,13 @@ HOST=127.0.0.1 ./serve.sh  # this machine only;  HTTPS=0 for plain HTTP;  plain 
 - **Data dir** — honors `$TREEMAP_DATA`, else resolved by `default_datadir()`
   (env → module-relative default). Override: `TREEMAP_DATA=/path ./serve.sh`.
 
+**What the server found.** At the start the log holds one table of every data folder and file the server looks for: found or missing,
+the path, and what is off without it. The same is served as JSON at `/api/health`, and the page's "About" shows it.
+
+**Changing the page without a restart.** `FE_DEV=1 ./serve_pan.sh` (or `./serve.sh`) serves the files of `public/` read anew at every request
+(Oxygen's `dynamicfiles`), so an edited script shows at the next reload. A file added after the start still needs a restart. Off by default: the
+files are then read once, at the start.
+
 ## Layout
 - `src/`      — Julia backend (raster IO, AOI clip, plot resolver, FVSjl adapter, HTTP API)
 - `public/`   — static frontend (MapLibre GL + charts)

@@ -973,6 +973,44 @@ function _add_source!(a, dir, apps = APPS)
     apps[a.id] = a; true
 end
 
+# ---- what the server found (docs/USABILITY.md E12): every data folder and file it looks for, found or not, the path, and what is off without it.
+# Logged at the start as one table and served at /api/health; the page's "About" shows it. The Pan worker's own files are read by the worker:
+# here only whether the path that serve_pan.sh gives it is there ----
+function _data_table()
+    rows = NamedTuple[]
+    add(what, path, without) = push!(rows, (; what, path = String(path), found = !isempty(path) && ispath(path), without))
+    env(v) = get(ENV, v, "")
+    add("TreeMap 2022 (raster, plot table, tree table)", isassigned(APP) ? APP[].datadir : default_datadir(), "nothing: the server does not start without it")
+    for d in raster_source_dirs()
+        add("folder of vegetation sources beside TreeMap", d, "only TreeMap is offered as the vegetation source")
+    end
+    add("county stand map (FE_COUNTY_STANDS)", joinpath(COUNTY_STANDS_DIR[], "index.json"), "no stands layer: only drawn and uploaded areas")
+    add("TreeMap stand tables (FE_TREEMAP_TABLES)", TREEMAP_TABLES[], "HBAD4P cannot start from TreeMap's plots")
+    add("ownership map (FE_OWNER_TIF)", OWNER_TIF[], "Harvest as usual cannot read the owner from the map: an owner class is chosen instead")
+    add("site class map (FE_SITE_TIF)", SITE_TIF[], "the engines take the site class from the nearest inventory plots")
+    add("EPA level-4 ecoregions (ECO_L4_SHP)", ECO_L4_SHP[], "no level-4 ecoregion is read for a place (the Pan engines' climate and region need it)")
+    add("FIA database for FVSjl (FIA_DB)", FiaSim.master_db(), "FVSjl cannot run")
+    add("Pan engines (PAN_REPO, tools/pan_worker.jl)", joinpath(PanEngine.pan_repo(), "tools", "pan_worker.jl"), "only FVSjl runs: the Pan engines are off")
+    add("harvest prescriptions (PAN_RX_RULES)", PanEngine.rx_rules_path(), "Harvest as usual offers the survival model only, not the prescriptions")
+    add("FIA plots to explore (FIA_TRAJ_DB)", FiaTrajectories.db_path(), "the group \"Explore FIA plots\" stays empty")
+    add("samples (parameter sets, areas, bundles)", joinpath(SAMPLES, "index.json"), "no samples are offered")
+    for (v, what, without) in (("PAN_FIA_DB", "FIA records for the Pan engines (PAN_FIA_DB)", "the Pan engines cannot start from inventory plots"),
+                               ("PAN_CLIMATE_DB", "climate for PnET (PAN_CLIMATE_DB)", "PnET runs on its cached climate; climate scenarios are off"),
+                               ("PAN_SOLUS", "SOLUS soils (PAN_SOLUS)", "PnET takes no soil of the place"),
+                               ("PAN_PNET_CLIMATE", "PnET climate by ecoregion (PAN_PNET_CLIMATE)", "PnET's climate by ecoregion is missing"),
+                               ("PAN_SOIL_CSV", "plot soils (PAN_SOIL_CSV)", "the Pan engines take no soil of the plots"),
+                               ("PAN_CO2_CSV", "CO₂ by year (PAN_CO2_CSV)", "PnET takes no CO₂ series"))
+        haskey(ENV, v) ? add(what, env(v), without) : push!(rows, (; what, path = "(not set: the Pan worker's own default)", found = missing, without))
+    end
+    rows
+end
+"The table of _data_table as lines for the log: found / missing, what, the path, what is off without it."
+_data_lines(rows) = join(["$(r.found === missing ? "  ?    " : r.found ? "  found" : "  MISSING") | $(rpad(r.what, 48)) | $(r.path)" * (r.found === true ? "" : "  -> without it: $(r.without)") for r in rows], "\n")
+_health() = (; ok = true, data = [(; r.what, r.path, found = r.found === missing ? nothing : r.found, r.without) for r in _data_table()],
+              pan = PanEngine.pan_status(), dev = _dev_mode())
+"FE_DEV=1: the page's files are read anew at every request (Oxygen dynamicfiles), so a change of the page needs no restart. Off by default."
+_dev_mode() = get(ENV, "FE_DEV", "0") == "1"
+
 function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     APP[] = app
     @info "county stands" folder = COUNTY_STANDS_DIR[] there = isfile(joinpath(COUNTY_STANDS_DIR[], "index.json"))     # which folder this start serves (FE_COUNTY_STANDS)
@@ -1043,6 +1081,10 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
         [(; name = s.name, label = s.label, units = s.units, lo = s.lo, hi = s.hi,
             cmap = _cmap_name(s.cmap))
          for s in sort(collect(values(ATTRS)); by = s -> s.name)]
+    end
+
+    @get "/api/health" function (req)       # what the server found (E12): the same table as the log's at the start
+        _health()
     end
 
     @get "/api/simprogress" function (req)
@@ -1170,8 +1212,13 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
 
     # static frontend. no-cache: the browser asks again on every load (the files carry no validators, so a browser that
     # kept a copy went on running the old front end after an update)
-    staticfiles(PUBLIC, "/"; headers = ["Cache-Control" => "no-cache"])
+    # FE_DEV=1 (docs/USABILITY.md E13): Oxygen's dynamicfiles reads a file at each request (Oxygen 1.11 src/core.jl dynamicfiles: the route calls
+    # file(filepath) per request, where staticfiles reads it once when mounted); the routes are of the files there at the start, so a NEW file
+    # still needs a restart
+    (_dev_mode() ? dynamicfiles : staticfiles)(PUBLIC, "/"; headers = ["Cache-Control" => "no-cache"])
+    _dev_mode() && @info "FE_DEV=1: the page's files are read anew at every request (a new file still needs a restart)"
 
+    @info "what this server found (also at /api/health)\n" * _data_lines(_data_table())
     PanEngine.autostart!()   # warm the Pan worker in the background (PAN_AUTOSTART=0 to disable)
     @info "Forest Growth Explorer serving — press Ctrl-C to stop" host port public = PUBLIC
 

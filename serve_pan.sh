@@ -17,6 +17,9 @@
 # workspace's shared depots when those exist. Missing packages are installed automatically on first start (and again
 # whenever a Manifest.toml changes); SETUP=1 forces it, SETUP=0 skips it.
 # Usage: ./serve_pan.sh   (HOST/PORT/JULIA_NUM_THREADS/PAN_THREADS/WORKSPACE and the variables above override)
+#        FE_DEV=1 ./serve_pan.sh: the page's files (public/) are read anew at every request, so an edited script shows at the next reload
+#        without a restart (a file added after the start still needs one). Off by default. The log's first lines list what data was found
+#        (also at /api/health).
 #        defaults: HOST=0.0.0.0 (the network) and HTTPS=1 (HTTPS on PORT, plain HTTP only on 127.0.0.1:PORT+1; see tls_setup.sh)
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

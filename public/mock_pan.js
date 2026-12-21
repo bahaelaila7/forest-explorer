@@ -197,6 +197,11 @@
       try { return await realFetch(input, init); }
       catch (_) { const pol = bodyJSON(init).policy || {}; return json({ variant: 'SN', nplots: 12, nexcluded: 0, capped: false, cycles: Array.from({ length: pol.cycles || 3 }, (_, i) => ({ elapsed: i * (pol.period || 10), target: 1000, resource: 800 + 60 * i, pct_of_target: 80 + 6 * i, ncut: 3 + i, nstands: 12, hvpart: 0 })) }); }
     }
+    if (path === '/api/health') {                          // what the server found (E12): the server's, else a made table with one file missing
+      try { const r = await realFetch(input, init); if (r.ok) return r; throw new Error('absent'); }
+      catch (_) { return json({ ok: true, data: [{ what: 'TreeMap 2022 (raster, plot table, tree table)', path: '/data/treemap', found: true, without: 'nothing: the server does not start without it' },
+        { what: 'ownership map (FE_OWNER_TIF)', path: '/data/owner_class.tif', found: false, without: 'Harvest as usual cannot read the owner from the map: an owner class is chosen instead' }], pan: { available: true }, dev: false }); }
+    }
     if (path === '/landat') {                              // the ground at a point (the map tools, a click beside the stands)
       try { const r = await realFetch(input, init); if (r.ok) return r; throw new Error('absent'); }
       catch (_) { return json({ class: 3, reason: { name: 'road', last_seen: '2016', why: 'a road of the road map crosses this pixel' } }); }

@@ -128,7 +128,7 @@ async function boot() {
                   {padding:20, duration:0});
     if (ui.source && SOURCES.some(s => s.id === ui.source) && !streamed()) { el('source').value = ui.source; setDataSource(ui.source, true); }
     let viewT = null; map.on('moveend', () => { clearTimeout(viewT); viewT = setTimeout(() => { const c = map.getCenter(); FEUI.set({ view: { lng: +c.lng.toFixed(5), lat: +c.lat.toFixed(5), zoom: +map.getZoom().toFixed(2) } }); }, 400); });
-    mapControls();
+    mapControls(); showHealth();
     setAttrVisible(attrVisible());     // sync: off by default -> no whole-map tiles fetched
     updateLegend();
     setStatus((meta.nplots_total ? `${fmt(meta.nplots_total)} plots · ` : '') + 'choose stands or draw an area to see its summary');
@@ -278,6 +278,17 @@ function setAttrVisible(on){
   if(on){ if(!map.getLayer('treemap')) swapTiles();
           else map.setLayoutProperty('treemap','visibility','visible'); }
   else if(map.getLayer('treemap')){ map.removeLayer('treemap'); if(map.getSource(RASTER_SRC)) map.removeSource(RASTER_SRC); }
+}
+/* What the server found (docs/USABILITY.md E12): /api/health, shown in "About", what is missing first in plain words. The streamed page has no
+   server: nothing is shown. */
+async function showHealth(){
+  const host = el('aboutData'); if(!host || streamed()) return;
+  let h; try { const r = await fetch('/api/health'); if(!r.ok) return; h = await r.json(); } catch(_) { return; }
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])), rows = h.data || [];
+  const miss = rows.filter(r => r.found === false), ok = rows.filter(r => r.found === true);
+  host.innerHTML = `<p><b>What this server found:</b> ${ok.length} of ${rows.length} data folders and files${miss.length ? `; missing, and what is off without it:` : '.'}</p>` +
+    (miss.length ? `<ul class="miss">${miss.map(r => `<li title="${esc(r.path)}"><b>${esc(r.what)}</b>: ${esc(r.without)}</li>`).join('')}</ul>` : '') +
+    `<details><summary>every folder and file (${rows.length})</summary><ul>${rows.map(r => `<li>${r.found === true ? '✓' : r.found === false ? '✗' : '?'} ${esc(r.what)}<br><code>${esc(r.path)}</code></li>`).join('')}</ul></details>`;
 }
 /* The map's own controls (docs/USABILITY.md C2, C3): the background at the map's edge (#basemap of the panel stays the one element behind it), and
    ONE legend of what is coloured now: the source's attribute, the stands' colouring with the streamside outline, a run's result, the land layers. */
