@@ -121,4 +121,10 @@ const bars = Charts.groupedBars([{ name: 'Thin', color: T.color(1), slot: 1, pts
 const widths = [...bars.matchAll(/class="bar s1" d="M([\d.]+),[\d.]+ V[\d.]+ Q[\d.]+,[\d.]+ [\d.]+,[\d.]+ H[\d.]+ Q([\d.]+)/g)].map(x => +x[2] - +x[1]);
 check('bars: one per period with wood removed, at most 24 wide, marked for the print texture', widths.length === 1 && widths[0] <= 24 + 1e-6, widths);
 
+const sa = Charts.signedAxis(-1234, 560);
+check('a signed axis (differences): round steps from below the lowest to above the highest, 0 among them', sa.bottom <= -1234 && sa.top >= 560 && sa.values.includes(0) && sa.values.every((v, i, a) => !i || Math.abs(v - a[i - 1] - (a[1] - a[0])) < 1e-9), sa);
+const lv = Charts.labelledLines(series, { W: 560, H: 220, unit: 't', live: true, id: 'cl9', events: [{ slot: 1, color: T.color(1), band: false, marks: [{ x: 10, kind: 'cut' }, { x: 10, kind: 'plant' }] }] });
+const lh = JSON.parse(lv.match(/data-hover="([^"]*)"/)[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+check('lines on screen: a group per scenario (for the highlight), the line clipped for the year, a lane of the plan\'s marks, the points\' heights for the year\'s dots',
+  (lv.match(/<g class="ser" data-s="\d"/g) || []).length === 2 && lv.includes('<clipPath id="cl9">') && /<g class="ev" data-s="1">/.test(lv) && lh.s.every(s => s.py.length === 3) && same(lh.yr, [0, 10, 20]), lh);
 console.log(bad ? 'UI_REPORT_FAILED' : 'UI_REPORT_DONE'); process.exit(bad ? 1 : 0);

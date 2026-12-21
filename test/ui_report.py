@@ -115,7 +115,7 @@ PRINT_CHECK = """([W, H]) => {
   const box = document.createElement('div'); box.style.cssText = `column-width:${W}px;column-gap:0;column-fill:auto;height:${H}px;width:${W}px`;
   while (document.body.firstChild) box.appendChild(document.body.firstChild); document.body.appendChild(box);
   const x0 = box.getBoundingClientRect().left, pageOf = r => Math.floor((r.left - x0 + 1) / W), name = e => (e.id || e.className || e.tagName) + ' «' + e.textContent.trim().slice(0, 40) + '»';
-  const atoms = [...box.querySelectorAll('figure.chart:not(.small), .card, .srow, tr, .player .stills figure, .note li, #harvest .block, #harvest table')].filter(e => e.getClientRects().length);
+  const atoms = [...box.querySelectorAll('figure.chart:not(.small), .card, .srow, tr, #map .stills figure, .note li, #harvest .block, #harvest table')].filter(e => e.getClientRects().length);
   const cut = atoms.filter(e => { const r = [...e.getClientRects()]; return r.length > 1 && new Set(r.map(pageOf)).size > 1; }).map(name);
   const heads = [...box.querySelectorAll('h2, h3')].filter(h => h.nextElementSibling && h.nextElementSibling.getClientRects().length)
     .filter(h => pageOf(h.getClientRects()[0]) !== pageOf(h.nextElementSibling.getClientRects()[0])).map(name);
@@ -127,10 +127,86 @@ PRINT_CHECK = """([W, H]) => {
     return { rows: t.querySelectorAll('tbody tr').length, pages: Object.values(per) }; });
   const foot = document.querySelector('footer'), footPage = foot ? pageOf(foot.getClientRects()[0]) : -1;
   const rowsWithFoot = [...box.querySelectorAll('#method table.numbers tbody tr')].filter(r => pageOf(r.getClientRects()[0]) === footPage).length;
-  return { atoms: atoms.length, cut, heads, dark, pages: Math.round(box.scrollWidth / W), ends, tables, rowsWithFoot };
+  const glance = document.querySelector('#glance h2'), stills = [...box.querySelectorAll('#map .stills figure')];
+  return { atoms: atoms.length, cut, heads, dark, pages: Math.round(box.scrollWidth / W), ends, tables, rowsWithFoot, glancePage: glance ? pageOf(glance.getClientRects()[0]) : -1,
+           stills: stills.map(f => f.querySelector('figcaption').textContent), stillRows: new Set(stills.map(f => Math.round(f.getBoundingClientRect().top))).size, stillPages: [...new Set(stills.map(f => pageOf(f.getClientRects()[0])))],
+           shown: ['#bar', '#printBtn', '.figs .live', '.m', '.mov', '#methodBody', '.paper', '.figs .static'].map(q => { const e = document.querySelector(q); return [q, e ? getComputedStyle(e).display : null]; }) };
 }"""
 PAPER = {'Letter': (8.5, 11.0), 'A4': (8.27, 11.69)}; MARGIN = (0.6, 0.55)        # the report's @page margins: 0.55 in top and bottom, 0.6 in left and right
 pdf_pages = lambda path: len(re.findall(rb'/Type\s*/Page[^s]', open(path, 'rb').read()))
+
+
+def at_year(s, y):                                                  # the index of the last period of a run up to year y (None: the end)
+    xs = [c['elapsed'] for c in s['result']['cycles']]
+    return len(xs) - 1 if y is None else max(i for i, x in enumerate(xs) if x <= y)
+
+
+def screen(pg, stem, scen):
+    """the screen view: the bar, the scenario highlight, the year the map shows (charts, structure, figures), the views, the folded methods"""
+    one = len(scen) == 1; f0 = scen[0]
+    bar = pg.evaluate("(() => { const b = document.getElementById('bar'), p = document.getElementById('printBtn'); return { pos: getComputedStyle(b).position, links: [...b.querySelectorAll('.toc a')].map(a => a.getAttribute('href')), ids: [...document.querySelectorAll('body > section')].map(s => '#' + s.id), print: p && p.offsetParent !== null ? [p.textContent, p.title] : null }; })()")
+    pg.evaluate("document.getElementById('overtime').scrollIntoView()"); time.sleep(0.4)
+    top = pg.evaluate("Math.round(document.getElementById('bar').getBoundingClientRect().top)")
+    pg.evaluate("document.getElementById('ends').scrollIntoView()"); time.sleep(0.5)
+    cur = pg.evaluate("(document.querySelector('#bar .toc a[aria-current]') || {}).hash || ''")
+    check(f'{stem}: a bar that stays at the top: a link to every section (the one in view marked), and a Print button', bar['pos'] == 'sticky' and top == 0 and bar['links'] == bar['ids'] and cur == '#ends' and bar['print'] == ['Print', 'Print, or save as PDF'], [bar, top, cur])
+    if not one:
+        pg.hover('.chip[data-chip="1"]'); time.sleep(0.3)
+        lit = pg.evaluate("[...document.querySelectorAll('#ends tbody tr')].map(r => [r.classList.contains('on'), +getComputedStyle(r).opacity])")
+        lines = pg.evaluate("[...document.querySelectorAll('#overtime .m[data-k~=\"val-tot\"] svg .ser')].slice(0, " + str(len(scen)) + ").map(g => [g.dataset.s, +getComputedStyle(g).opacity])")
+        pg.click('.chip[data-chip="1"]'); pg.mouse.move(5, 600); time.sleep(0.3)
+        pinned = pg.evaluate("[document.body.classList.contains('pinned'), document.querySelector('.chip[data-chip=\"1\"]').getAttribute('aria-pressed'), [...document.querySelectorAll('#glance .figrow')].map(r => r.classList.contains('on'))]")
+        pg.keyboard.press('Escape'); time.sleep(0.2)
+        free = pg.evaluate("[document.body.classList.contains('hl'), document.querySelectorAll('[data-s].on').length]")
+        check(f'{stem}: pointing at a scenario\'s chip lights it in every chart and table and dims the others; a click keeps it; Escape lets go',
+              [x[0] for x in lit] == [i == 1 for i in range(len(scen))] and all((o > 0.9) == (i == 1) for i, (_, o) in enumerate(lit)) and [o > 0.9 for _, o in lines] == [i == 1 for i in range(len(scen))]
+              and pinned == [True, 'true', [i == 1 for i in range(len(scen))]] and free == [False, 0], [lit, lines, pinned, free])
+    # the year: the map's slider set to a period in the middle
+    years = sorted({c['elapsed'] for s in scen for c in s['result']['cycles']}); Y = years[len(years) // 2]
+    pg.evaluate("i => { const r = document.getElementById('plPos'); r.value = i; r.dispatchEvent(new Event('input')); }", years.index(Y)); time.sleep(0.3)
+    got = pg.evaluate("""() => [...document.querySelectorAll('#overtime .m')].filter(m => m.offsetParent !== null).map(m => { const svg = m.querySelector('svg.live'), d = JSON.parse(svg.getAttribute('data-hover'));
+      return { cap: m.querySelector('.cap').textContent, yr: d.yr, x: d.x, w: svg.querySelector('.cr') ? +svg.querySelector('.cr').getAttribute('width') : null, vbw: svg.viewBox.baseVal.width, dots: svg.querySelectorAll('.yd circle').length,
+               yl: svg.querySelector('.yl').getAttribute('visibility'), later: svg.querySelectorAll('.bar.later').length, bars: svg.querySelectorAll('.bar[data-x]').length, ro: m.querySelector('.ro').textContent, v: d.s.map(s => s.v) }; })""")
+    ok = len(got) == 5
+    for c in got:
+        if c['bars']: ok &= c['later'] == sum(1 for s in scen for y in s['result']['cycles'] if y['removed_volume'] > 0 and y['elapsed'] > Y) and c['yl'] == 'visible'
+        else:
+            i = c['yr'].index(Y); ok &= abs(c['w'] - (c['x'][i] + 5)) < 0.01 and c['yl'] == 'visible' and c['dots'] == len(scen) and ('+%d yr' % Y if Y else 'today') in c['ro']
+    carbon = next(c for c in got if c['cap'].startswith('Total carbon'))
+    ok &= [float(v[carbon['yr'].index(Y)].replace(',', '')) for v in carbon['v']] == [round(s['result']['cycles'][at_year(s, Y)]['carbon_total']) for s in scen]
+    check(f'{stem}: the map\'s slider at +{Y} yr: every chart drawn up to that year, a dot and the value of each scenario there, later bars faint', ok, [(c['cap'], c['w'], c['dots'], c['ro'][:80]) for c in got])
+    mov = pg.evaluate("[...document.querySelectorAll('#structure .mov')].map(m => [...m.querySelectorAll('figure.frame')].filter(f => !f.hidden).map(f => [+f.dataset.x, f.querySelector('figcaption').textContent]))")
+    check(f'{stem}: the stand structure at +{Y} yr: one panel per scenario, that period', mov == [[[Y, '+%d yr' % Y]] for _ in scen], mov)
+    live = pg.evaluate("[...document.querySelectorAll('#glance .figrow')].map(r => Object.fromEntries([...r.querySelectorAll('[data-fig]')].map(c => [c.dataset.fig, [...c.querySelector('.live').children].map(x => x.innerText.trim())])))")
+    say = pg.evaluate("document.querySelector('#glance .figsay').textContent")
+    good = say == 'At +%d yr' % Y and len(live) == len(scen)
+    for s, g in zip(scen, live):
+        c = s['result']['cycles']; i = at_year(s, Y); ac = s['result']['sim_acres'] if s['result'].get('sim_acres') is not None else s['result']['acres']; big = lambda n: f'{num(n / 1e6, 1)} million' if abs(n) >= 1e6 else num(n)
+        good &= g['ba'][0] == f"{num(c[i]['ba_ac'], 1)} ft²/ac" and g['carbon'][0] == f"{big(c[i]['carbon_total'])} t" and g['volume'][0] == f"{big(c[i]['volume'])} ft³"
+        ch = change(rel(c[i]['carbon_total'], c[0]['carbon_total'])); good &= g['carbon'][1] == (ch + ' from today' if ch != 'about the same' else 'about the same as today') and g['carbon'][2] == f"{num(c[i]['carbon_total'] / ac, 1)} t/ac"
+        rem = sum(y['removed_volume'] for y in c[:i + 1]); good &= g['removed'][0] == (f"{big(rem)} ft³" if rem > 0 else 'none')
+    check(f'{stem}: the figures at +{Y} yr: each scenario\'s value then, its change from today, per acre (from the results)', good, [say, live])
+    # the views (at the end): per acre, then the difference from the first
+    pg.click('.figwhen .toend'); time.sleep(0.2)
+    back = pg.evaluate("[document.body.classList.contains('livefigs'), [...document.querySelectorAll('#overtime .m')].filter(m => m.offsetParent !== null).every(m => { const svg = m.querySelector('svg.live'); return svg.querySelector('.cr') ? +svg.querySelector('.cr').getAttribute('width') === svg.viewBox.baseVal.width : svg.querySelectorAll('.bar.later').length === 0; }), [...document.querySelectorAll('#structure .mov')].map(m => { const f = [...m.querySelectorAll('figure.frame')]; return !f[f.length - 1].hidden; }), document.querySelector('#plPos').value === document.querySelector('#plPos').max]")
+    check(f'{stem}: back to the end: the figures as worked out for the report, the charts whole, the structure at the last period, the slider at its end', back == [False, True, [True] * len(scen), True], back)
+    pg.click('[data-view="pa"]'); time.sleep(0.2)
+    pa = pg.evaluate("[document.body.dataset.k, [...document.querySelectorAll('#overtime .m')].filter(m => m.offsetParent !== null).map(m => m.querySelector('.cap').textContent), [...document.querySelectorAll('#glance .figrow [data-fig=\"carbon\"] .live .v')].map(v => v.innerText.trim())]")
+    acs = [s['result']['sim_acres'] if s['result'].get('sim_acres') is not None else s['result']['acres'] for s in scen]
+    check(f'{stem}: "Per acre": every chart per acre, the figures per acre (from the results)', pa[0] == 'val-pa' and len(pa[1]) == 5 and all('/ac)' in c for c in pa[1])
+          and pa[2] == [f"{num(s['result']['cycles'][-1]['carbon_total'] / a, 1)} t/ac" for s, a in zip(scen, acs)], pa)
+    if not one:
+        pg.click('[data-view="dif"]'); time.sleep(0.2)
+        dif = pg.evaluate("[document.body.dataset.k, [...document.querySelectorAll('#overtime .m')].filter(m => m.offsetParent !== null).map(m => m.querySelector('.cap').textContent), [...document.querySelectorAll('#glance .figrow [data-fig=\"carbon\"] .live')].map(v => [v.querySelector('.v').innerText.trim(), v.querySelector('.d').innerText.trim()])]")
+        e0 = f0['result']['cycles'][-1]['carbon_total'] / acs[0]; want = [[f"{num(e0, 1)} t/ac", 'the first: the others are read against it']]
+        for s, a in zip(scen[1:], acs[1:]):
+            e = s['result']['cycles'][-1]['carbon_total'] / a; d = e - e0; ch = change(rel(e, e0))
+            want.append([('+' if d > 0 else '−' if d < 0 else '') + num(abs(d), 1) + ' t/ac', ch + f" vs “{f0['name']}”" if ch != 'about the same' else f"about the same as “{f0['name']}”"])
+        check(f'{stem}: "Difference from the first": the charts read against “{f0["name"]}”, the figures the difference per acre (from the results)', dif[0] == 'dif-pa' and sum('difference from' in c for c in dif[1]) == 4 and dif[2] == want, dif)
+        pg.click('[data-view="val"]')
+    pg.click('[data-view="tot"]'); time.sleep(0.2)
+    meth = pg.evaluate("[getComputedStyle(document.getElementById('methodBody')).display, document.querySelector('#method .fold').getAttribute('aria-expanded')]")
+    check(f'{stem}: "How the runs were made" folded on screen', meth == ['none', 'false'], meth)
 
 
 def review(ctx, html, stem, scen):
@@ -147,7 +223,7 @@ def review(ctx, html, stem, scen):
     check(f'{stem}: the header names the area in one line: county, acres, stands, stand age, species, source', all(w in head[1] for w in ('Made 12001 County, FL', 'acres', '3 stands', 'stand age', 'mostly loblolly pine', 'vegetation from')) and 'Made ' in head[2], head)
     said = pg.evaluate("[...document.querySelectorAll('#glance .said li')].map(l => l.textContent)"); exp = glance(scen)
     check(f'{stem}: the sentences at a glance, as worked out here from the results', said == exp and 3 <= len(said) <= 5, json.dumps([said, exp], ensure_ascii=False))
-    figs = pg.evaluate("[...document.querySelectorAll('#glance .figrow')].map(r => ({ name: r.querySelector('th').textContent.trim(), f: Object.fromEntries([...r.querySelectorAll('[data-fig]')].map(c => [c.dataset.fig, [...c.children].map(x => x.textContent.trim())])) }))")
+    figs = pg.evaluate("[...document.querySelectorAll('#glance .figrow')].map(r => ({ name: r.querySelector('th').textContent.trim(), f: Object.fromEntries([...r.querySelectorAll('[data-fig]')].map(c => [c.dataset.fig, [...c.querySelector('.static').children].map(x => x.textContent.trim())])) }))")
     big = lambda n: f'{num(n / 1e6, 1)} million' if abs(n) >= 1e6 else num(n)
     good = len(figs) == len(scen)
     for x, g in zip(figures(scen), figs):
@@ -180,7 +256,7 @@ def review(ctx, html, stem, scen):
     wcard = {'Grow': (0, 0, 0), 'Thin': (2, 0, 0), 'Clearcut': (0, 1, 1)}
     check(f'{stem}: a card per plan with its time line: thinned at periods 1 and 3, clearcut and planted at 2; "only grow" said', len(cards) == len(scen) and all((c['cuts'], c['clear'], c['plant']) == wcard[s['name']] for c, s in zip(cards, scen))
           and all(('the stands only grow' in c['what']) == (s['name'] == 'Grow') for c, s in zip(cards, scen)), cards)
-    ch = pg.evaluate("[...document.querySelectorAll('#overtime figure.chart')].map(f => ({ cap: f.querySelector('figcaption').textContent, names: [...f.querySelectorAll('svg > text')].map(t => t.textContent), bars: f.querySelectorAll('path.bar').length, hover: !!f.querySelector('svg.hov[data-hover]') }))")
+    ch = pg.evaluate("[...document.querySelectorAll('#overtime figure.chart')].map(f => ({ cap: f.querySelector('figcaption').textContent, names: [...f.querySelectorAll('svg > text')].map(t => t.textContent), bars: f.querySelectorAll('.paper path.bar').length, hover: !!f.querySelector('svg.hov[data-hover]') }))")
     lines = [c for c in ch if c['bars'] == 0 and 'Removed' not in c['cap']]; removed = sum(sum(1 for y in s['result']['cycles'] if y['removed_volume'] > 0) for s in scen)
     check(f'{stem}: the charts over time: every line named at its end, removed volume as bars (one per period with wood removed), values on hover', len(ch) == 5 and all(all(s['name'] in c['names'] for s in scen) for c in lines)
           and [c['bars'] for c in ch if 'Removed' in c['cap']] == [removed] and all(c['hover'] for c in ch) and (one or pg.evaluate("document.querySelectorAll('#overtime > .legend svg.key').length") == len(scen)), [(c['cap'], c['bars']) for c in ch])
@@ -200,7 +276,13 @@ def review(ctx, html, stem, scen):
     check(f'{stem}: how the runs were made: the numbers behind the charts, a row per period, per scenario', nums == [len(s['result']['cycles']) for s in scen], nums)
     check(f'{stem}: no error in the report', not errors, errors[:3])
     check(f'{stem}: the report asks for nothing outside itself', not asked, asked[:5])
+    screen(pg, stem, scen)
+    pg.goto('file://' + html); pg.wait_for_load_state('load'); time.sleep(0.8)
     pg.screenshot(path=os.path.join(OUT, stem + '_screen.png'), full_page=True)
+    narrow = ctx.new_page(); narrow.set_viewport_size({'width': 390, 'height': 844}); narrow.goto('file://' + html); narrow.wait_for_load_state('load'); time.sleep(0.6)
+    wide = narrow.evaluate("(() => { const a = document.documentElement.scrollWidth; document.querySelector('#method .fold').click(); const b = document.documentElement.scrollWidth; return [a, b]; })()")
+    check(f'{stem}: 390 px wide (a phone): nothing overflows sideways, the methods folded or open', max(wide) <= 390, wide)
+    narrow.close()
     pg.emulate_media(media='print')
     for paper, (w, h) in PAPER.items():
         path = os.path.join(OUT, f"{stem}_{paper.lower()}.pdf"); pg.pdf(path=path, format=paper); n = pdf_pages(path)
@@ -211,6 +293,12 @@ def review(ctx, html, stem, scen):
         check(f'{stem}, {paper}: where each scenario ends on one page; every numbers table of up to 16 rows whole; no page with a single row of a table, the footer not beside one',
               r['ends'] == 1 and len(r['tables']) == len(scen) and all(len(t['pages']) == 1 for t in r['tables'] if t['rows'] <= 16) and all(min(t['pages']) >= 2 for t in r['tables']) and r['rowsWithFoot'] != 1,
               f"ends on {r['ends']} page(s); tables {r['tables']}; rows on the footer's page {r['rowsWithFoot']}")
+        wantStills = ['today'] + [f"{s['name']} · +{s['result']['cycles'][-1]['elapsed']} yr" for s in scen]
+        check(f'{stem}, {paper}: the map as one row of small pictures under the header ("today" once, then each scenario\'s last), "At a glance" starting on page 1',
+              r['stills'] == wantStills and r['stillRows'] == 1 and r['stillPages'] == [0] and r['glancePage'] == 0, f"{r['stills']} in {r['stillRows']} row(s) on page(s) {r['stillPages']}; At a glance on page {r['glancePage'] + 1}")
+        shown = dict(r['shown'])
+        check(f'{stem}, {paper}: on paper the plain report: no bar, no Print button, no screen views or moving panels; the methods open; the printed charts and figures',
+              shown['#bar'] == 'none' and shown['#printBtn'] == 'none' and shown['.figs .live'] == 'none' and shown['.m'] == 'none' and shown['.mov'] == 'none' and shown['#methodBody'] not in ('none', None) and shown['.paper'] not in ('none', None) and shown['.figs .static'] not in ('none', None), shown)
     pg.close()
 
 

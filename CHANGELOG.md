@@ -3,6 +3,14 @@
 The Explorer's version is in `public/version.json` (and `Project.toml`, kept the same by `test/version.js`). MAJOR: a saved plan, a report or a
 bundle of the version before is no longer read. MINOR: something new. PATCH: a fix. The engines and the data have versions of their own.
 
+## 0.6.0 (2026-12-21)
+
+- The report on screen has a look of its own: the map beside the title, the findings as a lead and a card per scenario, charts two to a row,
+  a bar at the top with the sections, a Print button, a chip per scenario that lights it everywhere, and two views (per acre; against the first).
+- The map's time drives the report: as it plays or its slider moves, the charts are drawn up to that year with each scenario's value, the
+  stand structure shows that period and the figures follow; "End" goes back to the end. The plans' cuts and plantings are marked on the charts.
+- On paper the report stays plain; its map is one row of small pictures (today once, then each scenario's end), so "At a glance" starts on page 1.
+
 ## 0.5.1 (2026-12-21)
 
 - The progress ring is fixed to the window, above everything: it stays in sight wherever the page or a panel is scrolled to.
