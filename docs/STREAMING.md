@@ -41,6 +41,16 @@ After a new version: upload it (the same command sends only what is not there). 
 
 **The page itself on GitHub Pages** (or any static https site, in a folder of it too): `bash scripts/stream/make_site.sh <project id> <empty folder>` writes the page's 28 files (1.4 MB, its settings pointing at the project, `.nojekyll`). With `gh-pages` as a third word the folder is committed to that branch of this repository (Pages serves only a branch's top folder or `/docs`, so not `public/` where it stands): then `git push origin gh-pages`, and once: Settings, Pages, Deploy from a branch, `gh-pages`, `/ (root)`. A new version of a LAYER needs nothing there; a new version of the PAGE is this again.
 
+**A staging page beside the published one** (docs/USABILITY.md G): the next version is put up in the folder `dev/` of the same branch, with `dev.html` at the top that sends the browser to `dev/` (its `?…` and `#…` kept); it is a folder because a service worker answers only the pages under its own folder. Two commands, nothing pushed by either:
+
+```sh
+bash scripts/stream/make_site.sh <project id> <empty folder> gh-pages --dev   # stage: only dev/ and dev.html of the branch change
+bash scripts/stream/make_site.sh <project id> <empty folder> gh-pages         # release: the top anew; dev/ and dev.html are kept
+git push origin gh-pages                                                       # then: <site>/dev.html is the staging page, <site>/ the released one
+```
+
+The `version.json` each writes says `"channel": "dev"` or `"release"` and `"build"`, the short commit; the staging page shows "0.2.0 · dev · abc1234" under its title, a "staging" mark and "[staging]" in the tab's title. What the browser keeps for the site (the settings in localStorage, the caches of the page and of the pictures) is named with the page's folder (`stream/register.js` `feName`; `sw.js`, `stream/sim_worker.js` the same rule), so that the two pages on one origin do not read or wipe each other's. `test/site_dev.sh <scratch folder>` checks this on a throwaway repository (`SITE_GIT_DIR` points the script at it).
+
 **Any other host** that answers byte ranges to other origins: `{"mode": "stream", "list": "<address of an S3 listing>"}`, or without a listing `{"mode": "stream", "base": "<address>", "files": ["<zip>", ...]}`. Serve `public/` from any static site over https.
 
 ## 5. Simulations in the browser

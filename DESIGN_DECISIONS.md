@@ -214,3 +214,21 @@ county's file beside the map. Stands inside a drawn polygon can be chosen over a
   each polygon's answer is summed into the totals as it comes, in the polygons' order (the results are the same to the byte: checked with both engines), so that a
   thousand stands do not hold a thousand answers. The progress line says what a slow polygon waits for, and when the run itself stops answering.
   Tested: 300 stands with 2 % of reads hanging, cut, stalled or refused and 2 % of engine threads ending silently: all 300 done (before: stuck for good).
+
+## DD23 — A usability pass, versions, a staging page (2026-12-21; docs/USABILITY.md)
+Built as docs/USABILITY.md says, in stages A to G, one commit each. Version 0.2.0 (`public/version.json`, the one place; `CHANGELOG.md`).
+- **Messages** keep their kinds; one reader (`messages.js`) puts them in plain words, server and streamed engine texts alike. Progress is a ring over the map,
+  stand by stand for Pan (the server now counts stands, `/api/simprogress` `units_done`).
+- **One plan for every engine** (`plan.js`): FVSjl gets its thins and plants from it; what an engine cannot do is marked on the action, with "change the action"
+  or "use another engine". FVSjl does not offer an SDI thin: its THINSDI reads its fields one place off and does nothing (read in FVSjl, not run). Not built:
+  translating species codes between engines (B4): FVSjl reads FVS alpha codes only and no table maps them both ways without guesses.
+- **The map** has a legend, a background picker, streamside outlines, "no stand here", a find field, and starts where it was left (`feUI`). The left panel goes
+  in three steps; the FIA plots are their own group.
+- **What the server found** is one table in the log and at `/api/health`, shown in About. `FE_DEV=1` mounts the page with Oxygen's `dynamicfiles`. Not taken:
+  a file watcher (a new package for what a reload does).
+- **Versions:** MAJOR when a saved plan, report or bundle of before is no longer read, MINOR for something new, PATCH for a fix. Plans carry `format: 2` and
+  `explorer_version`; a page and server of different versions say so. The streamed service worker keeps no page file in place of the site's: it asks the site
+  every time (`cache: 'no-cache'`) and uses its copy only when the site cannot be reached.
+- **Staging** is a whole page in `dev/` of `gh-pages` (a folder, because a service worker answers only below its own), `dev.html` sends there. Names the browser
+  keeps for the site carry the page's folder, so the two pages do not share settings or caches; at the site's top (the server) they are as before. Not taken: a
+  second branch or repository (a second Pages site to set up), or `?dev=1` on one page (one worker would answer both).

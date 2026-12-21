@@ -30,6 +30,10 @@ the path, and what is off without it. The same is served as JSON at `/api/health
 (Oxygen's `dynamicfiles`), so an edited script shows at the next reload. A file added after the start still needs a restart. Off by default: the
 files are then read once, at the start.
 
+**The published page and its staging page.** The streamed form is published on the branch `gh-pages`; the next version can be put up beside it,
+at `<site>/dev.html`, before it is released (docs/STREAMING.md: `scripts/stream/make_site.sh … --dev`). The version is in `public/version.json`;
+the changes in `CHANGELOG.md`.
+
 ## Layout
 - `src/`      — Julia backend (raster IO, AOI clip, plot resolver, FVSjl adapter, HTTP API)
 - `public/`   — static frontend (MapLibre GL + charts)

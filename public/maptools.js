@@ -7,7 +7,7 @@
    outlines); without that file, from the boxes of /countystands/index.json, marked "about" (boxes overlap). Outside those counties: none. */
 const MapTools = (() => {
   const S = { counties: null, boxes: null, pins: [], open: true };
-  const KEY = 'feMapTools';
+  const KEY = window.feName ? feName('feMapTools') : 'feMapTools';      // (the page's folder in the name: stream/register.js)
   const $ = id => document.getElementById(id);
   const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const ll = p => `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;       // latitude, longitude

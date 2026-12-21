@@ -9,7 +9,7 @@
    colours the polygons per cycle (instead of the pixel raster). */
 /* Shared "info on click" display (stands + prototype layers): popup at the click | a draggable info box | off. Remembered per browser. */
 const InfoUI = (() => {
-  const KEY = 'feInfoMode'; let mode = 'popup', box = null, popup = null;
+  const KEY = window.feName ? feName('feInfoMode') : 'feInfoMode'; let mode = 'popup', box = null, popup = null;
   try { mode = localStorage.getItem(KEY) || 'popup'; } catch (e) { /* storage unavailable: default */ }
   function ensureBox() {
     if (box) return box;

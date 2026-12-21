@@ -57,6 +57,9 @@ def serve(route):
     if path == '/api/simulate': SIMS.append(json.loads(route.request.post_data or '{}'))
     if path.startswith('/tiles/') or path.startswith('/landtiles/'): return route.fulfill(status=200, content_type='image/png', body=TILE)      # the source's layer: a grey tile
     if path.startswith('/api/') or path.startswith('/tiles/') or path.startswith('/landtiles/') or path.startswith('/proto/') or path == '/landat': return route.abort()
+    if path.startswith('/dev/'):                                    # the staging page (G): the same files in the folder dev/, its version.json says so
+        path = path[len('/dev'):]
+        if path == '/version.json': return route.fulfill(status=200, content_type='application/json', body=json.dumps({**json.load(open(os.path.join(PUBLIC, 'version.json'))), 'channel': 'dev', 'build': 'abc1234'}))
     file = os.path.join(PUBLIC, 'index.html' if path in ('', '/') else path.lstrip('/'))
     if not os.path.isfile(file): return route.fulfill(status=404, body='not found')
     route.fulfill(status=200, content_type=mimetypes.guess_type(file)[0] or 'application/octet-stream', body=open(file, 'rb').read())
@@ -231,6 +234,19 @@ with sync_playwright() as p:
     pg.evaluate("showVersion({version: '9.0.0'})"); time.sleep(0.5)
     mis = pg.text_content('#feVersionMis'); check('F: a server of a newer version: "this page is older than the server: reload"', 'older than the server' in mis and 'reload' in mis and pg.is_visible('#feVersionMis'), mis)
     shot(pg, '13_version_mismatch')
+
+    # ---- G: the staging page in dev/: marked, and its settings apart from the released page's ----
+    top_ui = pg.evaluate("localStorage.getItem('feUI')")
+    pg3 = ctx.new_page(); pg3.on('pageerror', lambda e: errors.append('3: ' + str(e))); pg3.set_default_timeout(120000)
+    pg3.goto(BASE + '/dev/?mock=1'); pg3.wait_for_function("typeof map !== 'undefined' && document.getElementById('feVersion').textContent.includes('dev') && !!document.getElementById('stArea') && document.getElementById('engine').options.length > 1", timeout=180000); time.sleep(2.0)
+    g = pg3.evaluate("[document.getElementById('feVersion').textContent, document.title, !document.getElementById('feStaging').hidden, document.getElementById('feStaging').getBoundingClientRect().height, FEUI.KEY]")
+    check('G: the staging page says "0.2.0 · dev · abc1234", a staging mark that shows, and the tab title says it', g[0] == f"{vj['version']} · dev · abc1234" and g[1].startswith('[staging]') and g[2] and g[3] > 10, g)
+    check("G: its settings carry its folder (not the released page's feUI)", g[4] == 'feUI /dev/', g[4])
+    pg3.evaluate("map.jumpTo({center: [-80.5, 28.1], zoom: 9})")
+    try: pg3.wait_for_function("!!localStorage.getItem('feUI /dev/')", timeout=20000)
+    except Exception: pass
+    check("G: moving the staging page's map leaves the released page's settings as they were", pg3.evaluate("localStorage.getItem('feUI')") == top_ui and pg3.evaluate("!!localStorage.getItem('feUI /dev/')"), [top_ui and top_ui[:80], pg3.evaluate("localStorage.getItem('feUI /dev/')")])
+    shot(pg3, '14_staging'); pg3.close()
 
     #@@STAGES@@
 

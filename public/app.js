@@ -31,7 +31,7 @@ let curBasemap = 'satellite';
 /* What the page keeps of a visit, to start the next one where the user was (docs/USABILITY.md C5): the stands' county and colouring (stands.js),
    the background, the data source and the map's view. One key; a page that cannot store simply starts as new. */
 const FEUI = {
-  KEY: 'feUI',
+  KEY: window.feName ? feName('feUI') : 'feUI',      // (the page's folder in the name: stream/register.js)
   get(){ try { return JSON.parse(localStorage.getItem(this.KEY)) || {}; } catch(_) { return {}; } },
   set(o){ try { localStorage.setItem(this.KEY, JSON.stringify({ ...this.get(), ...o })); } catch(_) { /* not kept */ } },
 };
@@ -56,6 +56,10 @@ const semver = v => String(v || '').split('.').map(Number), older = (a, b) => { 
 async function showVersion(meta){
   try { const r = await fetch('version.json', { cache: 'no-cache' }); if (r.ok) window.FE_VERSION = await r.json(); } catch(_) { /* stays unknown */ }
   const v = window.FE_VERSION;
+  if (v.channel === 'dev') {                          // the staging page (docs/USABILITY.md G): a mark that cannot be missed, and the tab says it too
+    document.documentElement.classList.add('fe-staging'); el('feStaging').hidden = false;
+    if (!/^\[staging\]/.test(document.title)) document.title = '[staging] ' + document.title;
+  }
   el('feVersion').textContent = [v.version, v.channel && v.channel !== 'release' && v.channel !== 'source' ? v.channel : '', v.build || ''].filter(Boolean).join(' · ');
   if (meta.version && v.version !== 'unknown' && meta.version !== v.version) {
     const m = el('feVersionMis'); m.hidden = false;
