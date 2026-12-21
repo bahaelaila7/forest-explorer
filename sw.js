@@ -74,20 +74,20 @@ async function answer(req, url) {
   if (p.startsWith('/proto/') || p.startsWith('/stands/')) return prototypes(p.slice(1));
   if (p === '/api/meta') return meta(); if (p === '/api/attrs') return json(await getAttrs());
   if ((m = /^\/tiles\/(\w+)\/(\d+)\/(\d+)\/(\d+)/.exec(p))) return png(await (await pick(url.searchParams.get('source'))).tile(m[1], +m[2], +m[3], +m[4]));
-  if ((m = /^\/landtiles\/(bare|converted)\/(\d+)\/(\d+)\/(\d+)/.exec(p))) { const s = await landSource(url.searchParams.get('source')); return png(s ? await s.landTile(m[1], +m[2], +m[3], +m[4]) : null); }
+  if ((m = /^\/landtiles\/(bare|converted|possible)\/(\d+)\/(\d+)\/(\d+)/.exec(p))) { const s = await landSource(url.searchParams.get('source')); return png(s ? await s.landTile(m[1], +m[2], +m[3], +m[4]) : null); }
   if (p === '/landat') { const s = await landSource(url.searchParams.get('source')), lon = parseFloat(url.searchParams.get('lon')), lat = parseFloat(url.searchParams.get('lat')); if (!s) return missing('no source with forest-land classes'); if (!(Math.abs(lon) <= 180 && Math.abs(lat) <= 90)) return json({ error: 'lon and lat are numbers' }, 400); return json(await s.landAt(lon, lat)); }
   if (p === '/api/aoi') try { return await aoi(req); } catch (e) { return json({ error: e.message }, 400); }
   if ((m = /^\/api\/fiaplots\/(options|points|locate|trajectories)$/.exec(p))) try { return await fiaPlots(m[1], req, url); } catch (e) { return json({ error: e.message }, 400); }
-  if (p.startsWith('/simimage/')) return (await caches.match(self.location.origin + p)) || missing('this picture is no longer kept: run the scenario again');
+  if (p.startsWith('/simimage/')) return (await (await caches.open(named('fe-sim'))).match(self.location.origin + p)) || missing('this picture is no longer kept: run the scenario again');
   if (p.startsWith('/api/')) return needsEngine();
   return null;
 }
 const MINE = /^\/(countystands|proto|stands|api|tiles|landtiles|simimage)\/|^\/landat$/;
 /* the page's own files, the engine among them: as the site has them now, and as they were last seen where the site cannot be reached (an installed page
    then still opens; the maps themselves need the network) */
-const FOLDER = new URL('./', self.location.href).pathname;
+const FOLDER = new URL('./', self.location.href).pathname, named = k => FOLDER === '/' ? k : k + ' ' + FOLDER;      // cache names carry the folder (register.js feName)
 async function own(req) {
-  const kept = await caches.open('fe-page'), key = new URL(req.url); key.search = '';
+  const kept = await caches.open(named('fe-page')), key = new URL(req.url); key.search = '';
   try { const r = await fetch(req.mode === 'navigate' ? req.url : req, { cache: 'no-cache' }); if (r.status === 200 && r.type === 'basic') await kept.put(key.href, r.clone()).catch(() => {}); return r; }
   catch (e) { const r = await kept.match(key.href) || (req.mode === 'navigate' && await kept.match(new URL('index.html', self.location.href).href, { ignoreSearch: true })); if (r) return r; throw e; }
 }

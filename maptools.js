@@ -7,7 +7,7 @@
    outlines); without that file, from the boxes of /countystands/index.json, marked "about" (boxes overlap). Outside those counties: none. */
 const MapTools = (() => {
   const S = { counties: null, boxes: null, pins: [], open: true };
-  const KEY = 'feMapTools';
+  const KEY = window.feName ? feName('feMapTools') : 'feMapTools';      // (the page's folder in the name: stream/register.js)
   const $ = id => document.getElementById(id);
   const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const ll = p => `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;       // latitude, longitude
@@ -61,13 +61,13 @@ const MapTools = (() => {
   const GROUND = { 0: 'not forest land (never forest on record)', 1: 'forest land with trees', 2: 'bare forest land (cleared, not converted)' };
   function groundText(d) {
     if (!d) return '–';
-    if (d.class == null) return "outside the map's ground";
+    if (d.class == null) return 'outside the ground of the land classes on this server';
     if (d.class !== 3) return GROUND[d.class] || 'class ' + d.class;
     const r = d.reason; if (!r) return 'converted (developed, farm land or a road)';
-    return 'converted: ' + r.name + (/^\d{4}$/.test(r.last_seen || '') ? ` (trees to ${r.last_seen})` : '');
+    return 'converted: ' + r.name + (/^\d{4}$/.test(r.last_seen || '') ? ` (trees to ${r.last_seen})` : '') + (typeof POSSIBLE !== 'undefined' && POSSIBLE.includes(String(r.code)) ? ' · possible forest land' : '');
   }
   function groundAt(lng, lat) {
-    const src = typeof landSource === 'function' ? landSource() : null; if (!src) return Promise.resolve(null);
+    const src = typeof landSource === 'function' ? landSource(lng, lat) : null; if (!src) return Promise.resolve(null);      // a source that covers the point
     return fetch(`/landat?lon=${lng.toFixed(6)}&lat=${lat.toFixed(6)}&source=${encodeURIComponent(src.id)}`).then(r => r.ok ? r.json() : null).catch(() => null);
   }
   let groundTimer = null, groundSeq = 0;
@@ -77,6 +77,16 @@ const MapTools = (() => {
       const c = map.getCenter(), seq = ++groundSeq;
       groundAt(c.lng, c.lat).then(d => { if (seq !== groundSeq) return; const e = $('mtGround'); e.textContent = groundText(d); e.title = d && d.reason && d.reason.why ? d.reason.why : ''; });
     }, 250);
+  }
+  /* when the background's picture at the centre was taken: asked only while an Esri archive release is shown (app.js esriPictureAt) */
+  let pictureTimer = null, pictureSeq = 0;
+  function refreshPicture() {
+    clearTimeout(pictureTimer); const row = $('mtPictureRow'); if (!row) return;
+    const on = typeof BASEMAPS !== 'undefined' && typeof curBasemap !== 'undefined' && BASEMAPS[curBasemap] && BASEMAPS[curBasemap].meta; row.hidden = !on; if (!on) { ++pictureSeq; return; }
+    pictureTimer = setTimeout(() => {
+      const c = map.getCenter(), seq = ++pictureSeq;
+      esriPictureAt(curBasemap, c.lng, c.lat, map.getZoom()).then(p => { if (seq === pictureSeq) $('mtPicture').textContent = pictureText(p); });
+    }, 400);
   }
   function refreshCentre() {
     const c = map.getCenter(); $('mtCentre').textContent = ll(c); $('mtZoom').textContent = 'zoom ' + map.getZoom().toFixed(1);
@@ -114,6 +124,7 @@ const MapTools = (() => {
       <div class="mt-r"><span class="mt-k">centre</span><span id="mtCentre"></span><span id="mtZoom" style="color:var(--muted)"></span></div>
       <div class="mt-r"><span class="mt-k">county</span><span id="mtCounty" style="font-family:var(--sans)">–</span></div>
       <div class="mt-r"><span class="mt-k">ground</span><span id="mtGround" style="font-family:var(--sans);white-space:normal">–</span></div>
+      <div class="mt-r" id="mtPictureRow" hidden><span class="mt-k">picture</span><span id="mtPicture" style="font-family:var(--sans);white-space:normal" title="When Esri's picture at the map's centre was taken, by Esri's record of the release shown">–</span></div>
       <div class="mt-hint">latitude, longitude (WGS 84) · the cross is the map centre · right-click the map to pin a point</div>
       <div id="mtPins" hidden><textarea id="mtList" readonly rows="2" wrap="off" aria-label="Pinned points"></textarea>
       <div class="mt-b"><button type="button" class="mini" id="mtCopy">Copy list</button><button type="button" class="mini" id="mtClear">Clear</button><span id="mtNote" role="status" style="color:var(--muted)"></span></div></div></div>`;
@@ -125,7 +136,7 @@ const MapTools = (() => {
     $('mtCopy').onclick = copyList; $('mtClear').onclick = clearPins;
     map.on('mousemove', e => { $('mtCursor').textContent = ll(e.lngLat); });
     map.getCanvas().addEventListener('mouseleave', () => { $('mtCursor').textContent = '–'; });
-    map.on('move', refreshCentre); map.on('moveend', refreshGround); map.on('contextmenu', pin); refreshCentre(); refreshGround();
+    map.on('move', refreshCentre); map.on('moveend', refreshGround); map.on('moveend', refreshPicture); refreshPicture(); map.on('contextmenu', pin); refreshCentre(); refreshGround();
     const get = u => fetch(u, { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null);
     get('/countystands/counties_outline.geojson').then(fc => {
       if (fc && (fc.features || []).length) {
@@ -136,5 +147,5 @@ const MapTools = (() => {
       });
     });
   }
-  return { init, countyAt, groundText, pins: () => S.pins.map(({ marker, ...p }) => p) };
+  return { init, countyAt, groundText, groundAt, refreshPicture, pins: () => S.pins.map(({ marker, ...p }) => p) };
 })();

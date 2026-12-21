@@ -2,6 +2,10 @@
    until it answers. window.FE_READY: app.js starts after it. Streamed, the settings say only WHERE the bundles are, never what they are:
    "project": the id of a published project of Data to Science; or "list" / "files" + "base" (stream/catalogue.js). ?project=<id> in the page's address
    does the same without a settings file; ?data=<file> names another settings file of this folder. */
+/* Names kept by the browser for the whole site (localStorage, sessionStorage, caches) carry the page's folder: a staging page in dev/ (docs/USABILITY.md
+   G) and the released page, or two projects of one GitHub account, share one origin and must not read or wipe each other's. At the site's top (the
+   server form) the names stay as they were. sw.js and sim_worker.js make their cache names by the same rule. */
+window.feName = k => { const f = new URL('./', document.baseURI).pathname; return f === '/' ? k : k + ' ' + f; };
 const D2S = 'https://data-to-science-opendata-bucket.s3.us-east-2.amazonaws.com/?list-type=2&prefix=d2s/ps2.d2s.org/projects/';
 window.FE_READY = (async () => {
   const P = new URLSearchParams(location.search), q = P.get('data'), ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, asked = P.get('project'), file = (q && /^[\w.-]+\.json$/.test(q) ? q : 'data.json');
@@ -24,11 +28,11 @@ window.FE_READY = (async () => {
   await sw.ready;
   const is = () => sw.controller && sw.controller.scriptURL === mine;
   if (!is()) await new Promise((ok, no) => {                        // (a hard reload passes by the worker: one plain reload brings it back)
-    const t = setTimeout(() => { if (sessionStorage.getItem('fe_sw')) no(new Error('the service worker did not start')); else { sessionStorage.setItem('fe_sw', '1'); location.reload(); } }, 4000);
+    const t = setTimeout(() => { if (sessionStorage.getItem(feName('fe_sw'))) no(new Error('the service worker did not start')); else { sessionStorage.setItem(feName('fe_sw'), '1'); location.reload(); } }, 4000);
     sw.addEventListener('controllerchange', () => { if (is()) { clearTimeout(t); ok(); } });
   });
   for (const [rel, href] of [['manifest', 'manifest.webmanifest'], ['icon', 'icons/icon-192.png'], ['apple-touch-icon', 'icons/icon-192.png']]) { const l = document.createElement('link'); l.rel = rel; l.href = href; document.head.appendChild(l); }      // the page can be installed as an app
-  sessionStorage.removeItem('fe_sw'); document.documentElement.classList.add('fe-stream');
+  sessionStorage.removeItem(feName('fe_sw')); document.documentElement.classList.add('fe-stream');
   const css = document.createElement('style'); css.textContent = '.fe-stream:not(.fe-engine) #planpanel, .fe-stream:not(.fe-engine) #stSim { display: none !important; }'; document.head.appendChild(css);      // (fe-engine: app.js, where the data and the site have what a run needs)
   simulations(new URL(mine).search);
   // what the page was made of at its first visit went past the worker: asked again through it, so that the worker keeps it for a visit without network

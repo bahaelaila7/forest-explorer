@@ -129,7 +129,7 @@ const ReportUI = (() => {
   /* every scenario's frames -> [{ name, color, metric, units, frames }], and whether the basemap could be drawn */
   async function allFrames(scenarios) {
     const view = viewOf(aoiParts); if (!view) return { players: [], basemapOk: false };
-    setStatus('report: loading the basemap of the AOI…');
+    setStatus('report: loading the background of the area…');
     const base = await basemap(view), sharedDomain = {};
     scenarios.forEach(s => { const m = mapMetric(s.result), d = s.result.stands && (s.result.domains || {})[m];      // stands: one colour scale over the scenarios
       if (d) sharedDomain[m] = sharedDomain[m] ? [Math.min(sharedDomain[m][0], d[0]), Math.max(sharedDomain[m][1], d[1])] : d.slice(); });
@@ -220,19 +220,20 @@ const ReportUI = (() => {
       const bau = b ? `<h3 style="color:${scenColor(i)}">${esc(s.name)} — business as usual</h3><div>${PanUI.bauHTML(b)}</div>` : '';
       const p = s.result && s.result.ppe; if (!p) return bau;
       const rows = (p.cycles || []).map(c => `<tr><td>+${c.elapsed} yr</td><td>${c.ncut}/${c.nstands}</td><td>${fmt(c.resource, 0)}</td><td>${fmt(c.target, 0)}</td><td>${Math.round(c.pct_of_target)}%</td></tr>`).join('');
-      const a = (s.plan.actions || []).find(x => x.kind === 'thin' && x.mode === 'ppe') || {};
-      return bau + `<h3 style="color:${scenColor(i)}">${esc(s.name)} — PPE harvest budget</h3>
+      const c = (Plan.fromAny(s.plan).actions || []).find(x => x.kind === 'harvest' && x.stands.rank === 'budget'), a = c ? c.stands.budget : {};
+      return bau + `<h3 style="color:${scenColor(i)}">${esc(s.name)} — harvest budget across stands (FVSjl)</h3>
         <div class="muted">${esc(p.variant)} · ${p.nplots} stands${p.nexcluded ? ` · ${p.nexcluded} excluded (other variant)` : ''} · target <code>${esc(a.target_expr || '')}</code> · priority <code>${esc(a.priority_expr || '')}</code> · credit <code>${esc(a.credit_expr || '')}</code></div>
         <table><tr><th>when</th><th>stands cut</th><th>resource</th><th>target</th><th>% of target</th></tr>${rows}</table>`;
     }).filter(Boolean).join('');
   }
   function scenariosHTML(scenarios) {
-    const vegetation = s => (s.veg === 'stands-ae') ? 'vegetation: delineated stands, cohorts of the AlphaEarth-anchored vegetation map, simulated per stand'
-      : (s.veg === 'stands-gen') ? 'vegetation: delineated stands, generative cohorts, simulated per stand'
+    const vegetation = s => (s.veg === 'stands-ae') ? 'vegetation: delineated stands, stand tables of the AlphaEarth-anchored vegetation map, simulated per stand'
+      : (s.veg === 'stands-gen') ? 'vegetation: delineated stands, generated vegetation, simulated per stand'
       : (s.veg === 'stands-mixed') ? `vegetation: ${s.vegName || 'the data source'}; stands and drawn patches together, each polygon simulated on its own (a stand of that source with its own stand table, any other polygon read from the source)`
       : (s.veg === 'stands' || (s.result && s.result.stands)) ? `vegetation: delineated stands read from ${s.vegName || 'the data source'}, simulated per stand` : `vegetation: ${s.vegName || 'TreeMap 2022 pixels'}`;
     return `<h2>${scenarios.length === 1 ? 'Scenario' : 'Scenarios'}</h2><ol class="scenarios">` + scenarios.map((s, i) => {
-      const warnings = (s.result && s.result.warnings && s.result.warnings.length) ? `<div class="muted">warnings: ${s.result.warnings.map(esc).join('; ')}</div>` : '';
+      const g = Messages.group((s.result && s.result.warnings) || []), say = (h, l) => l.length ? `<div class="muted">${h}: ${l.map(r => esc(r.text)).join(' ')}</div>` : '';     // the run's messages in plain words (messages.js)
+      const warnings = say('Not done as asked', g.problem) + say('Data filled in', g.data) + say('How this run was made', g.method);
       return `<li><b style="color:${scenColor(i)}">${esc(s.name)}</b> — ${esc(planSummary(s.plan))} · ${s.plan.cycles} × ${s.plan.period} yr
         <div class="muted">${esc(vegetation(s))} · ${esc(PanUI.scenMeta(s))}</div>${warnings}</li>`; }).join('') + '</ol>';
   }
@@ -282,6 +283,7 @@ const ReportUI = (() => {
       ${harvest ? '<h2>Harvest scheduling</h2>' + harvest : ''}
       <h2>Engines</h2><ul>${engines.map(id => `<li><b>${esc(PanUI.engineLabel(id))}</b> — ${esc(PanUI.engineDetail(id))}</li>`).join('')}</ul>
       ${summary ? `<div class="muted" style="margin-top:18px">Area of interest as shown when the report was made: ${esc(summary)}</div>` : ''}
+      <div class="muted" style="margin-top:18px;border-top:1px solid #ccc;padding-top:6px">Forest Explorer ${esc((window.FE_VERSION || {}).version || 'unknown')}${(window.FE_VERSION || {}).build ? ' · build ' + esc(window.FE_VERSION.build) : ''}</div>
       </body></html>`;
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html' })), a = document.createElement('a');
     a.href = url; a.download = `scenario-${one ? 'report' : 'comparison'}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.html`;

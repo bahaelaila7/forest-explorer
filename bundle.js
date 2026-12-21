@@ -24,14 +24,14 @@ const BundleUI = (() => {
       return { name: s.name, engine: s.engine || 'fvs', params, climate: s.climate || null, plan: PanUI.clone(pl) };
     });
     return {
-      format: 'forest-explorer-bundle', version: 1, created: stamp,
-      aoi: { patches: aoiParts.map((g, i) => ({ type: 'Feature', properties: aoiStandIds[i] != null ? { name: `Stand ${aoiStandIds[i]}`, stand_id: aoiStandIds[i] } : { name: `Patch ${i + 1}` }, geometry: g })) },
+      format: 'forest-explorer-bundle', version: 1, explorer_version: (window.FE_VERSION || {}).version, created: stamp,
+      aoi: { patches: aoiParts.map((g, i) => ({ type: 'Feature', properties: { ...(aoiStandIds[i] != null ? { name: `Stand ${aoiStandIds[i]}`, stand_id: aoiStandIds[i] } : { name: `Patch ${i + 1}` }), ...(aoiRiparian.has(g) ? { riparian: 1 } : {}) }, geometry: g })) /* riparian 1: a riparian stand (app.js aoiRiparian) */ },
       scenarios: out, active: activeIdx >= 0 ? activeIdx : 0,
     };
   }
 
   function doExport() {
-    if (!aoiParts.length && !scenarios.length) { msg('Nothing to export yet — add an AOI patch and/or a scenario.', 'warn'); return; }
+    if (!aoiParts.length && !scenarios.length) { msg('Nothing to save yet: choose stands or draw an area, or make a scenario.', 'warn'); return; }
     const b = buildBundle();
     const missing = b.scenarios.filter(s => s.params && !s.params.yaml).length;
     download(`forest-explorer-bundle-${b.created.slice(0, 19).replace(/[:T]/g, '-')}.json`, JSON.stringify(b, null, 2), 'application/json');
@@ -48,7 +48,7 @@ const BundleUI = (() => {
 
   async function importBundle(b) {
     validate(b);
-    if ((aoiParts.length || scenarios.length) && !window.confirm('Importing replaces the current AOI patches and scenarios. Continue?')) { msg('import cancelled'); return; }
+    if ((aoiParts.length || scenarios.length) && !window.confirm('Opening this replaces the current area and scenarios. Go on?')) { msg('import cancelled'); return; }
     const notes = [];
     // 1. AOI patches (same path as an upload: every polygon becomes a patch)
     const patches = ((b.aoi && b.aoi.patches) || []).filter(Boolean);
@@ -56,8 +56,9 @@ const BundleUI = (() => {
     aoiParts = []; aoiStandIds = [];
     patches.forEach(f => {                                       // a stand comes back whole, with its id; any other polygon becomes a patch
       const g = f.type === 'Feature' ? f.geometry : f, id = f.type === 'Feature' && f.properties ? f.properties.stand_id : null; if (!g) return;
-      if (Number.isFinite(id) && !aoiStandIds.includes(id)) { aoiParts.push(g); aoiStandIds[aoiParts.length - 1] = id; }
-      else polysOf(g).forEach(c => { aoiParts.push({ type: 'Polygon', coordinates: c }); aoiStandIds[aoiParts.length - 1] = null; });
+      const rp = f.type === 'Feature' && f.properties && (f.properties.riparian === 1 || f.properties.riparian === '1');      // riparian when it was exported: it stays so
+      if (Number.isFinite(id) && !aoiStandIds.includes(id)) { aoiParts.push(g); aoiStandIds[aoiParts.length - 1] = id; if (rp) aoiRiparian.add(g); }
+      else polysOf(g).forEach(c => { const q = { type: 'Polygon', coordinates: c }; aoiParts.push(q); aoiStandIds[aoiParts.length - 1] = null; if (rp) aoiRiparian.add(q); });
     });
     scenarios = []; activeIdx = -1; lastSim = null;
     if (aoiParts.length) await submitAoiUnion(); else clearAoi();
@@ -81,7 +82,7 @@ const BundleUI = (() => {
       const p = s.plan || {};
       made.push({
         name: String(s.name || `Scenario ${made.length + 1}`),
-        plan: { name: p.name || 'plan', cycles: +p.cycles || 10, period: +p.period || 10, actions: Array.isArray(p.actions) ? p.actions : [] },
+        plan: Plan.fromAny(p),                                         // (a bundle of before holds thins: read into the one cutting action)
         result: null, engine: eng,
         params: params || (e && e.plugin ? { id: null, name: 'default', plugin: e.plugin, isDefault: true } : null),
         climate: s.climate || null,

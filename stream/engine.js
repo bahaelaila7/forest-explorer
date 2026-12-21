@@ -53,7 +53,7 @@ function colour(name, t) {
   return pack(...a.map((v, k) => Math.round(255 * (v + w * (b[k] - v)))));
 }
 const hex = h => pack(h >> 16 & 255, h >> 8 & 255, h & 255);
-const BARE = hex(0xf57c00), CONVERTED = hex(0x9e9e9e), REASON = { 1: 0x4d4d4d, 2: 0xf48fb1, 3: 0xc2185b, 4: 0xdce775, 5: 0xfdd835, 6: 0x8d6e63, 7: 0xbdbdbd, 8: 0x7e57c2, 9: 0x00bcd4 };
+const BARE = hex(0xf57c00), CONVERTED = hex(0x9e9e9e), REASON = { 1: 0x4d4d4d, 2: 0xf48fb1, 3: 0xc2185b, 4: 0xdce775, 5: 0xfdd835, 6: 0x8d6e63, 7: 0xbdbdbd, 8: 0x7e57c2, 9: 0x00bcd4, 10: 0xff7043 }, POSSIBLE = new Set([4, 9, 10]);      // (10 was missing here: such ground drew grey in the streamed form; POSSIBLE as the server's POSSIBLE_REASONS)
 const LAND_NAMES = { 0: 'other ground (never forest by the layers, marsh, water)', 1: 'forest land with trees', 2: 'bare forest land: cleared, not converted', 3: 'converted: was forest or holds trees, now developed or farm land or a road' };
 /* ---- an area: its pixels by id. The polygon is filled as GDAL fills it: a pixel is inside when its centre is (even-odd), in the raster's own projection ---- */
 const ringsOf = g => g.type === 'Polygon' ? g.coordinates : g.type === 'MultiPolygon' ? g.coordinates.flat() : (() => { throw new Error('a polygon is needed, not a ' + g.type); })();
@@ -148,6 +148,7 @@ class Source {
     const v = await warpTile(this.tif('ids.tif'), z, x, y); return v && v.map(i => i < lut.length ? lut[i] : 0);
   }
   async landTile(kind, z, x, y) {
+    if (kind === 'possible') { if (!(await this.z.has('land_reason.tif'))) return null; const v = await warpTile(this.tif('land_reason.tif'), z, x, y); return v && v.map(c => c !== NONE && POSSIBLE.has(c & 15) ? hex(REASON[c & 15]) : 0); }      // possible forest land
     if (kind === 'converted' && await this.z.has('land_reason.tif')) { const v = await warpTile(this.tif('land_reason.tif'), z, x, y); return v && v.map(c => c === NONE || c === 0 ? 0 : REASON[c & 15] ? hex(REASON[c & 15]) : CONVERTED); }
     const v = await warpTile(this.tif('land.tif'), z, x, y), [cls, col] = kind === 'bare' ? [2, BARE] : [3, CONVERTED]; return v && v.map(c => c === cls ? col : 0);
   }

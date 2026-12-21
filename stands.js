@@ -9,7 +9,7 @@
    colours the polygons per cycle (instead of the pixel raster). */
 /* Shared "info on click" display (stands + prototype layers): popup at the click | a draggable info box | off. Remembered per browser. */
 const InfoUI = (() => {
-  const KEY = 'feInfoMode'; let mode = 'popup', box = null, popup = null;
+  const KEY = window.feName ? feName('feInfoMode') : 'feInfoMode'; let mode = 'popup', box = null, popup = null;
   try { mode = localStorage.getItem(KEY) || 'popup'; } catch (e) { /* storage unavailable: default */ }
   function ensureBox() {
     if (box) return box;
@@ -42,8 +42,10 @@ const StandsUI = (() => {
   const SRC = 'stands', L_FILL = 'stands-fill', L_LINE = 'stands-line', L_SEL = 'stands-sel';
   const AREAS = [{ id: 'baker_fl', label: 'Baker County, FL (prototype)', url: '/stands/baker_fl.geojson' }];   // + every stand run of /proto/manifest.json (init)
   const STATUS = { 1: ['forest', '#2e7d32'], 2: ['harvested (loss since 2017)', '#e65100'], 3: ['regenerating', '#f9a825'], 4: ['forest (not in TreeMap)', '#6a1b9a'],
-                   5: ['open in LANDFIRE 2022, was forest, not converted (stand added)', '#1565c0'] };   // 5: standmap g32, on ground open in LANDFIRE's 2022 heights that no stand covered (mostly regrown: G55 am. 18)
-  const S = { on: false, data: null, area: AREAS[0], popup: null, color: 'status', byId: new Map(), simOn: false, simPopup: null };
+                   5: ['open in LANDFIRE 2022, was forest, not converted (stand added)', '#1565c0'],
+                   6: ['riparian (stream, shore or floodplain forest)', '#00838f'] };   // 6: standmap G78, forest land in the riparian zone: stands of its own (`riparian` 1 in the layer)   // 5: standmap g32, on ground open in LANDFIRE's 2022 heights that no stand covered (mostly regrown: G55 am. 18)
+  const S = { on: false, data: null, area: AREAS[0], popup: null, color: 'status', byId: new Map(), simOn: false, simPopup: null, ready: false };
+  const L_RIP = 'stands-rip';                                     // riparian stands: a teal dashed outline under every colouring
   const MAX_SEL = () => maxUnits();                                           // polygons of the AOI simulated one by one (server limit MAX_STANDS; app.js MAX_UNITS)
   /* the stands selected are the stands among the AOI's polygons (app.js aoiStandIds): the AOI keeps their outlines, so stands of several counties
      and drawn patches go together, and the selection outlives a change of the area shown */
@@ -66,7 +68,7 @@ const StandsUI = (() => {
 
   function colorExpr(overview = false) {
     if (overview && (S.color === 'status' || !(S.area.rec.means || []).includes(S.color))) return '#5d7f68';     // a county has no status and no mean of this number
-    if (S.color === 'status') return ['match', ['get', 'status'], 1, STATUS[1][1], 2, STATUS[2][1], 3, STATUS[3][1], 4, STATUS[4][1], 5, STATUS[5][1], '#888'];
+    if (S.color === 'status') return ['match', ['get', 'status'], 1, STATUS[1][1], 2, STATUS[2][1], 3, STATUS[3][1], 4, STATUS[4][1], 5, STATUS[5][1], 6, STATUS[6][1], '#888'];
     const ramps = { BALIVE: [0, 150], STANDHT: [0, 100], QMD: [0, 16], CANOPYPCT: [0, 100], GEN_BA: [0, 150], GEN_TPA: [0, 600], GEN_QMD: [0, 16], GEN_BA_SD: [0, 100], AE_BA: [0, 150], AE_TPA: [0, 600], AE_QMD: [0, 16], AE_SOFT: [0, 1], BARE: [0, 1], OPEN22: [0, 1] };
     const own = declared().find(c => c.name === S.color); if (own) ramps[S.color] = [own.lo, own.hi];
     const [lo, hi] = ramps[S.color] || [0, 1], pal = (S.color === 'BARE' || S.color === 'OPEN22') ? BARE_RAMP : ['#f7fcb9', '#41ab5d', '#004529'];
@@ -74,7 +76,8 @@ const StandsUI = (() => {
       ['interpolate', ['linear'], ['get', S.color], lo, pal[0], (lo + hi) / 2, pal[1], hi, pal[2]], '#bbbbbb'];
   }
   const BARE_RAMP = ['#f2f0eb', '#f4a259', '#9c3a06'];          // share of a stand that is bare former forest: pale to burnt orange
-  function legend() {
+  function legend() { legendOnly(); line(); }
+  function legendOnly() {
     const el = $('stLegend'); if (!el) return;
     if (S.color === 'status') { el.innerHTML = Object.values(STATUS).map(([l, c]) => `<span class="stkey"><i style="background:${c}"></i>${esc(l)}</span>`).join(''); return; }
     if (S.color === 'BARE') { el.innerHTML = `<span class="stramp" style="background:linear-gradient(90deg,${BARE_RAMP.join(',')})"></span> share of the stand that is bare forest land (cleared in the last years, not converted): 0 to 1; grey = not read`; return; }
@@ -102,12 +105,14 @@ const StandsUI = (() => {
     const add = (o) => map.addLayer({ ...o, ...sl }, before);
     if (!map.getLayer(L_FILL)) add({ id: L_FILL, type: 'fill', source: SRC, paint: { 'fill-color': colorExpr(), 'fill-opacity': 0.45 } });
     if (!map.getLayer(L_LINE)) add({ id: L_LINE, type: 'line', source: SRC, paint: { 'line-color': '#1b1b1b', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.2, 14, 1.2] } });
+    if (!map.getLayer(L_RIP)) add({ id: L_RIP, type: 'line', source: SRC, filter: ['any', ['==', ['get', 'riparian'], 1], ['==', ['get', 'status'], 6]],
+                                     paint: { 'line-color': '#26c6da', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1, 14, 2.4], 'line-dasharray': [2, 1.5] } });
     if (!map.getLayer(L_PICK)) add({ id: L_PICK, type: 'fill', source: SRC, filter: pickFilter(), paint: { 'fill-color': '#00e5ff', 'fill-opacity': 0.25 } });
     if (!map.getLayer(L_PICKL)) add({ id: L_PICKL, type: 'line', source: SRC, filter: pickFilter(), paint: { 'line-color': '#00e5ff', 'line-width': 2.5 } });
     if (!map.getLayer(L_SEL)) add({ id: L_SEL, type: 'line', source: SRC, filter: ['==', ['get', 'stand_id'], -1], paint: { 'line-color': '#00e5ff', 'line-width': 3 } });
   }
   function removeLayers() {
-    for (const l of [L_SEL, L_PICKL, L_PICK, L_LINE, L_FILL, L_OVL, L_OVF]) if (map.getLayer(l)) map.removeLayer(l);
+    for (const l of [L_SEL, L_PICKL, L_PICK, L_RIP, L_LINE, L_FILL, L_OVL, L_OVF]) if (map.getLayer(l)) map.removeLayer(l);
     for (const src of [SRC, OV_SRC]) if (map.getSource(src)) map.removeSource(src);
     InfoUI.close();
   }
@@ -116,23 +121,33 @@ const StandsUI = (() => {
     const walk = c => { if (typeof c[0] === 'number') { w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]); } else c.forEach(walk); };
     fc.features.forEach(f => walk(f.geometry.coordinates)); return [[w, s], [e, n]];
   }
+  /* TreeMap's numbers of a stand. A stand map made without TreeMap (the one cut on the generated vegetation) holds none of them: its popup shows
+     none and its colour menu offers none (the record of its tiles says what its stands hold) */
+  const TM_FIELDS = ['BALIVE', 'STANDHT', 'QMD', 'TPA_LIVE', 'CANOPYPCT', 'SOFTWOOD_FRAC', 'tm_frac', 'tm_main', 'tm_share', 'tm_n'];
+  function fitColors(a) {
+    const og = $('stColorTM'); if (!og || !a) return;
+    const t = a.tiles ? a : AREAS.find(x => x.tiles && (x.pre || '') === (a.pre || '') && (x.nth || 0) === (a.nth || 0)), keep = t && t.rec && t.rec.keep;
+    const none = Array.isArray(keep) && !TM_FIELDS.some(k => keep.includes(k)); og.hidden = og.disabled = none;
+    if (none && TM_FIELDS.includes(S.color)) { S.color = keep.includes('AE_BA') ? 'AE_BA' : 'status'; $('stColor').value = S.color; legend(); }
+  }
   function popupHtml(p) {
     const st = STATUS[p.status] ? STATUS[p.status][0] : p.status;
-    const rows = [['status', st], ['area', f1(p.area_ha) + ' ha'], p.loss_year ? ['harvest (loss) year', p.loss_year] : null,
-      ['basal area', f1(p.BALIVE) + ' ft²/ac'], ['stand height', f1(p.STANDHT) + ' ft'], ['QMD', f1(p.QMD) + ' in'], ['live TPA', f1(p.TPA_LIVE)],
-      ['canopy cover', f1(p.CANOPYPCT) + ' %'], ['softwood share (BA)', f1(100 * (p.SOFTWOOD_FRAC ?? NaN)) + ' %'],
-      ['TreeMap pixels', f1(100 * (p.tm_frac ?? 0)) + ' % of the stand'],
+    const tm = TM_FIELDS.some(k => p[k] !== undefined);          // a stand map made without TreeMap holds none of TreeMap's numbers: nothing of TreeMap is shown for it
+    const rows = [['status', st], p.riparian === 1 ? ['zone', 'Riparian'] : null, ['area', f1(p.area_ha) + ' ha'], p.loss_year ? ['harvest (loss) year', p.loss_year] : null,
+      ...(tm ? [['basal area (TreeMap 2022)', f1(p.BALIVE) + ' ft²/ac'], ['stand height (TreeMap 2022)', f1(p.STANDHT) + ' ft'], ['QMD (TreeMap 2022)', f1(p.QMD) + ' in'], ['live TPA (TreeMap 2022)', f1(p.TPA_LIVE)],
+        ['canopy cover (TreeMap 2022)', f1(p.CANOPYPCT) + ' %'], ['softwood share (BA; TreeMap 2022)', f1(100 * (p.SOFTWOOD_FRAC ?? NaN)) + ' %'],
+        ['TreeMap pixels', f1(100 * (p.tm_frac ?? 0)) + ' % of the stand']] : []),
       p.BARE != null ? [`bare forest land (cleared ${p.BARE_YEARS || 'in the last years'}, not converted)`, f1(100 * p.BARE) + ' % of the stand'] : null,
       p.OPEN22 != null ? ['open in LANDFIRE 2022 (mostly regrown)', f1(100 * p.OPEN22) + ' % of the stand'] : null,
       p.AE_BA != null ? ['AlphaEarth-anchored map', `BA ${f1(p.AE_BA)} ft²/ac · ${f1(p.AE_TPA)} TPA · QMD ${f1(p.AE_QMD)} in · softwood ${f1(100 * p.AE_SOFT)} % · most basal area: ${p.AE_DOM}`] : null,
       p.AE_AGE != null ? [`stand age (${p.AE_AGE_FROM === 'cleared' ? 'years since the clearing on record' : 'bank-weighted'}; given to the harvest generators)`, f1(p.AE_AGE) + ' yr'] : null,
       p.AE_PLANTED != null ? ['chance of being planted (a harvest run draws the origin from it)', f1(100 * p.AE_PLANTED) + ' %'] : null,
       p.AE_TYPE != null ? ['largest forest type (to look at; not given to the engines)', p.AE_TYPE] : null,
-      p.GEN_BA != null ? ['generative (prototype)', `BA ${f1(p.GEN_BA)} ± ${f1(p.GEN_BA_SD)} ft²/ac · ${f1(p.GEN_TPA)} TPA · QMD ${f1(p.GEN_QMD)} in`] : null, ['TreeMap plots', `${p.tm_n ?? 0} (main ${f1(100 * (p.tm_share ?? 0))} %)`],
+      p.GEN_BA != null ? ['generative (prototype)', `BA ${f1(p.GEN_BA)} ± ${f1(p.GEN_BA_SD)} ft²/ac · ${f1(p.GEN_TPA)} TPA · QMD ${f1(p.GEN_QMD)} in`] : null, tm ? ['TreeMap plots', `${p.tm_n ?? 0} (main ${f1(100 * (p.tm_share ?? 0))} %)`] : null,
       ['available water 0–30 cm', p.awc030 == null ? '–' : `${f1(300 * p.awc030)} mm (${(+p.awc030).toFixed(3)} cm/cm)`], ['clay / sand 0–30 cm', `${f1(p.clay030)} / ${f1(p.sand030)} %`]].filter(Boolean);
     for (const c of declared()) if (p[c.name] != null) rows.push([c.label, `${f1(p[c.name])} ${c.units || ''}`]);
     return `<div class="stpop"><b>Stand ${p.stand_id}</b><table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table>
-      <button type="button" class="btn" id="stSim" title="This stand alone becomes the area of interest${p.status === 2 && !(p.tm_frac > 0) ? ' (harvested stand: no TreeMap pixels; on the TreeMap source there is no vegetation for it)' : ''}">Simulate this stand</button>
+      <button type="button" class="btn" id="stSim" title="This stand alone becomes the area of interest${tm && p.status === 2 && !(p.tm_frac > 0) ? ' (harvested stand: no TreeMap pixels; on the TreeMap source there is no vegetation for it)' : ''}">Simulate this stand</button>
       <button type="button" class="btn sec" id="stAdd" style="margin-top:6px" title="Add this stand to the polygons of the area of interest, or take it out (the same as a Shift-click on it)">${sel().has(p.stand_id) ? 'Remove from the area of interest' : 'Add to the area of interest'}</button></div>`;
   }
   const pickFilter = () => ['in', ['get', 'stand_id'], ['literal', [...sel()]]];
@@ -144,7 +159,7 @@ const StandsUI = (() => {
   function toggleStand(id, f) {                                    // a stand joins the AOI's polygons with its whole outline, or leaves them (app.js)
     if (sel().has(id)) { removeStandPart(id); return; }
     if (full()) return;
-    addStandParts([[id, f.geometry]]);
+    noteStandRiparian(f); addStandParts([[id, f.geometry]]);
   }
   function centroid(f) {                                          // area-weighted centroid of the largest polygon's outer ring
     const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
@@ -175,13 +190,13 @@ const StandsUI = (() => {
      takes, spread evenly over the stands' numbers, and the status line says how many and what share of the area. -> the number added */
   async function selectInPolygon(geom, what = 'the polygon') {
     const at = insideOf(geom), have = sel(), list = [], start = S.area, pre = start.pre || ''; let had = 0;
-    const take = fs => { for (const f of fs) { const c = centroid(f); if (!c || !at.has(c)) continue; if (have.has(f.properties.stand_id)) had++; else list.push([f.properties.stand_id, f.geometry, f.properties.area_ha || 0]); } };
+    const take = fs => { for (const f of fs) { const c = centroid(f); if (!c || !at.has(c)) continue; if (have.has(f.properties.stand_id)) had++; else { noteStandRiparian(f); list.push([f.properties.stand_id, f.geometry, f.properties.area_ha || 0]); } } };
     try {
       if (isTiles() || start.id.startsWith(pre + 'county:')) {
         const under = AREAS.filter(a => a.id.startsWith(pre + 'county:') && a.bounds && at.meets(a.bounds)); let k = 0;
         for (const a of under) { setStatus(`reading the stands inside ${what}… county ${++k} of ${under.length} (${a.label})`); take((await wholeCounty(a)).values()); if (S.area !== start) { setStatus('another stand map was chosen meanwhile: no stand was added'); return 0; } }
       } else { if (!S.data) await load(); if (!S.data || S.area !== start) return 0; take(S.data.features); }
-    } catch (err) { setStatus('error: ' + err.message); return 0; }
+    } catch (err) { setError('error', err); return 0; }
     const room = Math.max(0, MAX_SEL() - aoiParts.length), n = list.length, ha = v => v.reduce((a, x) => a + x[2], 0); let got = list;
     if (n > room) { list.sort((a, b) => a[0] - b[0]); got = Array.from({ length: room }, (_, i) => list[Math.floor((i + 0.5) * n / room)]); }
     if (got.length) addStandParts(got.map(([id, g]) => [id, g]));
@@ -215,7 +230,7 @@ const StandsUI = (() => {
     try {
       setStatus(`reading the outline of stand ${id}…`); const f = (await wholeCounty(a)).get(id); if ((S.area.pre || '') !== from) return null;      // (another stand map was chosen meanwhile)
       setStatus(f ? `stand ${id} (${a.label})` : `stand ${id} is not in the layer of ${a.label}`); return f || null;
-    } catch (err) { setStatus('error: ' + err.message); return null; }
+    } catch (err) { setError('error', err); return null; }
   }
   async function shiftAdd(id) {                                  // shift-click: add / remove a stand to the simulation selection (switches to stands mode)
     const f = sel().has(id) ? null : await whole(id); if (!f && !sel().has(id)) return;      // the AOI holds whole outlines
@@ -231,16 +246,16 @@ const StandsUI = (() => {
     const b = root && root.querySelector('#stSim');
     if (b) b.onclick = async () => {
       const g = await whole(id); if (!g) return;                                                  // full-resolution geometry (not the tile-clipped one)
-      setAoiToStand(id, g.geometry);                                                              // the stand alone becomes the AOI (app.js)
+      noteStandRiparian(g); setAoiToStand(id, g.geometry);                                                              // the stand alone becomes the AOI (app.js)
       InfoUI.close();
-      setStatus(`stand ${id} (${f1(f.properties.area_ha)} ha) set as the AOI — choose an engine and Simulate`);
+      setStatus(`stand ${id} (${f1(f.properties.area_ha)} ha) is now the area to simulate: build a plan and Run`);
     };
     const add = root && root.querySelector('#stAdd');
     if (add) add.onclick = async () => { InfoUI.close(); await shiftAdd(id); };
   }
   async function toggle(on, fit = true) {                       // fit: zoom to all the stands (not when a click on the map brought us here)
-    S.on = on;
-    if (!on) { removeLayers(); say(''); return; }
+    S.on = on; FEUI.set({ stands: on });
+    if (!on) { removeLayers(); say(''); line(); return; }
     try {
       if (isTiles()) {
         const rec = S.area.rec, b = rec.bounds; await load(); addLayers();
@@ -253,7 +268,12 @@ const StandsUI = (() => {
       const n = S.data.features.length, ha = S.data.features.reduce((a, f) => a + (f.properties.area_ha || 0), 0);
       say(`${n.toLocaleString()} stands · ${Math.round(ha).toLocaleString()} ha forest land`);
       legend();
-    } catch (err) { say('error: ' + err.message); $('stOn').checked = false; S.on = false; }
+    } catch (err) {
+      // the built-in prototype area is not on every server: the switch then shows the first stand map or county that is there
+      const next = AREAS.find(x => x !== S.area && (x.tiles || x.state));
+      if (S.area === AREAS[0] && !S.area.tiles && !S.area.state && next) { setArea(next, fit, true); return; }
+      say('error: ' + err.message); $('stOn').checked = false; S.on = false; line();
+    }
   }
   /* ---------------- projected stands (simulation result) ---------------- */
   function simFeatures(sim, metric, cycle) {
@@ -319,7 +339,7 @@ const StandsUI = (() => {
   function setArea(a, fit, show = false) {                       // show: turn the layer on when it is off (the select alone does not)
     if (!a) return;
     const other = (a.pre || '') !== (S.area.pre || ''); if (other) standPartsToPatches();
-    S.area = a; if (other) ownNumbers(a); S.data = null; $('stArea').value = a.id; about();   // (the stands already among the AOI's polygons stay: the AOI holds their outlines)
+    S.area = a; if (other) ownNumbers(a); fitColors(a); S.data = null; $('stArea').value = a.id; about(); if (a.tiles || a.state) FEUI.set({ area: a.id }); line();   // (the stands already among the AOI's polygons stay: the AOI holds their outlines)
     if (S.on) { removeLayers(); toggle(true, fit); } else if (show) { $('stOn').checked = true; toggle(true, fit); }
   }
   /* every stand map's areas: all its counties as one tiled layer, then county by county. The first map's ids are plain, a further one's begin with its own */
@@ -336,36 +356,97 @@ const StandsUI = (() => {
       for (const c of (ix && ix.counties) || []) AREAS.push({ ...of, id: of.pre + 'county:' + c.geoid, label: `${c.name} County, ${c.state}`, url: `${of.base}${c.geoid}.geojson`, bounds: c.bounds, state: c.state, stands: c.stands });
       if (ix && (ix.counties || []).length) $('stHere').hidden = false; $('stArea').innerHTML = areaOptions();
     }));
-    const first = AREAS.find(a => a.tiles && a.nth === 0);
-    if (streamed() && first && !S.on) {                              // the streamed page starts with the first stand map, coloured by its vegetation
-      ownNumbers(first);
+    const first = AREAS.find(a => a.tiles && a.nth === 0), ui = FEUI.get(), counties = AREAS.filter(a => a.state || a.tiles);
+    fitColors(S.area); S.ready = true; line();
+    /* start where there is data (docs/USABILITY.md C5): with a county stand map, the stands on at the county last seen (else the first), its last
+       colouring; the map's view is app.js's. A streamed page seen before does the same; its first visit stays as it was (below). */
+    const last = counties.find(a => a.id === ui.area), start = last || (!streamed() && counties.find(a => a.state));
+    if (start && ui.stands !== false && !S.on && (!streamed() || last)) {
+      if (ui.color && [...$('stColor').options].some(o => o.value === ui.color && !o.disabled && !(o.parentNode.disabled))) { S.color = ui.color; $('stColor').value = ui.color; }
+      const go = () => setArea(start, !ui.view, true); if (map.isStyleLoaded()) go(); else map.once('idle', go);
+    } else if (streamed() && first && !S.on) {                              // the streamed page starts with the first stand map, coloured by its vegetation
+      ownNumbers(first); fitColors(first);
       const go = () => setArea(first, false, true); if (map.isStyleLoaded()) go(); else map.once('idle', go);
     }
   }
+  /* the stands line (docs/USABILITY.md C1): which stand map, which county, how many stands and how many riparian; or that there is none and what
+     to set. Shown at the top of the stands group and in the map's legend (app.js updateMapLegend). */
+  function lineText() {
+    const counties = AREAS.filter(a => a.state || a.tiles);
+    if (!counties.length) return !S.ready ? 'Looking for a stand map…' : streamed() ? 'This site carries no stand map.'
+      : 'This server has no stand map: set FE_COUNTY_STANDS to the folder of one (the folder with its index.json) and start the server again.';
+    const m = maps[S.area.nth || 0] || {}, meta = window.FE_META || {};
+    const name = m.title || m.id || meta.stand_map || '';
+    if (!(S.area.state || S.area.tiles)) return `Stand map${name ? ': ' + name : ''} (${counties.filter(a => a.state).length} counties) · shown: ${S.area.label}`;
+    const where = S.area.tiles ? `all ${S.area.rec.counties} counties` : S.area.label;
+    let n = S.area.tiles ? S.area.rec.stands : S.area.stands, rip = null;
+    if (S.data && !S.area.tiles) { n = S.data.features.length; rip = S.data.features.filter(f => f.properties.riparian === 1 || f.properties.status === 6).length; }
+    return [name ? `Stand map: ${name}` : 'Stands', where, n != null ? `${(+n).toLocaleString()} stands` : '', rip != null ? `${rip.toLocaleString()} riparian` : '', S.on ? '' : 'the layer is off'].filter(Boolean).join(' · ');
+  }
+  function line() { const e = $('stLine'); if (e) e.textContent = lineText(); if (typeof updateMapLegend === 'function') updateMapLegend(); }
+  /* find a county by its name, or go to a point (C6): local only */
+  function find(q, go) {
+    const m = String(q).match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
+    const n = $('stFindN');
+    if (m) {
+      const lat = +m[1], lng = +m[2];
+      if (Math.abs(lat) > 90 || Math.abs(lng) > 180) { n.textContent = 'not a point: latitude first (−90 to 90), then longitude (−180 to 180)'; return; }
+      n.textContent = go ? `the map is at ${lat}, ${lng}` : 'Enter: go to this point (latitude, longitude)';
+      if (go) map.jumpTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 12) });
+      return;
+    }
+    const t = String(q).trim().toLowerCase(), sel = $('stArea'); let first = null, k = 0;
+    for (const o of sel.options) { const hit = !t || o.textContent.toLowerCase().includes(t); o.hidden = !hit; if (hit) { k++; if (!first) first = o; } }
+    for (const g of sel.querySelectorAll('optgroup')) g.hidden = ![...g.children].some(o => !o.hidden);
+    n.textContent = !t ? '' : k ? `${k} match${k === 1 ? '' : 'es'}${go ? '' : ': Enter takes the first, ' + first.textContent}` : 'no county of the stand map by that name';
+    if (go && first) { const a = AREAS.find(x => x.id === first.value); if (a) { setArea(a, true, true); n.textContent = 'shown: ' + a.label; } }
+  }
+  /* a click beside the stands says why there is no stand there (C4): the ground at the point, from the request the map tools make (/landat) */
+  const PASSIVE = /^(aoi-|draft-|stands-line|stands-rip|stands-pick|stands-sel|stands-ov-line)/;
+  function onEmptyClick(e) {
+    if (!S.on || (typeof drawing !== 'undefined' && drawing)) return;
+    if (map.queryRenderedFeatures(e.point).some(f => !PASSIVE.test(f.layer.id))) return;      // a stand, a county, a plot: their own click answers
+    if (isTiles() && map.getZoom() < S.area.rec.minzoom) return;
+    const c = typeof MapTools !== 'undefined' ? MapTools.countyAt(e.lngLat.lng, e.lngLat.lat) : undefined;
+    const where = c === null ? 'This point lies outside the counties of the stand map.' : '';
+    const root = InfoUI.show(e.lngLat, 'No stand here', `<div class="stpop"><b>No stand here</b><div id="stWhy">${esc(where || 'No stand of this map covers this point.')} The ground here: <i>reading…</i></div></div>`);
+    if (!root || typeof MapTools === 'undefined' || !MapTools.groundAt) return;
+    MapTools.groundAt(e.lngLat.lng, e.lngLat.lat).then(d => {
+      const w = root.querySelector('#stWhy'); if (!w) return;
+      const g = d ? MapTools.groundText(d) : null, why = d && d.reason && d.reason.why ? ` (${d.reason.why})` : '';
+      const said = !d ? 'this server cannot say what the ground is here.' : d.class === 1 ? `${g}, but no stand of this map covers it (a stand map leaves out patches smaller than its least stand).`
+        : d.class === 2 ? `${g}: no trees yet; it can be planted (draw it as a patch).` : `${g}${why}: not forest land, so no stand.`;
+      w.textContent = (where ? where + ' ' : '') + 'The ground here: ' + said;
+    });
+  }
   function init() {
-    const host = document.getElementById('fiaGrp'); if (!host) return;
-    const g = document.createElement('details'); g.className = 'grp fia'; g.id = 'stGrp';
+    const host = document.getElementById('layersBody'); if (!host) return;      // the group "Stands" of the left panel (docs/USABILITY.md D9)
+    const g = document.createElement('details'); g.className = 'grp fia'; g.id = 'stGrp'; g.open = true;
     g.innerHTML = `<summary><h2>Stands — delineated (prototype)</h2>
       <label class="fswitch" title="Show delineated stand polygons"><input type="checkbox" id="stOn" role="switch" aria-label="Show stands layer"><span></span></label></summary>
-      <div class="fbody"><div class="hint"><span id="stAbout">${esc(ABOUT)}</span> Click a stand for its attributes; <b>Simulate this
-      stand</b> makes it the AOI. Where a region's stands are there county by county (a stand never crosses a county line), choose the county under <b>Area</b>, or move the map and press <b>County at the map centre</b>; one county is shown at a time. <b>All counties (tiles)</b>, where it is offered, shows every county at once: only the tiles in view are read; to simulate or select a stand, its county is loaded.</div>
+      <div class="fbody"><div class="stline" id="stLine" role="status" aria-live="polite"></div><div class="hint"><span id="stAbout">${esc(ABOUT)}</span> Click a stand for its attributes; <b>Simulate this
+      stand</b> makes it the area to simulate. Where a region's stands are there county by county (a stand never crosses a county line), choose the county under <b>Area</b>, or move the map and press <b>County at the map centre</b>; one county is shown at a time. <b>All counties (tiles)</b>, where it is offered, shows every county at once: only the tiles in view are read; to simulate or select a stand, its county is loaded.</div>
       <div class="hint"><b>Several stands:</b> <b>Shift-click</b> (or Ctrl / ⌘-click) each stand to add it to the area of interest, and again to remove it — up to ${MAX_SEL()} polygons,
       stands of several counties and drawn patches together; each is simulated on its own. Under <b>Area of interest</b>, <b>Click adds stands</b> makes a plain click do the same, and <b>Select stands in polygon</b> adds every stand inside a drawn polygon.</div>
       ${InfoUI.selectHtml()}
+      <label class="field" for="stFind">Find a county, or a point (latitude, longitude)</label>
+      <input id="stFind" type="search" autocomplete="off" placeholder="a county's name, or 33.9, -83.1" title="Typing narrows the counties below; Enter takes the first. A latitude and a longitude move the map there. Nothing leaves this page.">
+      <div class="hint" id="stFindN" aria-live="polite"></div>
       <label class="field" for="stArea">Area / stand run</label><select id="stArea">${areaOptions()}</select>
       <button type="button" id="stHere" class="mini" hidden title="Show the stands of the county at the centre of the map">County at the map centre</button>
-      <label class="field" for="stColor">Color by</label><select id="stColor"><option value="status">status</option><option value="BALIVE">basal area</option>
-      <option value="STANDHT">stand height</option><option value="QMD">QMD</option><option value="CANOPYPCT">canopy cover</option>
+      <label class="field" for="stColor">Color by</label><select id="stColor"><option value="status">status</option>
+      <optgroup id="stColorTM" label="TreeMap 2022 (stand maps that hold it)"><option value="BALIVE">basal area — TreeMap</option>
+      <option value="STANDHT">stand height — TreeMap</option><option value="QMD">QMD — TreeMap</option><option value="CANOPYPCT">canopy cover — TreeMap</option></optgroup>
       <optgroup label="Generative vegetation (prototype, TreeMap-independent)"><option value="GEN_BA">basal area — generative</option><option value="GEN_TPA">trees per acre — generative</option>
       <option value="GEN_QMD">QMD — generative</option><option value="GEN_BA_SD">basal area — sample spread</option></optgroup>
       <optgroup label="AlphaEarth-anchored vegetation map (TreeMap-independent) — new"><option value="AE_BA">basal area — AlphaEarth map</option><option value="AE_TPA">trees per acre — AlphaEarth map</option>
       <option value="AE_QMD">QMD — AlphaEarth map</option><option value="AE_SOFT">softwood share — AlphaEarth map</option></optgroup>
       <optgroup label="Bare forest land, not converted"><option value="BARE">bare (cleared in the last years) — share of the stand</option><option value="OPEN22">open in LANDFIRE 2022 (mostly regrown) — share of the stand</option></optgroup></select>
       <div id="stLegend" class="hint" style="margin-top:6px"></div><div class="hint" id="stStatus" role="status" aria-live="polite"></div></div>`;
-    host.parentNode.insertBefore(g, host);
+    host.prepend(g);
     $('stOn').addEventListener('change', e => toggle(e.target.checked));
     $('stColor').addEventListener('change', e => {
-      S.color = e.target.value; if (map.getLayer(L_FILL)) map.setPaintProperty(L_FILL, 'fill-color', colorExpr());
+      S.color = e.target.value; FEUI.set({ color: S.color }); if (map.getLayer(L_FILL)) map.setPaintProperty(L_FILL, 'fill-color', colorExpr());
       if (map.getLayer(L_OVF)) map.setPaintProperty(L_OVF, 'fill-color', colorExpr(true)); legend();
     });
     $('stArea').addEventListener('change', e => { const a = AREAS.find(x => x.id === e.target.value); setArea(a, true, !!(a && a.tiles)); });      // (a map of all counties is chosen to be seen)
@@ -374,7 +455,10 @@ const StandsUI = (() => {
       if (!a) { say('no county with a stands layer at the centre of the map'); return; }
       if (a.id !== S.area.id || !S.on) setArea(a, false, true);
     });
-    standMaps().catch(() => {});
+    standMaps().catch(() => {}).finally(() => { S.ready = true; line(); });
+    $('stFind').addEventListener('input', e => find(e.target.value, false));
+    $('stFind').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); find(e.target.value, true); } });
+    map.on('click', onEmptyClick);
     map.on('click', L_OVF, e => {                                // a county of the overview: go to it (its stands show from the tiles' least zoom)
       const f = e.features && e.features[0], b = f && (typeof f.properties.bounds === 'string' ? JSON.parse(f.properties.bounds) : f.properties.bounds);
       if (b) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 30, duration: 600 });
@@ -405,5 +489,6 @@ const StandsUI = (() => {
     }
     await shiftAdd(standId);
   }
-  return { init, add: shiftAdd, selectInPolygon, said, refreshPick, showSim, clearSim, isSim: () => S.simOn, map: () => (maps[S.area.nth || 0] || {}).id || null, addFromProto, addKey };
+  return { init, add: shiftAdd, selectInPolygon, said, refreshPick, showSim, clearSim, isSim: () => S.simOn, on: () => S.on, lineText, legendHTML: () => ($('stLegend') || {}).innerHTML || '',
+           colorLabel: () => S.color === 'status' ? 'status' : ($('stColor').selectedOptions[0] || {}).textContent || S.color, map: () => (maps[S.area.nth || 0] || {}).id || null, addFromProto, addKey };
 })();
