@@ -69,6 +69,9 @@ async function boot() {
     el('convRow').hidden = false; el('convHint').hidden = false; el('showConv').onchange = () => updateBare();
     updateBare(false);
   }
+  if (SOURCES.some(s => s.land_change)) {                        // a source with the proposed rule changes on file (land_change.tif)
+    el('changeRow').hidden = false; el('showChange').onchange = () => { el('changeHint').hidden = !el('showChange').checked; setChangeVisible(el('showChange').checked); };
+  }
   const src0=(meta.sources||[])[0], eng0=(meta.engines||[])[0];
   el('subline').textContent = [src0&&src0.detail, !RUNS ? NO_ENGINE : eng0&&('engine: '+eng0.name)].filter(Boolean).join(' · ');
 
@@ -228,6 +231,14 @@ function setBareVisible(on, id){                               // the layer of b
   if (!on) return;
   map.addSource('bareland', {type:'raster', tileSize:256, tiles:[`/landtiles/bare/{z}/{x}/{y}.png?source=${encodeURIComponent(id)}`]});
   map.addLayer({id:'bareland', type:'raster', source:'bareland', paint:{'raster-opacity':0.85}}, aoiBeforeId());
+}
+function setChangeVisible(on){                                  // the proposed forest-land rule changes, on top of the land layers
+  if (map.getLayer('landchange')) map.removeLayer('landchange');
+  if (map.getSource('landchange')) map.removeSource('landchange');
+  const src = SOURCES.find(s => s.land_change && s.id === (sourceInfo() || {}).id) || SOURCES.find(s => s.land_change);
+  if (!on || !src) return;
+  map.addSource('landchange', {type:'raster', tileSize:256, tiles:[`/landtiles/change/{z}/{x}/{y}.png?source=${encodeURIComponent(src.id)}`]});
+  map.addLayer({id:'landchange', type:'raster', source:'landchange', paint:{'raster-opacity':0.9, 'raster-resampling':'nearest'}}, aoiBeforeId());
 }
 function setConvVisible(on, id){                               // converted ground in grey, under the bare layer
   const src = map.getSource('convland'), url = `/landtiles/converted/{z}/{x}/{y}.png?source=${encodeURIComponent(id)}`;

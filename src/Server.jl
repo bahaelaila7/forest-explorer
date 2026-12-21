@@ -84,6 +84,15 @@ _land_reason(app::App) = get!(LAND_REASON, app.id) do
     p = joinpath(app.datadir, "land_reason.tif"); isfile(p) ? Raster.RasterCtx(p) : nothing
 end
 _reason_image(codes::AbstractMatrix{UInt8}) = (clear = Color.RGBA{Color.N0f8}(0, 0, 0, 0); map(c -> (c == 0x00 || c == 0xff) ? clear : get(REASON_RGBA, c & 0x0f, CONVERTED_RGBA), codes))
+# Proposed changes to the forest-land rule (standmap G81, a source's land_change.tif, where it is there): 1 = would become forest land (a farm-typed
+# pixel inside a clearing), 2 = would leave forest land (cleared long ago, no trees since), 3 = both in turn (it leaves). Nothing of the source's
+# land, stands or vegetation is changed by it: an overlay to look at.
+const LAND_CHANGE = Dict{String,Union{Nothing,Raster.RasterCtx}}()
+_land_change(app::App) = get!(LAND_CHANGE, app.id) do
+    p = joinpath(app.datadir, "land_change.tif"); isfile(p) ? Raster.RasterCtx(p) : nothing
+end
+const CHANGE_RGBA = Dict{UInt8,Color.RGBA{Color.N0f8}}(0x01 => _rgba(0x0000e676), 0x02 => _rgba(0x00ff1744), 0x03 => _rgba(0x00ff1744))
+_change_image(codes::AbstractMatrix{UInt8}) = (clear = Color.RGBA{Color.N0f8}(0, 0, 0, 0); map(c -> get(CHANGE_RGBA, c, clear), codes))
 "An explanation code in words, by the source's land.reasons (names, why, last_seen): (code, name, why, last_seen); nothing for no code."
 function _reason_decode(code::Integer, reasons)
     (code == 0 || code == 255 || reasons === nothing) && return nothing
@@ -107,6 +116,10 @@ function _land_app(id)
 end
 _land_image(cls::AbstractMatrix{UInt8}, kind::AbstractString) = (k = LAND_TILE_KINDS[kind]; clear = Color.RGBA{Color.N0f8}(0, 0, 0, 0); map(c -> c == k[1] ? k[2] : clear, cls))
 function _land_tile(app::App, z::Int, x::Int, y::Int, kind::AbstractString="bare")
+    if kind == "change"                                                      # the proposed rule changes, where the source holds them
+        ch = _land_change(app); ch === nothing && return HTTP.Response(204)
+        return HTTP.Response(200, ["Content-Type" => "image/png", "Cache-Control" => "no-cache"]; body = _png_bytes(_change_image(Raster.warp_classes(ch, z, x, y))))
+    end
     r = kind == "converted" ? _land_reason(app) : nothing                    # with explanations on file: converted ground coloured by its explanation
     r === nothing || return HTTP.Response(200, ["Content-Type" => "image/png", "Cache-Control" => "public, max-age=86400"]; body = _png_bytes(_reason_image(Raster.warp_classes(r, z, x, y))))
     HTTP.Response(200, ["Content-Type" => "image/png", "Cache-Control" => "public, max-age=86400"]; body = _png_bytes(_land_image(Raster.warp_classes(app.land, z, x, y), kind)))
@@ -984,7 +997,7 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     # (kind: bare, or converted: was forest or holds trees, now developed or farm land or a road)
     @get "/landtiles/{kind}/{z}/{x}/{y}" function (req, kind::String, z::String, x::String, y::String)
         try
-            haskey(LAND_TILE_KINDS, kind) || return HTTP.Response(404)
+            (haskey(LAND_TILE_KINDS, kind) || kind == "change") || return HTTP.Response(404)
             app = _land_app(get(HTTP.queryparams(HTTP.URI(req.target)), "source", "")); app === nothing && return HTTP.Response(204)
             return _land_tile(app, parse(Int, z), parse(Int, x), parse(Int, first(split(first(split(y, '?')), '.'))), kind)
         catch e
@@ -1023,7 +1036,8 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
            nplots_total = length(app.st.by_tm), max_stands = MAX_STANDS,
            sources = vcat(SOURCES, [(; id = a.id, name = String(a.info.name), detail = String(a.info.detail), active = true, raster = true, pan_only = true, kind = String(get(a.info, :kind, "plots")),
                                        attrs = a.units === nothing ? nothing : sort([k for (k, v) in ATTRS if uppercase(String(v.field)) in a.units.attr_names]),      # the display attributes a statistics source holds
-                                       bounds = a.info.bounds, year = a.info.year, land = a.land === nothing ? nothing : get(a.info, :land, nothing)) for a in sort(collect(values(APPS)); by = a -> a.id)]),
+                                       bounds = a.info.bounds, year = a.info.year, land = a.land === nothing ? nothing : get(a.info, :land, nothing),
+                                       land_change = _land_change(a) !== nothing) for a in sort(collect(values(APPS)); by = a -> a.id)]),
            engines = ENGINES, pan = PanEngine.pan_status())
     end
 
