@@ -22,10 +22,10 @@ class Pool {                                                        // the engin
     finally { clearTimeout(timer); if (dead) { w.terminate(); this.made--; const q = this.queue.shift(); if (q) this.take().then(q.ok, q.no); } else this.give(w); }
   }
 }
-const keep = [], FOLDER = new URL('../', self.location.href).pathname, SIM = FOLDER === '/' ? 'fe-sim' : 'fe-sim ' + FOLDER;      // the page's folder in the name (register.js feName): a page beside it keeps its own pictures
+const keep = [], FOLDER = new URL('../', self.location.href).pathname, PICTURES = FOLDER === '/' ? 'fe-sim' : 'fe-sim ' + FOLDER;      /* (not SIM: sim.js, loaded above, holds a SIM of its own, and two of one name stop this thread before it starts: 0.2.0 to 0.2.5) */      // the page's folder in the name (register.js feName): a page beside it keeps its own pictures
 const sim = new Simulator({ bundles, asset, pool: new Pool(Math.min(Math.max((navigator.hardwareConcurrency || 4) - 1, 1), 8)),
-  images: async (files, token) => { const c = await caches.open(SIM); for (const [u, b] of files) await c.put(new URL(u, self.location.origin).href, new Response(b, { headers: { 'Content-Type': 'image/png' } })); keep.push(files.map(f => f[0])); while (keep.length > 12) for (const u of keep.shift()) await c.delete(new URL(u, self.location.origin).href); } });
-caches.delete(SIM);                                                 // the pictures of an earlier visit (of this page only)
+  images: async (files, token) => { const c = await caches.open(PICTURES); for (const [u, b] of files) await c.put(new URL(u, self.location.origin).href, new Response(b, { headers: { 'Content-Type': 'image/png' } })); keep.push(files.map(f => f[0])); while (keep.length > 12) for (const u of keep.shift()) await c.delete(new URL(u, self.location.origin).href); } });
+caches.delete(PICTURES);                                                 // the pictures of an earlier visit (of this page only)
 const json = async f => JSON.parse(new TextDecoder().decode(await asset(f)));
 self.onmessage = async e => {
   const { id, path, query, body } = e.data; let status = 200, out, headers = {};
