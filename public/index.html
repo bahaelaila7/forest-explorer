@@ -256,6 +256,13 @@
       <select id="basemap">
         <option value="satellite">Satellite (Esri, newest)</option>
         <optgroup label="Esri, sharp: as published then (the picture may be years older)">
+          <option value="wayback2014">Esri as of Dec 2014</option>
+          <option value="wayback2015">Esri as of Dec 2015</option>
+          <option value="wayback2016">Esri as of Dec 2016</option>
+          <option value="wayback2017">Esri as of Nov 2017</option>
+          <option value="wayback2018">Esri as of Dec 2018</option>
+          <option value="wayback2019">Esri as of Dec 2019</option>
+          <option value="wayback2020">Esri as of Dec 2020</option>
           <option value="wayback2021">Esri as of Dec 2021</option>
           <option value="wayback2022">Esri as of Dec 2022</option>
           <option value="wayback2023">Esri as of Dec 2023</option>
@@ -276,6 +283,7 @@
         <option value="terrain">Shaded relief (Esri)</option>
         <option value="osm">Streets (OSM)</option>
       </select>
+      <div class="hint" style="margin:-4px 0 8px"><button type="button" class="mini" id="bgHereBtn" title="Asks Esri which of its archive releases hold a different picture at the map's centre, and when each was taken. Many releases hold the same picture at one place.">Esri pictures at this place</button> <span id="bgHereNote" role="status"></span></div>
       <label class="field">Opacity of the layer <span id="opv">85%</span></label>
       <input type="range" id="op" min="0" max="100" value="85">
       <div class="legend">

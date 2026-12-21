@@ -17,7 +17,7 @@ from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__)); PUBLIC = os.path.join(os.path.dirname(HERE), 'public'); DATA = os.path.join(HERE, 'data', 'stand_tiles')
 BASE = 'http://fe.test'; ok = True; SHOTS = sys.argv[1] if len(sys.argv) > 1 else None
 if SHOTS: os.makedirs(SHOTS, exist_ok=True)
-OUTSIDE = []; SIMS = []                                            # the bodies of /api/simulate the page sent (refused here: the mock answers)
+OUTSIDE = []; ESRI = []; SIMS = []                                            # the bodies of /api/simulate the page sent (refused here: the mock answers)
 
 
 def check(name, cond, detail=''):
@@ -45,6 +45,15 @@ def county(geoid):                                                 # the made co
 
 def serve(route):
     url = route.request.url
+    # Esri's archive, answered here (no place of the map leaves the test): two releases with a different picture, r2 (2022, shows its own) and r1 (2020)
+    js = lambda o: route.fulfill(status=200, content_type='application/json', body=json.dumps(o), headers={'Access-Control-Allow-Origin': '*'})
+    if 'waybackconfig.json' in url:
+        ESRI.append('list'); return js({str(n): dict(itemTitle=f'World Imagery (Wayback {d})', metadataLayerUrl=f'https://metadata.maptiles.arcgis.com/arcgis/rest/services/World_Imagery_Metadata_{m}/MapServer') for n, d, m in ((3, '2023-05-01', 'r3'), (2, '2022-05-01', 'r2'), (1, '2020-05-01', 'r1'))})
+    if '/MapServer/tilemap/' in url:
+        n = int(url.split('/tilemap/')[1].split('/')[0]); ESRI.append(f'tilemap {n}'); return js(dict(valid=True, data=[1], **({'select': [2]} if n == 3 else {})))
+    if 'World_Imagery_Metadata_' in url:
+        m = url.split('World_Imagery_Metadata_')[1].split('/')[0]; ESRI.append(f'taken {m}'); day = {'r2': 1628035200000, 'r1': 1571000000000}.get(m, 1628035200000)
+        return js(dict(features=[dict(attributes=dict(SRC_DATE2=day, NICE_NAME='Vivid', SRC_DESC='WV03'))]))
     if not url.startswith(BASE):
         OUTSIDE.append(url.split('?')[0][:80]); return route.fulfill(status=200, content_type='image/png', body=TILE, headers={'Access-Control-Allow-Origin': '*'})
     path = url[len(BASE):].split('?')[0]
@@ -180,8 +189,19 @@ with sync_playwright() as p:
     pg.select_option('#engine', 'pan-hbad4p'); time.sleep(0.4)
 
     # ---- C: the map ----
+    check('C2: the picture\'s date is not asked while the background is not an Esri archive release', pg.evaluate("document.getElementById('mtPictureRow').hidden") and not ESRI, ESRI)
+    pg.select_option('#mapBg', 'wayback2021'); pg.wait_for_timeout(1500)      # not time.sleep: the answers to the page's requests are given while Playwright waits
+    check('C2: with an Esri release as the background the map tools say when its picture at the centre was taken', pg.evaluate("!document.getElementById('mtPictureRow').hidden") and pg.text_content('#mtPicture') == 'taken 4 Aug 2021 (Vivid WV03)'
+          and ESRI == ['taken 2021_r17'], [pg.text_content('#mtPicture'), ESRI])
+    pg.evaluate("document.getElementById('bgHereBtn').click()"); pg.wait_for_timeout(1500)
+    here = pg.evaluate("[...document.querySelectorAll('#mapBg #bgHere option')].map(o => o.value + ': ' + o.textContent)")
+    check('C2: "Esri pictures at this place" lists the releases that hold a different picture here, with the day each was taken, in both pickers',
+          here == ['wb2: Picture of 4 Aug 2021 (published 2022-05-01)', 'wb1: Picture of 13 Oct 2019 (published 2020-05-01)'] and 'tilemap 3' in ESRI and 'tilemap 1' in ESRI and 'tilemap 2' not in ESRI
+          and '2 different pictures here' in pg.text_content('#bgHereNote') and pg.evaluate("document.getElementById('mapBg').value") == 'wayback2021', [here, ESRI, pg.text_content('#bgHereNote')])
+    pg.select_option('#mapBg', 'wb1'); pg.wait_for_timeout(1500)
+    check('C2: a picture of the place chosen is the background, and its date is shown', pg.evaluate("map.getSource('base').tiles[0]").endswith('/tile/1/{z}/{y}/{x}') and pg.text_content('#mtPicture') == 'taken 13 Oct 2019 (Vivid WV03)', pg.text_content('#mtPicture'))
     pg.select_option('#mapBg', 'osm'); time.sleep(0.6)
-    check('C2: the background on the map sets the panel\'s #basemap', pg.evaluate("[document.getElementById('basemap').value, curBasemap]") == ['osm', 'osm'])
+    check('C2: the background on the map sets the panel\'s #basemap', pg.evaluate("[document.getElementById('basemap').value, curBasemap]") == ['osm', 'osm'] and pg.evaluate("document.getElementById('mtPictureRow').hidden"))
     pg.evaluate("document.getElementById('showAttr').checked = true; document.getElementById('showAttr').dispatchEvent(new Event('change', {bubbles: true}))"); time.sleep(0.8)
     lg = pg.text_content('#mapLegend'); check('C3: the attribute shown is in the legend with its units', 'Live carbon (t/ha) · mock source' in lg, lg[:200])
     pg.evaluate("document.getElementById('showAttr').checked = false; document.getElementById('showAttr').dispatchEvent(new Event('change', {bubbles: true}))"); time.sleep(0.5)

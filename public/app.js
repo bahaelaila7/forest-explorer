@@ -6,16 +6,23 @@ const CMAP_CSS = {
   magma:   'linear-gradient(90deg,#000004,#3b0f70,#8c2981,#de4968,#fe9f6d,#fcfdbf)',
 };
 
+// Esri's archive: the last release of each year [year, release number, day, name of the release's record of its pictures]
+const WAYBACK = [[2014, 5844, '30 Dec 2014', '2014_r21'], [2015, 28163, '16 Dec 2015', '2015_r23'], [2016, 18966, '20 Dec 2016', '2016_r22'], [2017, 25521, '16 Nov 2017', '2017_r19'],
+  [2018, 23448, '14 Dec 2018', '2018_r17'], [2019, 4756, '12 Dec 2019', '2019_r16'], [2020, 29260, '16 Dec 2020', '2020_r16'], [2021, 26120, '21 Dec 2021', '2021_r17'],
+  [2022, 45134, '14 Dec 2022', '2022_r15'], [2023, 56102, '7 Dec 2023', '2023_r11'], [2024, 16453, '12 Dec 2024', '2024_r13'], [2025, 13192, '18 Dec 2025', '2025_r12']];
+const WB_TILES = 'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery', WB_META = 'https://metadata.maptiles.arcgis.com/arcgis/rest/services/World_Imagery_Metadata_';
+const WB_LIST = 'https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json';
+const wbBase = (release, what, meta, maxzoom = 19) => ({ tiles: [`${WB_TILES}/WMTS/1.0.0/default028mm/MapServer/tile/${release}/{z}/{y}/{x}`], maxzoom, release, meta,
+  attribution: `Esri World Imagery ${what} (Wayback) · USFS TreeMap 2022` });
 // key-free raster basemaps (Esri/USGS ArcGIS use z/y/x order; OSM uses z/x/y)
 const BASEMAPS = {
   satellite: { tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
                maxzoom: 19, attribution: 'Esri World Imagery · USFS TreeMap 2022' },
   // Esri's archive of World Imagery (Wayback): the mosaic as it was published on a day, by release number. A release holds the pictures Esri had then:
-  // at one place the picture may be years older than the release (in the Georgia Piedmont the 2022 release still shows 2016 to 2020, the 2023 and
-  // 2024 releases show 2023). Releases: https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json
-  ...Object.fromEntries([['2021', 26120, '21 Dec 2021'], ['2022', 45134, '14 Dec 2022'], ['2023', 56102, '7 Dec 2023'], ['2024', 16453, '12 Dec 2024'], ['2025', 13192, '18 Dec 2025']].map(([y, release, day]) => ['wayback' + y, {
-    tiles: [`https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/${release}/{z}/{y}/{x}`],
-    maxzoom: 19, attribution: `Esri World Imagery as published ${day} (Wayback) · USFS TreeMap 2022` }])),
+  // at one place the picture may be years older than the release, and several releases may hold the same picture (seen 2026-12-21: 2021 and
+  // 2022 show the same picture in Alachua). So the page also asks Esri when the picture was taken (esriPictureAt) and which releases hold a
+  // different picture at a place (esriPicturesHere). Releases: https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json
+  ...Object.fromEntries(WAYBACK.map(([y, release, day, meta]) => ['wayback' + y, wbBase(release, 'as published ' + day, meta)])),
   // the backgrounds of a known year: a cloud-free mosaic of the year's Sentinel-2 pictures, 10 m (EOX; licence CC BY-NC-SA 4.0: not for commercial use).
   // One a year from 2018: a clearing and what grew after it are seen by stepping through the years (for example at pins in Alachua, 2026-12-21).
   ...Object.fromEntries([2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025].map(y => ['s2_' + y, {
@@ -167,7 +174,7 @@ async function boot() {
     if (map.getLayer('treemap')) map.setPaintProperty('treemap','raster-opacity', v/100);
   };
   el('showAttr').onchange = e => setAttrVisible(e.target.checked);
-  el('basemap').onchange = e => setBasemap(e.target.value);
+  el('basemap').onchange = e => setBasemap(e.target.value); if (el('bgHereBtn')) el('bgHereBtn').onclick = showPicturesHere;
   el('addThin').onclick = addThin;
   el('addPlant').onclick = addPlant;
   el('addAction').onchange = e => { const k = e.target.value; e.target.value = ''; if(k) addAction(k); };
@@ -220,8 +227,60 @@ async function boot() {
   });
 }
 
+/* Esri's archive at a place. Both are asked by the browser of Esri, which already serves the tiles of the same place; the first only while an Esri
+   release is the background, the second only on the user's click.
+   esriPictureAt: when the picture of a release was taken at a point, by the release's own record -> {date, source} or null.
+   esriPicturesHere: the releases that hold a different picture at a point, newest first: a release's tile map names the release its tile comes
+   from; the walk goes on from the release before that one. Where an older release holds no tile at the level, the walk goes down a level. */
+const wbLevel = zoom => Math.max(10, Math.min(19, Math.floor(zoom) + 1));                 // the tile level a 256-pixel raster source shows at a map zoom
+const wbDay = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+function wbTaken(meta, lng, lat, level){
+  const q = new URLSearchParams({ f: 'json', where: '1=1', outFields: 'SRC_DATE2,NICE_NAME,SRC_DESC', returnGeometry: 'false', geometryType: 'esriGeometryPoint', spatialRel: 'esriSpatialRelIntersects',
+    geometry: JSON.stringify({ spatialReference: { wkid: 4326 }, x: +lng.toFixed(5), y: +lat.toFixed(5) }) });
+  return fetch(`${WB_META}${meta}/MapServer/${Math.max(0, Math.min(13, 23 - level))}/query?${q}`).then(r => r.ok ? r.json() : null).then(j => {
+    const a = j && j.features && j.features[0] && j.features[0].attributes;
+    return a && a.SRC_DATE2 ? { date: new Date(a.SRC_DATE2), source: [a.NICE_NAME, a.SRC_DESC].filter(Boolean).join(' ') } : null; }).catch(() => null);
+}
+function esriPictureAt(key, lng, lat, zoom){ const b = BASEMAPS[key]; return b && b.meta ? wbTaken(b.meta, lng, lat, Math.min(wbLevel(zoom), b.maxzoom)) : Promise.resolve(undefined); }
+const pictureText = p => p === undefined ? '' : p ? `taken ${wbDay(p.date)}${p.source ? ' (' + p.source + ')' : ''}` : 'no date on record here';
+let wbReleases = null;
+function waybackList(){                                             // every release, newest first: {num, iso, meta}
+  return wbReleases || (wbReleases = fetch(WB_LIST).then(r => r.json()).then(j => Object.entries(j).map(([num, v]) => {
+    const m = /\d{4}-\d{2}-\d{2}/.exec(v.itemTitle || ''), meta = /World_Imagery_Metadata_([^/]+)\//.exec(v.metadataLayerUrl || '');
+    return m && meta ? { num: +num, iso: m[0], meta: meta[1] } : null; }).filter(Boolean).sort((a, b) => a.iso < b.iso ? 1 : -1)).catch(e => { wbReleases = null; throw e; }));
+}
+function wbWalk(list, ask, level, least = 12, most = 80){            // ask(num, level) -> the tile map's answer. -> [{...release, level}]
+  const found = []; let i = 0;
+  const step = () => (i >= list.length || found.length >= most) ? Promise.resolve(found) : ask(list[i].num, level).then(t => {
+    if (!(t && t.valid && t.data && t.data[0])) { if (level <= least) return found; level -= 1; return step(); }
+    const k = t.select && t.select[0] ? list.findIndex(r => r.num === +t.select[0]) : i; if (k < i) return found;
+    found.push({ ...list[k], level }); i = k + 1; return step(); });
+  return step();
+}
+function esriPicturesHere(lng, lat, zoom){
+  const tile = z => { const n = 2 ** z, s = Math.sin(lat * Math.PI / 180); return [Math.floor((lng + 180) / 360 * n), Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n)]; };
+  const ask = (num, z) => { const [x, y] = tile(z); return fetch(`${WB_TILES}/MapServer/tilemap/${num}/${z}/${y}/${x}`).then(r => r.ok ? r.json() : null); };
+  return waybackList().then(list => wbWalk(list, ask, wbLevel(zoom))).then(found => Promise.all(found.map(r => wbTaken(r.meta, lng, lat, r.level).then(p => ({ ...r, taken: p })))))
+    .then(wbDistinct);
+}
+// one entry a picture: releases whose picture has the same day and source are the same picture (the newest release of them is kept)
+function wbDistinct(found){ const seen = new Set(); return found.filter(r => { if (!r.taken) return true; const k = r.taken.date.getTime() + '|' + r.taken.source; if (seen.has(k)) return false; seen.add(k); return true; }); }
+function showPicturesHere(){
+  const c = map.getCenter(), note = el('bgHereNote'), btn = el('bgHereBtn'); btn.disabled = true; note.textContent = 'asking Esri…';
+  esriPicturesHere(c.lng, c.lat, map.getZoom()).then(found => {
+    Object.keys(BASEMAPS).filter(k => /^wb\d+$/.test(k) && k !== curBasemap).forEach(k => delete BASEMAPS[k]);
+    const opts = found.map(r => { const key = 'wb' + r.num; BASEMAPS[key] = wbBase(r.num, 'as published ' + r.iso, r.meta, r.level);
+      return `<option value="${key}">${r.taken ? 'Picture of ' + wbDay(r.taken.date) : 'No date on record'} (published ${r.iso})</option>`; });
+    let g = el('bgHere'); if (!g) { g = document.createElement('optgroup'); g.id = 'bgHere'; el('basemap').insertBefore(g, el('basemap').children[1] || null); }
+    g.label = `Esri pictures at ${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}`; g.innerHTML = opts.join('');
+    if (/^wb\d+$/.test(curBasemap) && !found.some(r => 'wb' + r.num === curBasemap)) g.insertAdjacentHTML('beforeend', `<option value="${curBasemap}">The picture shown now</option>`);
+    el('basemap').value = curBasemap; if (el('mapBg')) { el('mapBg').innerHTML = el('basemap').innerHTML; el('mapBg').value = curBasemap; }
+    note.textContent = found.length ? `${found.length} different picture${found.length === 1 ? '' : 's'} here: listed first in the backgrounds` : 'Esri holds no archive picture here';
+  }).catch(() => { note.textContent = 'Esri did not answer'; }).finally(() => { btn.disabled = false; });
+}
 function setBasemap(key){
   curBasemap = key; FEUI.set({ basemap: key }); if (el('mapBg')) el('mapBg').value = key;
+  if (typeof MapTools !== 'undefined' && MapTools.refreshPicture) MapTools.refreshPicture();
   const b = BASEMAPS[key];
   if (map.getLayer('base')) map.removeLayer('base');
   if (map.getSource('base')) map.removeSource('base');

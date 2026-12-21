@@ -3,6 +3,14 @@
 The Explorer's version is in `public/version.json` (and `Project.toml`, kept the same by `test/version.js`). MAJOR: a saved plan, a report or a
 bundle of the version before is no longer read. MINOR: something new. PATCH: a fix. The engines and the data have versions of their own.
 
+## 0.2.3 (2026-12-21)
+
+- Esri backgrounds back to December 2014 (the last release of each year).
+- With an Esri release as the background, the map tools say when the picture at the map's centre was taken (Esri's own record). A release is
+  the mosaic as published then: at one place several releases often hold the same picture.
+- "Esri pictures at this place" (under the background picker): asks Esri which releases hold a different picture at the map's centre and
+  lists them by the day each was taken. Both are asked of Esri by the browser, which already asks it for the tiles of the same place.
+
 ## 0.2.2 (2026-12-21)
 
 - More backgrounds: Esri as published in December 2021 and December 2025, and a Sentinel-2 mosaic of every year from 2018 to 2025 (10 m, taken in
