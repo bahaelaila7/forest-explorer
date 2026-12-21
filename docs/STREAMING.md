@@ -7,8 +7,8 @@ The page reads its data in pieces from files on a static host; the browser does 
 
 | Bundle | Command (in `scripts/stream/`) | Size |
 |---|---|---|
-| stands of every county | `bundle_stands.sh` | 2.34 GB |
-| the same, cut on the generated vegetation (the page opens on it) | `bundle_stands.sh $D/fe_staging/stands_gaflj $OUT "$(cat stands_genveg.json)"` | 2.35 GB |
+| stands of every county, cut on TreeMap | `bundle_stands.sh $D/fe_staging/stands_gaflmr $OUT "$(cat stands_treemap.json)"` | |
+| the same, cut on the generated vegetation (the page opens on it) | `bundle_stands.sh $D/fe_staging/stands_gaflr $OUT "$(cat stands_genveg.json)"` | |
 | TreeMap 2022, Georgia and Florida | `ORDER=10 build_source.py treemap <treemap folder> $D/fe_units/gafl_2022/ids.tif $OUT` | 0.60 GB |
 | AlphaEarth map, measured stand tables | `ORDER=20 build_source.py source $D/fe_raster/gafl_2022 $OUT` | 0.39 GB |
 | AlphaEarth map, stand statistics | `ORDER=30 build_source.py source $D/fe_units/gafl_2022 $OUT` | 2.15 GB |
