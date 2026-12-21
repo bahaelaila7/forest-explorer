@@ -200,7 +200,7 @@
     if (path === '/api/health') {                          // what the server found (E12): the server's, else a made table with one file missing
       try { const r = await realFetch(input, init); if (r.ok) return r; throw new Error('absent'); }
       catch (_) { return json({ ok: true, data: [{ what: 'TreeMap 2022 (raster, plot table, tree table)', path: '/data/treemap', found: true, without: 'nothing: the server does not start without it' },
-        { what: 'ownership map (FE_OWNER_TIF)', path: '/data/owner_class.tif', found: false, without: 'Harvest as usual cannot read the owner from the map: an owner class is chosen instead' }], pan: { available: true }, dev: false }); }
+        { what: 'ownership map (FE_OWNER_TIF)', path: '/data/owner_class.tif', found: false, without: 'Cut as usual cannot read the owner from the map: an owner class is chosen instead' }], pan: { available: true }, dev: false }); }
     }
     if (path === '/landat') {                              // the ground at a point (the map tools, a click beside the stands)
       try { const r = await realFetch(input, init); if (r.ok) return r; throw new Error('absent'); }

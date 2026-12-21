@@ -52,15 +52,15 @@ in its place, the reason a run cannot start (A-blocking sentence of B3).
 
 **B1 One cutting action.** The plan's actions are: **Cut** (kind `harvest`, the schema Pan already reads: when, repeat, which trees by species / diameter /
 age, what is left or taken — clearcut, leave basal area, leave trees per acre, leave stand density index, take a share of the biomass — from below / above /
-in proportion, which stands, plant after), **Plant**, **Harvest as usual** (`bau_harvest` / `rx_harvest`, unchanged). The kind `thin` is no longer made by the
+in proportion, which stands, plant after), **Plant**, **Cut as usual** (`bau_harvest` / `rx_harvest`, unchanged). The kind `thin` is no longer made by the
 page: a plan or scenario that holds one (a saved file, a bundle) is read into a `harvest` action (metric/target → what is left, target 0 → clearcut;
 `mode: 'ppe'` → the stands are chosen by the budget, its three expressions kept under `stands.budget`). One button, "+ Add action", offers: Thinning (leave
-80 ft²/ac basal area, from below), Clearcut and plant, Partial cut (take 30 % of the biomass), Plant, Harvest as usual. The first three make the same action
+80 ft²/ac basal area, from below), Clearcut and plant, Partial cut (take 30 % of the biomass), Plant, Cut as usual. The first three make the same action
 with other starting values; a row's tag is "Clearcut" or "Cut" by its values. `#addThin`, `#addHarvest`, `#addBau`, `#addPlant` go (or stay hidden for the
 tests that click them, each making the action above).
 
 **B2 What an engine can run** is ONE table in new `public/plan.js` (no DOM, node-testable), by engine id with a rule for `pan-*`: which ways of leaving /
-taking, which directions, which tree filters, which stand choices, repeats, planting after, cutting at "now", Harvest as usual. Read `src/FiaSim.jl`
+taking, which directions, which tree filters, which stand choices, repeats, planting after, cutting at "now", Cut as usual. Read `src/FiaSim.jl`
 (`thins`, `plants`), `src/Server.jl` (`_parse_plan`, `_strip_harvest`, the PPE budget) and `landis_fe/src/scenario.jl` before filling it: it must say what
 the code does. `Plan.forEngine(plan, engineId) -> { plan, problems }` gives the request's plan: for the Pan engines the plan as it is (budget choice: a
 problem); for FVSjl each Cut becomes `thin` action(s) (a repeat becomes one per period it falls on, plant-after a `plant` action, the budget choice

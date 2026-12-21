@@ -3,6 +3,15 @@
 The Explorer's version is in `public/version.json` (and `Project.toml`, kept the same by `test/version.js`). MAJOR: a saved plan, a report or a
 bundle of the version before is no longer read. MINOR: something new. PATCH: a fix. The engines and the data have versions of their own.
 
+## 0.2.8 (2026-12-21)
+
+- "Basal area by species and diameter" is drawn per acre (ft²/ac, named on the axis), in the panel and in the report. It held the totals of
+  the area, so a large area gave numbers with many zeros that ran off the left edge, and its unit said per acre. The left margin of every
+  chart now fits its widest label.
+- "Harvest as usual" is named "Cut as usual".
+- Species are chosen from a dropdown checklist (which trees to cut, what to plant after a cut, the Plant action): "all species" or any of
+  the species of the engine in use. A saved plan reads as before.
+
 ## 0.2.7 (2026-12-21)
 
 - A compass under the zoom buttons: its needle shows where north is, and a click turns the map north up and looks straight down again.

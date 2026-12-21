@@ -149,11 +149,11 @@ with sync_playwright() as p:
     for k in ('thinning', 'clearcut', 'partial', 'plant', 'bau'): pg.select_option('#addAction', k); time.sleep(0.2)
     tags = pg.evaluate("[...document.querySelectorAll('#actions .act > .tag, #actions .act .hl > .tag')].map(t => t.textContent)")
     kinds = pg.evaluate("plan.actions.map(a => a.kind + (a.removal ? ':' + a.removal.type : '') + (a.plant_after ? '+plant' : ''))")
-    check('B1: "+ Add action" gives Thinning, Clearcut and plant, Partial cut (one cutting action), Plant, Harvest as usual', kinds == ['harvest:residual_ba', 'harvest:clearcut+plant', 'harvest:percent_biomass', 'plant', 'bau_harvest'] and tags[:3] == ['Cut', 'Clearcut', 'Cut'], [kinds, tags])
+    check('B1: "+ Add action" gives Thinning, Clearcut and plant, Partial cut (one cutting action), Plant, Cut as usual', kinds == ['harvest:residual_ba', 'harvest:clearcut+plant', 'harvest:percent_biomass', 'plant', 'bau_harvest'] and tags[:3] == ['Cut', 'Clearcut', 'Cut'], [kinds, tags])
     check('B1: the menu is back on its first line', pg.evaluate("document.getElementById('addAction').value") == '')
     marks = pg.evaluate("[...document.querySelectorAll('#actions .nwtag')].map(t => [t.textContent, t.title])")
     shot(pg, '06_plan_fvsjl_marks')
-    check('B3: with FVSjl the partial cut and Harvest as usual are marked "not with FVSjl", the reason in the tooltip', len(marks) == 2 and all(m[0] == 'not with FVSjl' and m[1] for m in marks), marks)
+    check('B3: with FVSjl the partial cut and Cut as usual are marked "not with FVSjl", the reason in the tooltip', len(marks) == 2 and all(m[0] == 'not with FVSjl' and m[1] for m in marks), marks)
     rl = pg.text_content('#runLine')
     check('B3: the run line names the first problem, Run is off, two ways out', 'Action 3 (Cut)' in rl and 'share of the biomass' in rl and pg.evaluate("document.getElementById('runSim').disabled")
           and pg.evaluate("[...document.querySelectorAll('#runLine button')].map(b => b.textContent)") == ['change the action', 'use HBAD4P'], rl)
@@ -188,6 +188,28 @@ with sync_playwright() as p:
     check('B3: a saved plan is engine-neutral: the one cutting action, format 2', saved.get('format') == 2 and saved['actions'][0]['kind'] == 'harvest' and 'engine' not in saved, saved)
     pg.select_option('#engine', 'pan-hbad4p'); time.sleep(0.4)
 
+    # ---- the species fields: a dropdown checklist; the plan keeps its text ("all", or codes with commas between) ----
+    pg.evaluate("plan.actions = []; renderActions(); null")
+    for k in ('thinning', 'clearcut', 'plant'): pg.select_option('#addAction', k); time.sleep(0.2)
+    pg.evaluate("document.getElementById('planDet').open = true; null"); sp = pg.evaluate("[...document.querySelectorAll('#actions details.spdd')].map(d => [d.dataset.h || d.dataset.f, d.querySelector('summary').textContent, d.dataset.all, d.querySelectorAll('.spdd-list input[value]').length])")
+    check('species: the cut, the planting after it and the Plant action each have a checklist of the engine\'s species; only "which trees" offers all species',
+          [x[0] for x in sp] == ['selection.species', 'selection.species', 'plant_after.species', 'species'] and sp[0][1] == 'all species' and [x[2] for x in sp] == ['1', '1', '0', '0'] and all(x[3] >= 5 for x in sp) and pg.evaluate("document.querySelectorAll('#actions input[list=splist]').length") == 0, sp)
+    pg.click('#actions .act:nth-child(1) details.spdd > summary'); pg.wait_for_timeout(200); codes = pg.evaluate("[...document.querySelectorAll('#actions .act:nth-child(1) .spdd-list input[value]')].slice(0, 3).map(b => b.value)")
+    box = pg.evaluate("(() => { const l = document.querySelector('#actions .act:nth-child(1) .spdd-list').getBoundingClientRect(); return [l.width > 100, l.height > 60, l.top >= 0, l.bottom <= innerHeight + 1, l.left >= 0, l.right <= innerWidth + 1]; })()")
+    check('species: the list opens whole inside the window', all(box), box)
+    for c in codes[:2]: pg.check(f'#actions .act:nth-child(1) .spdd-list input[value="{c}"]')
+    pg.wait_for_timeout(200); got = pg.evaluate("[plan.actions[0].selection.species, document.querySelector('#actions .act:nth-child(1) details.spdd > summary').textContent, document.querySelector('#actions .act:nth-child(1) [data-spall]').checked, document.querySelector('#actions .act:nth-child(1) details.spdd').open, document.querySelector('#actions .act:nth-child(1) .hsum').textContent]")
+    check('species: two ticked -> the plan holds their codes, the field and the summary name them, the list stays open', got[:4] == [','.join(codes[:2]), ', '.join(codes[:2]), False, True] and codes[0] in got[4], got)
+    shot(pg, '15_species_checklist')
+    pg.check('#actions .act:nth-child(1) [data-spall]'); pg.wait_for_timeout(200); got = pg.evaluate("[plan.actions[0].selection.species, document.querySelector('#actions .act:nth-child(1) details.spdd > summary').textContent, document.querySelectorAll('#actions .act:nth-child(1) .spdd-list input[value]:checked').length]")
+    check('species: "all species" ticked -> the plan says all and the others are cleared', got == ['all', 'all species', 0], got)
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(150); check('species: Escape closes the list', pg.evaluate("document.querySelectorAll('details.spdd[open]').length") == 0)
+    pg.click('#actions .act:nth-child(3) details.spdd > summary'); pg.wait_for_timeout(200); first = pg.evaluate("plan.actions[2].species"); other = [c for c in codes if c != first][0]
+    pg.check(f'#actions .act:nth-child(3) .spdd-list input[value="{other}"]'); pg.wait_for_timeout(200); got = pg.evaluate("plan.actions[2].species")
+    check('species: the Plant action takes a second species beside its first', sorted(got.split(',')) == sorted([first, other]), [first, other, got])
+    pg.evaluate("plan.actions[0].selection.species = 'ZZZZ'; renderActions(); null"); z = pg.evaluate("[document.querySelector('#actions .act:nth-child(1) details.spdd > summary').textContent, !!document.querySelector('#actions .act:nth-child(1) .spdd-list input[value=\"ZZZZ\"]:checked')]")
+    check('species: a code of the plan that the list does not hold is kept, ticked', z == ['ZZZZ', True], z)
+    pg.evaluate("plan.actions = []; renderActions(); null")
     # ---- C: the map ----
     check('C2: the picture\'s date is not asked while the background is not an Esri archive release', pg.evaluate("document.getElementById('mtPictureRow').hidden") and not ESRI, ESRI)
     pg.select_option('#mapBg', 'wayback2021'); pg.wait_for_timeout(1500)      # not time.sleep: the answers to the page's requests are given while Playwright waits

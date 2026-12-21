@@ -37,6 +37,11 @@ const Charts = (() => {
     const n = Math.ceil(Math.max(max, 1e-9) / step - 1e-9), digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)) + (step / pow === 2.5 ? 1 : 0);
     return { top: n * step, values: Array.from({ length: n + 1 }, (_, i) => i * step), digits };
   }
+  /* the left margin a value axis needs: its widest label with air, never under `least` (a fixed margin cut the labels of large numbers, 2026-12-21) */
+  const axisLeft = (axis, least) => Math.max(least, Math.ceil(Math.max(...axis.values.map(v => num(v, axis.digits).length)) * TEXT_PX) + 12);
+  /* cells per acre: an area's and a run's cells hold totals over their acres (ft2 and stems), which grow with the area; the chart is read per acre,
+     as the card above it. Without the acres the cells are returned as they are. */
+  const perAcre = (cells, acres) => acres > 0 ? (cells || []).map(c => ({ ...c, ba: c.ba / acres, count: c.count / acres })) : (cells || []);
   function valueGrid(axis, y, x0, x1, th) {
     return axis.values.map(v => `<line x1="${x0}" y1="${y(v)}" x2="${x1}" y2="${y(v)}" stroke="${th.grid}"/><text x="${x0 - 5}" y="${y(v) + 3}" text-anchor="end" font-size="10" fill="${th.text}">${num(v, axis.digits)}</text>`).join('');
   }
@@ -64,21 +69,22 @@ const Charts = (() => {
   /* the tallest bar of a cell list (for a shared y scale) */
   function dbhMax(cells, top) { return Math.max(0, ...Object.values(stackOf(cells, top)).map(s => Object.values(s).reduce((a, b) => a + b, 0))); }
 
-  /* opts: W, H, theme ('dark' | 'light'), species (speciesColors; default: this list's own), axis (dbhClasses; default: own), ymax (default: own) */
+  /* opts: W, H, theme ('dark' | 'light'), species (speciesColors; default: this list's own), axis (dbhClasses; default: own), ymax (default: own),
+     unit (of the cells' ba as given: 'ft²/ac' by default, so give cells per acre: perAcre) */
   function speciesDbh(cells, opts = {}) {
     const W = opts.W || 420, H = opts.H || 240, th = THEME[opts.theme || 'dark'];
     const sp = opts.species || speciesColors([cells]), axis = opts.axis || dbhClasses([cells]), classes = axis.classes;
     if (!cells || !cells.length || !classes.length) return `<svg viewBox="0 0 ${W} ${H}" width="100%"><text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-size="12" fill="${th.text}">no tree records</text></svg>`;
     const stacks = stackOf(cells, sp.order), yAxis = valueAxis(opts.ymax || dbhMax(cells, sp.order)), ymax = yAxis.top;
-    const mL = 44, mR = 8, mT = 10, mB = 40, pw = W - mL - mR, ph = H - mT - mB, gap = pw / classes.length, bw = gap * 0.74;
+    const unit = opts.unit || 'ft²/ac', mL = axisLeft(yAxis, 34), mR = 8, mT = 16, mB = 40, pw = W - mL - mR, ph = H - mT - mB, gap = pw / classes.length, bw = gap * 0.74;
     const label = c => (c >= 40 ? '40+' : String(c));
-    let g = valueGrid(yAxis, v => mT + ph - ph * v / ymax, mL, W - mR, th);
+    let g = valueGrid(yAxis, v => mT + ph - ph * v / ymax, mL, W - mR, th) + `<text x="${mL}" y="9" font-size="10" fill="${th.text}">${esc(unit)}</text>`;
     classes.forEach((c, i) => {
       const x = mL + i * gap + (gap - bw) / 2; let top = mT + ph;
       [...sp.order, 'other'].forEach(s => {
         const v = (stacks[c] || {})[s]; if (!v) return;
         const h = ph * v / ymax; top -= h;
-        g += `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h, 0.5).toFixed(1)}" fill="${sp.color[s] || th.other}" rx="1"><title>${esc(s)} ${c}–${c + axis.step}″: ${num(v, 1)} ft²/ac</title></rect>`;
+        g += `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h, 0.5).toFixed(1)}" fill="${sp.color[s] || th.other}" rx="1"><title>${esc(s)} ${c}–${c + axis.step}″: ${num(v, v < 10 ? 2 : 1)} ${esc(unit)}</title></rect>`;
       });
     });
     ticks(classes.map(label), gap).forEach(i => {
@@ -98,9 +104,9 @@ const Charts = (() => {
   /* series: [{ name, color, pts: [{x, y}] }]; opts: W, H, theme, xTitle. The legend is NOT in the chart (see linesLegend): several charts of
      the same scenarios share one. */
   function lines(series, opts = {}) {
-    const W = opts.W || 560, H = opts.H || 230, th = THEME[opts.theme || 'dark'], mL = 64, mR = 14, mT = 12, mB = 40, pw = W - mL - mR, ph = H - mT - mB;
+    const W = opts.W || 560, H = opts.H || 230, th = THEME[opts.theme || 'dark'], mR = 14, mT = 12, mB = 40;
     const xs = [...new Set(series.flatMap(s => s.pts.map(p => p.x)))].sort((a, b) => a - b);
-    const yAxis = valueAxis(Math.max(0, ...series.flatMap(s => s.pts.map(p => p.y)))), xmax = Math.max(1, ...xs), ymax = yAxis.top;
+    const yAxis = valueAxis(Math.max(0, ...series.flatMap(s => s.pts.map(p => p.y)))), xmax = Math.max(1, ...xs), ymax = yAxis.top, mL = axisLeft(yAxis, 64), pw = W - mL - mR, ph = H - mT - mB;
     const X = x => mL + pw * x / xmax, Y = y => mT + ph - ph * y / ymax;
     let g = valueGrid(yAxis, Y, mL, W - mR, th);
     ticks(xs.map(x => '+' + x), xs.length > 1 ? pw / (xs.length - 1) : pw).forEach(i => {
@@ -117,6 +123,6 @@ const Charts = (() => {
   function linesLegend(series) {
     return series.map(s => `<span><i class="sw" style="background:${s.color}"></i>${esc(s.name)}</span>`).join('');
   }
-  return { PALETTE, RAMPS, ramp, rampCss, ticks, valueAxis, speciesColors, dbhClasses, dbhMax, speciesDbh, speciesLegend, lines, linesLegend, num, esc };
+  return { PALETTE, RAMPS, ramp, rampCss, ticks, valueAxis, axisLeft, perAcre, speciesColors, dbhClasses, dbhMax, speciesDbh, speciesLegend, lines, linesLegend, num, esc };
 })();
 if (typeof module !== 'undefined') module.exports = Charts;      // for the node test

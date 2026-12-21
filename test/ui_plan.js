@@ -49,7 +49,7 @@ const now = Plan.cut(); now.cycle = 0; q = probs(now); check('a cut at the start
 const rank = Plan.cut(); rank.stands = { rank: 'oldest', area_pct: 50 }; q = probs(rank); check('ranked stands and a share of the area: two problems', q.length === 2 && q.some(x => x.path === 'stands.rank') && q.some(x => x.path === 'stands.area_pct'), J(q));
 const spBelow = Plan.cut(); spBelow.selection.species = 'LP'; q = probs(spBelow); check('species named, from below: FVSjl takes them in proportion: a problem', q.length === 1 && q[0].path === 'removal.direction');
 const allProp = Plan.cut(); allProp.removal.direction = 'proportional'; q = probs(allProp); check('all species in proportion: FVSjl cannot', q.length === 1 && q[0].path === 'removal.direction');
-const bau = { kind: 'bau_harvest', owner: 'private', level: 'recent', multiplier: 1, replicates: 5 }; q = probs(bau); check('Harvest as usual: FVSjl cannot, the whole action', q.length === 1 && q[0].path === '' && /Harvest as usual/.test(q[0].text));
+const bau = { kind: 'bau_harvest', owner: 'private', level: 'recent', multiplier: 1, replicates: 5 }; q = probs(bau); check('Cut as usual: FVSjl cannot, the whole action', q.length === 1 && q[0].path === '' && /Cut as usual/.test(q[0].text));
 const b2 = JSON.parse(JSON.stringify(bud)); b2.repeat_every = 2; b2.plant_after = { species: 'LP', tpa: 500, survival: 80 }; q = probs(b2); check('a budget that repeats and plants: two problems', q.length === 2, J(q));
 q = Plan.forEngine(P([bud, bud]), 'fvs').problems; check('two budgets: the second is a problem', q.length === 1 && q[0].i === 1);
 const ccSp = Plan.cut('clearcut'); ccSp.selection.species = 'LP'; q = probs(ccSp); check('a clearcut of named species needs no direction', q.length === 0, J(q));
