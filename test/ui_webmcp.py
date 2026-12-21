@@ -141,6 +141,7 @@ with sync_playwright() as p:
     check('the bar has a row of its own: the side panel and the map start below it, the page still fits the window', geo['aside'] >= geo['bar'] - 0.5 and geo['main'] >= geo['bar'] - 0.5 and geo['plan'] <= geo['h'] + 0.5, geo)
     check('the bar covers no control', geo['controls'] >= 8 and geo['covered'] == 0, geo)
     pg.screenshot(path=os.path.join(SHOTS, 'notice_bar.png'))
+    rp = pg.evaluate("(() => { const p = document.getElementById('runPill'), was = p.hidden; p.hidden = false; const r = p.getBoundingClientRect(), b = document.getElementById('agentNote').getBoundingClientRect(); p.hidden = was; return [Math.round(r.top), Math.round(b.bottom)]; })()"); check('the progress ring would sit below the bar, not on it', rp[0] >= rp[1], rp)
 
     # what a call does, and what is refused
     r = tool_call(pg, 'plan_from_template', dict(template='thin', at=2, leave_basal_area=60, periods=6))
@@ -162,6 +163,7 @@ with sync_playwright() as p:
     check('OK (Enter on the focused button) shrinks the bar to a small mark that stays', n3['shown'] and n3['mark'] and not n3['full'] and n3['text'] == 'Agent in use · Stop' and n3['height'] < 34, n3)
     check('the focus stays in the notice (on Stop)', pg.evaluate("document.activeElement.id") == 'agentToggle')
     pg.screenshot(path=os.path.join(SHOTS, 'notice_mark.png'))
+    rp = pg.evaluate("(() => { const p = document.getElementById('runPill'), was = p.hidden; p.hidden = false; const r = p.getBoundingClientRect(), b = document.getElementById('agentNote').getBoundingClientRect(); p.hidden = was; return [Math.round(r.top), Math.round(b.bottom)]; })()"); check('the progress ring would sit below the small mark, not on it', rp[0] >= rp[1], rp)
     r = tool_call(pg, 'get_plan'); check('after OK the agent goes on', r['ok'] and r['actions'] == ['1. Cut at +20 yr: leave 60 ft²/ac of basal area, from below'] and note(pg)['mark'], r)
 
     # Stop: refused in plain words; the console's calls still work

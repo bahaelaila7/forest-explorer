@@ -141,7 +141,7 @@ def review(ctx, html, stem, scen):
     pg.set_viewport_size({'width': 1100, 'height': 900}); pg.goto('file://' + html); pg.wait_for_load_state('load'); time.sleep(0.5)
     one = len(scen) == 1
     ids = pg.evaluate("[...document.querySelectorAll('body > section')].map(s => s.id)")
-    want = ['glance', 'notdone', 'plans', 'overtime', 'ends', 'map', 'structure', 'method']
+    want = ['map', 'glance', 'notdone', 'plans', 'overtime', 'ends', 'structure', 'method']
     check(f'{stem}: the sections in their order', ids == want, ids)
     head = pg.evaluate("[document.querySelector('header h1').textContent, document.querySelector('header .area').textContent, document.querySelector('header .when').textContent]")
     check(f'{stem}: the header names the area in one line: county, acres, stands, stand age, species, source', all(w in head[1] for w in ('Made 12001 County, FL', 'acres', '3 stands', 'stand age', 'mostly loblolly pine', 'vegetation from')) and 'Made ' in head[2], head)

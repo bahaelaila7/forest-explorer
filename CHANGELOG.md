@@ -3,6 +3,11 @@
 The Explorer's version is in `public/version.json` (and `Project.toml`, kept the same by `test/version.js`). MAJOR: a saved plan, a report or a
 bundle of the version before is no longer read. MINOR: something new. PATCH: a fix. The engines and the data have versions of their own.
 
+## 0.5.1 (2026-12-21)
+
+- The progress ring is fixed to the window, above everything: it stays in sight wherever the page or a panel is scrolled to.
+- The report opens with "The area through time" again, right under its header: the place first, then what happened.
+
 ## 0.5.0 (2026-12-21)
 
 - The browser's own AI agent can use the page's commands, where the browser offers them to agents (Chrome, for now behind

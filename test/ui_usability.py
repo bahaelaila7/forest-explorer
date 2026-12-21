@@ -123,6 +123,8 @@ with sync_playwright() as p:
     pg.click('#runSim'); pg.wait_for_function("!document.getElementById('runPill').hidden", timeout=5000)
     pg.wait_for_function("/\\d+%/.test(document.getElementById('ringPct').textContent)", timeout=5000); time.sleep(0.3)
     seen = pg.evaluate("[document.getElementById('runPill').getBoundingClientRect().top, document.getElementById('ringPct').textContent, document.getElementById('runSim').textContent, document.title, document.getElementById('pillLine').textContent, document.getElementById('pillTime').textContent]")
+    pos = pg.evaluate("(() => { const a = document.querySelector('aside'); a.scrollTop = a.scrollHeight; window.scrollTo(0, 9999); const p = document.getElementById('runPill'), r = p.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return [getComputedStyle(p).position, Math.round(r.top), r.left > 340, r.right <= innerWidth, p.contains(at)]; })()")
+    check('the ring is fixed to the window and on top of everything: in sight however the page is scrolled, over the map', pos[0] == 'fixed' and 0 <= pos[1] < 40 and pos[2] and pos[3] and pos[4], pos)
     shot(pg, '02_ring_running')
     check('A2: the pill is at the top of the map, the ring with a percentage, what is done of what, the seconds', seen[0] < 40 and re.match(r'\d+%', seen[1]) and re.search(r'of 3 stands', seen[4]) and re.search(r'\d+ s', seen[5]), seen)
     check('A2: the Run button and the tab title carry the percentage', re.match(r'Running… \d+ %', seen[2]) and re.match(r'\d+ % · ', seen[3]), seen[2:4])
