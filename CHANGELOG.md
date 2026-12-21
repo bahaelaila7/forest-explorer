@@ -3,6 +3,14 @@
 The Explorer's version is in `public/version.json` (and `Project.toml`, kept the same by `test/version.js`). MAJOR: a saved plan, a report or a
 bundle of the version before is no longer read. MINOR: something new. PATCH: a fix. The engines and the data have versions of their own.
 
+## 0.3.1 (2026-12-21)
+
+- The page's commands find their way. New command `find_stands`: the mapped stands round a point, in the map's view or in a county, by
+  size, age and the riparian mark, nearest, largest, oldest or youngest first, each with its number, acres, centre, and miles and direction.
+  `set_area` takes the stands found as the area (`find`). `go_to` also goes to a stand by number, to the area chosen or to a box, shifts the
+  map some miles towards a direction, and zooms a step in or out. Where the map centre (`go_to`) or a point (`describe_ground`) is not on a
+  stand, the answer names the nearest stand within 30 miles, how far and which way.
+
 ## 0.3.0 (2026-12-21)
 
 - New: the page's commands (`public/commands.js`, `docs/COMMANDS.md`). What the Explorer does is now also a list of 30 named commands with

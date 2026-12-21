@@ -166,9 +166,85 @@ const Commands = (() => {
   }
   const standBrief = f => { const p = f.properties || {}; return { number: p.stand_id, acres: round((+p.area_ha || 0) * 2.47105, 1), ...(p.AE_AGE != null && p.AE_AGE !== '' ? { age_years: +p.AE_AGE } : {}), ...((p.riparian === 1 || p.riparian === '1') ? { riparian: true } : {}) }; };
   async function groundSaid(lng, lat) { const d = await MapTools.groundAt(lng, lat); return d ? MapTools.groundText(d) + (d.reason && d.reason.why ? ` (${d.reason.why})` : '') : null; }
+
+  /* ---------------- finding stands: find_stands, set_area's "find", the nearest stand go_to and describe_ground name ---------------- */
+  const RAD = Math.PI / 180, MI = 3958.8, DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], SORTS = ['nearest', 'largest', 'oldest', 'youngest'], FILTERS = ['min_acres', 'max_acres', 'min_age', 'max_age', 'riparian'];
+  const milesTo = (a, b) => { const h = Math.sin((b[1] - a[1]) * RAD / 2) ** 2 + Math.cos(a[1] * RAD) * Math.cos(b[1] * RAD) * Math.sin((b[0] - a[0]) * RAD / 2) ** 2; return 2 * MI * Math.asin(Math.min(1, Math.sqrt(h))); };
+  const dirTo = (a, b) => { const d = (b[0] - a[0]) * RAD, y = Math.sin(d) * Math.cos(b[1] * RAD), x = Math.cos(a[1] * RAD) * Math.sin(b[1] * RAD) - Math.sin(a[1] * RAD) * Math.cos(b[1] * RAD) * Math.cos(d); return DIRS[Math.round((Math.atan2(y, x) / RAD + 360) / 45) % 8]; };
+  const toBox = (p, b) => 0.98 * milesTo(p, [Math.min(Math.max(p[0], b[0]), b[2]), Math.min(Math.max(p[1], b[1]), b[3])]);      // miles from a point to a box [w, s, e, n], a little short (0 inside)
+  const inBox = (c, b) => c[0] >= b[0] && c[0] <= b[2] && c[1] >= b[1] && c[1] <= b[3], meets = (a, b) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+  const ageOf = f => { const v = f.properties.AE_AGE; return v == null || v === '' || !isFinite(+v) ? null : +v; }, acresOf = f => round((+f.properties.area_ha || 0) * 2.47105, 1);
+  const FIND = { where: T.str('near: round a point (the default); view: the stands whose centre is in the map\'s view; county: the county shown, or the one named by "county" (the default when "county" is given)', ['near', 'view', 'county']),
+    lat: T.num('latitude of the point (default: the map centre); miles and directions are from it'), lng: T.num('longitude of the point'), within_miles: T.num('for "near": how far from the point, miles (default 3, at most 30)'),
+    county: T.str("for \"county\": a county's name, e.g. \"Alachua\" (default: the county shown)"), min_acres: T.num('only stands of at least so many acres'), max_acres: T.num('only stands of at most so many acres'),
+    min_age: T.num('only stands at least so many years old'), max_age: T.num('only stands at most so many years old'), riparian: T.bool('true: only riparian stands (a plan does not cut them); false: none of them'),
+    sort: T.str('nearest (the default for near and view), largest (the default for county), oldest, youngest', SORTS), limit: T.int('how many to list (default 10, at most 50)') };
+  /* the stands of the stand map shown that fit q (FIND), sorted. `first`: only the nearest is wanted, so the counties are read nearest first and no further
+     than needed. -> { list: [{ f, c (its centre, as "stands inside a shape" takes it), d (miles), dir }], from, sort, notes, county } */
+  async function search(q, first) {
+    const where = q.where || (given(q, 'county') ? 'county' : 'near'), r = q.within_miles ?? 3, lim = q.limit ?? 10;
+    if (given(q, 'lat') !== given(q, 'lng')) no('Give both "lat" and "lng", or neither (the map centre).');
+    if (given(q, 'within_miles') && where !== 'near') no('"within_miles" goes with where "near".');
+    if (given(q, 'county') && where !== 'county') no('"county" goes with where "county".');
+    if (!(r > 0 && r <= 30)) no('"within_miles" is above 0 and at most 30.');
+    if (!(lim >= 1 && lim <= 50)) no('"limit" is 1 to 50.');
+    const m = map.getCenter(), from = given(q, 'lat') ? [q.lng, q.lat] : [m.lng, m.lat]; if (Math.abs(from[1]) > 90 || Math.abs(from[0]) > 180) no('Latitude is −90 to 90, longitude −180 to 180.');
+    const sort = q.sort || (where === 'county' ? 'largest' : 'nearest'), byAge = sort === 'oldest' || sort === 'youngest' || given(q, 'min_age') || given(q, 'max_age');
+    const shown = StandsUI.areas().find(x => x.id === StandsUI.area().id) || {}, cs = StandsUI.areas().filter(x => x.kind === 'county' && x.same_map && x.bounds), notes = [];
+    const vb = map.getBounds(), view = [vb.getWest(), vb.getSouth(), vb.getEast(), vb.getNorth()];
+    let units, county = null;                                      // what is read: counties ({ id, label, bounds }), or the stand map shown whole (id null)
+    if (shown.kind === 'other') { if (where === 'county') no('The stand map shown is not cut by county: use where "near" or "view".'); units = [{ id: null, label: shown.label }]; }
+    else if (!cs.length) no('This page has no stand map.');
+    else if (where === 'county') {
+      county = given(q, 'county') ? pick(cs, q.county, 'county') : shown.kind === 'county' ? shown
+        : cs.filter(x => inBox([m.lng, m.lat], x.bounds)).sort((x, y) => (x.bounds[2] - x.bounds[0]) * (x.bounds[3] - x.bounds[1]) - (y.bounds[2] - y.bounds[0]) * (y.bounds[3] - y.bounds[1]))[0]
+        || no('No county of the stand map is at the map centre: name one ("county"), or go to one first.');
+      units = [county];
+    } else {
+      units = cs.filter(x => where === 'view' ? meets(x.bounds, view) : toBox(from, x.bounds) <= r).sort((x, y) => toBox(from, x.bounds) - toBox(from, y.bounds));
+      if (!units.length) notes.push(where === 'view' ? 'No county of the stand map is in the map\'s view.' : `No county of the stand map lies within ${r} miles of the point.`);
+    }
+    const list = []; let best = Infinity, noAge = 0;
+    for (const u of units) {
+      if (first && u.bounds && best <= toBox(from, u.bounds)) break;
+      let got; try { got = await StandsUI.standsOf(u.id); } catch (_) { no(`The stands of ${u.label} could not be read.`); }
+      if (!got) { if (u.id == null) no('This page has no stand map.'); continue; }
+      for (const { f, c } of got) {
+        const d = milesTo(from, c), p = f.properties, ac = acresOf(f), age = ageOf(f);
+        if ((where === 'near' && d > r) || (where === 'view' && !inBox(c, view))) continue;
+        if ((given(q, 'min_acres') && ac < q.min_acres) || (given(q, 'max_acres') && ac > q.max_acres) || (given(q, 'riparian') && (p.riparian === 1 || p.riparian === '1') !== q.riparian)) continue;
+        if (byAge && age == null) { noAge++; continue; }
+        if ((given(q, 'min_age') && age < q.min_age) || (given(q, 'max_age') && age > q.max_age)) continue;
+        list.push({ f, c, d, dir: dirTo(from, c) }); best = Math.min(best, d);
+      }
+    }
+    const key = { nearest: x => x.d, largest: x => -(+x.f.properties.area_ha || 0), oldest: x => -ageOf(x.f), youngest: x => ageOf(x.f) }[sort];
+    list.sort((x, y) => key(x) - key(y) || x.f.properties.stand_id - y.f.properties.stand_id);
+    if (noAge) notes.push(`${noAge} stand${noAge === 1 ? '' : 's'} with no age left out.`);
+    if (!list.length) { const fl = FILTERS.some(k => given(q, k)), that = fl ? ' that fits the filters' : '';
+      notes.push(where === 'near' ? `No stand${that} lies within ${r} miles. To find more: a larger "within_miles" (at most 30)${fl ? ', fewer filters' : ''}, or where "county".`
+        : where === 'view' ? `No stand${that} has its centre in the map's view. To find more: zoom out (go_to with "zoom_by": -1), or where "near" with a larger "within_miles"${fl ? ', or fewer filters' : ''}.`
+        : `No stand of ${county.label}${that}. To find more: fewer filters, or another county.`); }
+    return { list, from, sort, notes, county: county && county.label };
+  }
+  const standFound = (x, brief) => ({ ...(brief ? { number: x.f.properties.stand_id, acres: acresOf(x.f) } : standBrief(x.f)), ...(brief ? {} : { lat: round(x.c[1], 5), lng: round(x.c[0], 5) }), miles: round(x.d, 1), direction: x.dir });
+  async function findStands(q) {
+    const s = await search(q), list = s.list.slice(0, q.limit ?? 10);
+    return { found: s.list.length, listed: list.length, from: { lat: round(s.from[1], 5), lng: round(s.from[0], 5) }, ...(s.county ? { county: s.county } : {}), stands: list.map(x => standFound(x)), ...(s.notes.length ? { note: s.notes.join(' ') } : {}) };
+  }
+  /* where a point is not on a stand: the nearest within 30 miles ({ number, acres, miles, direction }), null if none, undefined if the page has no stand map */
+  async function nearestStand(lng, lat) {
+    let s; try { s = await search({ where: 'near', lat, lng, within_miles: 30, limit: 1 }, true); } catch (err) { if (err instanceof Refused) return undefined; throw err; }
+    return s.list.length ? standFound(s.list[0], true) : null;
+  }
+  async function standHere(lng, lat, at) {                         // what go_to (at the map centre) and describe_ground (at a point no stand covers) say of the stands there
+    const f = at ? null : await StandsUI.standAt(lng, lat); if (f) return { stand: standBrief(f) };
+    const n = await nearestStand(lng, lat); if (n === undefined && !at) return {};
+    return { stand_note: `no stand of the stand map shown covers ${at || 'the map centre'}${n === null ? '; none lies within 30 miles' : ''}`, ...(n === undefined ? {} : { nearest_stand: n }) };
+  }
   async function setArea(a) {
-    const ways = ['polygon', 'bbox', 'stand_numbers', 'stands_at'].filter(k => given(a, k));
-    if (ways.length !== 1) no('Give one of: "polygon", "bbox", "stand_numbers", "stands_at".');
+    const ways = ['polygon', 'bbox', 'stand_numbers', 'stands_at', 'find'].filter(k => given(a, k));
+    if (ways.length !== 1) no('Give one of: "polygon", "bbox", "stand_numbers", "stands_at", "find".');
     const asStands = a.as === 'stands', shape = ways[0] === 'polygon' || ways[0] === 'bbox'; if (a.as && !shape) no('"as" goes with "polygon" or "bbox".');
     const had = aoiParts.length ? { parts: aoiParts, ids: aoiStandIds } : null, base = a.add ? aoiParts.length : 0, room = () => no(`One run takes at most ${MAX_UNITS} stands and drawn areas, each on its own. Choose fewer.`);
     let added = [], parts = [], note = '';
@@ -181,6 +257,12 @@ const Commands = (() => {
       for (const p of a.stands_at) { const f = await StandsUI.standAt(p.lng, p.lat);
         if (!f) { const g = await groundSaid(p.lng, p.lat); no(`No stand of the stand map shown covers the point ${p.lat}, ${p.lng}.` + (g ? ` The ground there: ${g}.` : '')); }
         if (!added.some(x => x.properties.stand_id === f.properties.stand_id)) added.push(f); }
+    } else if (ways[0] === 'find') {                               // the stands find_stands finds, as many as one run takes
+      const left = MAX_UNITS - base; if (left < 1) room();
+      const s = await search(a.find), fit = a.add ? s.list.filter(x => !aoiStandIds.includes(x.f.properties.stand_id)) : s.list, k = Math.min(a.find.limit ?? 10, left, fit.length);
+      if (!k) no(s.list.length ? 'The stands found are in the area already.' : s.notes.join(' '));
+      added = fit.slice(0, k).map(x => x.f);
+      note = [k < fit.length ? `${fit.length} stands fit; the ${k} ${s.sort} were taken${k === left && left < (a.find.limit ?? 10) ? ` (one run takes at most ${MAX_UNITS})` : ''}.` : `${k} stand${k === 1 ? '' : 's'} found and taken.`, ...s.notes].join(' ');
     }
     const stands = added.length || asStands || (a.add && isStandSrc());
     if (stands && base + added.length + parts.length > MAX_UNITS) room();
@@ -328,19 +410,33 @@ const Commands = (() => {
 
   /* ---------------- the map ---------------- */
   async function atRest() { await sleep(60); try { await until(() => !map.isMoving(), 5000, 'Moving the map'); } catch (_) { /* a slow machine: the map is where it is */ } }
+  const boundsOf = gs => { let w = 180, s = 90, e = -180, n = -90; const walk = c => { if (typeof c[0] === 'number') { w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]); } else c.forEach(walk); }; gs.forEach(g => walk(g.coordinates)); return [[w, s], [e, n]]; };
   async function goTo(a) {
-    const out = {};
-    if (given(a, 'county')) {
+    const out = {}, places = ['county', 'lat', 'stand', 'area', 'bbox'].filter(k => k === 'lat' ? given(a, 'lat') || given(a, 'lng') : k === 'area' ? a.area === true : given(a, k)), place = places[0];
+    if (places.length > 1) no('Go to one place at a time: "county", "lat" and "lng", "stand", "area" or "bbox". "move", "zoom" and "zoom_by" may go with it.');
+    if (given(a, 'zoom') && given(a, 'zoom_by')) no('Give "zoom" or "zoom_by", not both.');
+    if (place === 'county') {
       const list = StandsUI.areas().filter(x => x.kind === 'county' && x.same_map); if (!list.length) no('This page has no county stand map: go to a point instead ("lat", "lng").');
       const c = pick(list, a.county, 'county'); StandsUI.showArea(c.id, true);
       await until(() => !!map.getLayer('stands-fill') || !StandsUI.on(), 60000, 'Reading the stands of the county'); if (!StandsUI.on()) no(`The stands of ${c.label} could not be read.`);
       out.shown = { county: c.label, stands: c.stands };
-    } else if (given(a, 'lat') && given(a, 'lng')) {
+    } else if (place === 'lat') {
+      if (!given(a, 'lat') || !given(a, 'lng')) no('Give both "lat" and "lng".');
       if (Math.abs(a.lat) > 90 || Math.abs(a.lng) > 180) no('Latitude is −90 to 90, longitude −180 to 180.');
       map.jumpTo({ center: [a.lng, a.lat], zoom: given(a, 'zoom') ? a.zoom : Math.max(map.getZoom(), 12) });
-    } else if (!given(a, 'zoom')) no('Give "county", or "lat" and "lng" (and "zoom" if wanted).');
-    await atRest(); if (given(a, 'zoom') && !given(a, 'lat')) { map.jumpTo({ zoom: a.zoom }); await atRest(); }
-    out.map = mapBrief(); return out;
+    } else if (place === 'stand') { const f = await StandsUI.feature(a.stand); if (!f) no(`There is no stand ${a.stand} in the stand map shown.`); map.fitBounds(boundsOf([f.geometry]), { padding: 80, maxZoom: 17, duration: 0 }); }
+    else if (place === 'area') { if (!aoiParts.length) no('No area is chosen: use set_area.'); map.fitBounds(boundsOf(aoiParts), { padding: 80, maxZoom: 16, duration: 0 }); }
+    else if (place === 'bbox') { polygonsOf({ bbox: a.bbox }); map.fitBounds([[a.bbox.west, a.bbox.south], [a.bbox.east, a.bbox.north]], { padding: 20, duration: 0 }); }
+    else if (!['move', 'zoom', 'zoom_by'].some(k => given(a, k))) no('Give a place ("county", "lat" and "lng", "stand", "area": true or "bbox"), or "move", "zoom" or "zoom_by".');
+    await atRest();
+    if (given(a, 'move')) {                                        // the centre shifted so many miles (default: half the view's width) towards a direction
+      const c = map.getCenter(), b = map.getBounds(), mi = a.move.miles ?? milesTo([b.getWest(), c.lat], [b.getEast(), c.lat]) / 2, t = DIRS.indexOf(a.move.direction) * 45 * RAD;
+      if (!(mi > 0)) no('"miles" is above 0.');
+      const lat = c.lat + mi * Math.cos(t) / (MI * RAD), lng = c.lng + mi * Math.sin(t) / (MI * RAD * Math.max(Math.cos(c.lat * RAD), 0.01));
+      map.jumpTo({ center: [((lng + 540) % 360) - 180, Math.max(-85, Math.min(85, lat))] }); await atRest();
+    }
+    if ((given(a, 'zoom') && place !== 'lat') || given(a, 'zoom_by')) { map.jumpTo({ zoom: given(a, 'zoom') ? a.zoom : map.getZoom() + a.zoom_by }); await atRest(); }
+    out.map = mapBrief(); const c = map.getCenter(); return { ...out, ...(await standHere(c.lng, c.lat)) };
   }
   const LAYERS = { stands: ['stOn', null, 'stands layer'], vegetation: ['showAttr', null, 'vegetation layer'], bare_forest_land: ['showBare', 'bareRow', 'layer of bare forest land'],
                    converted_ground: ['showConv', 'convRow', 'layer of converted ground'], possible_forest_land: ['showPossible', 'possibleRow', 'layer of possible forest land'], result: ['showSim', 'simLayerGrp', "layer of a run's result"] };
@@ -367,6 +463,7 @@ const Commands = (() => {
   const AREA = { polygon: T.free('a GeoJSON Polygon or MultiPolygon (a geometry, a feature or a collection); positions are [longitude, latitude]'), bbox: BBOX,
     as: T.str('with "polygon" or "bbox": "area" (default) takes the shape itself as a drawn area; "stands" takes the mapped stands whose centre lies inside it (as many as one run takes, spread evenly)', ['area', 'stands']),
     stand_numbers: T.list(T.int('a stand number of the stand map shown'), 'mapped stands by their numbers'), stands_at: T.list(POINT, 'the mapped stand under each point'),
+    find: T.obj(FIND, [], 'the stands find_stands finds (the same inputs) become the area: the first "limit" of them (default 10), as many as one run takes'),
     add: T.bool('true: add to the area chosen; false (default): replace it'), show: T.bool('false: leave the map where it is (default: the map goes to the area)') };
   const SETUP = { source: T.str('the vegetation source: its id or name (list_options)'), stand_vegetation: T.str("what mapped stands take their vegetation from: auto (the vegetation source) or stands-gen (the stand's own generated vegetation, where offered)", ['auto', 'stands-gen']),
     engine: T.str('the engine: its id or name, e.g. "HBAD4P", "PnET", "Biomass Succession", "FVSjl" (list_options)'), climate: T.any('"default", or a climate scenario { baseline, co2, changes } for an engine that takes one (list_options with what: ["climate"])') };
@@ -405,15 +502,20 @@ const Commands = (() => {
       }
       return out;
     }, { readOnly: true });
-  def('describe_ground', 'granular', 'What is at a point (default: the map centre): the county, the ground (forest land, bare, converted and why, possible forest land) and the mapped stand that covers it.', T.obj({ lat: T.num('latitude'), lng: T.num('longitude') }), async a => {
+  def('describe_ground', 'granular', 'What is at a point (default: the map centre): the county, the ground (forest land, bare, converted and why, possible forest land) and the mapped stand that covers it; where none does, the nearest stand within 30 miles.', T.obj({ lat: T.num('latitude'), lng: T.num('longitude') }), async a => {
     if (given(a, 'lat') !== given(a, 'lng')) no('Give both "lat" and "lng", or neither (the map centre).');
     const c = map.getCenter(), lng = given(a, 'lng') ? a.lng : c.lng, lat = given(a, 'lat') ? a.lat : c.lat, f = await StandsUI.standAt(lng, lat), g = await groundSaid(lng, lat);
-    return { lat: round(lat, 5), lng: round(lng, 5), county: countyText(MapTools.countyAt(lng, lat)), ground: g || 'this page cannot say what the ground is here', stand: f ? standBrief(f) : null, ...(f ? {} : { stand_note: 'no stand of the stand map shown covers this point' }) };
+    return { lat: round(lat, 5), lng: round(lng, 5), county: countyText(MapTools.countyAt(lng, lat)), ground: g || 'this page cannot say what the ground is here', stand: f ? standBrief(f) : null,
+             ...(f ? {} : await standHere(lng, lat, 'this point')) };
   }, { readOnly: true });
+  def('find_stands', 'granular', 'Find mapped stands and list them briefly, each with its number, acres, age, centre, and miles and direction from the point: round a point (default: the map centre), in the map\'s view, or in a county; by size, age and the riparian mark; nearest, largest, oldest or youngest first. set_area with "find" takes the same inputs and makes the stands found the area.',
+    T.obj(FIND), findStands, { readOnly: true });
 
   // ---- granular: the area
-  def('go_to', 'granular', 'Move the map: to a county of the stand map (its stands are shown), or to a point.', T.obj({ county: T.str("a county's name, e.g. \"Alachua\" or \"Clarke County, GA\""), lat: T.num('latitude'), lng: T.num('longitude'), zoom: T.num('map zoom, 3 (far) to 19 (near)') }), goTo, { duringRun: true });
-  def('set_area', 'granular', 'Choose the area to summarise and simulate, in one of four ways: a shape ("polygon" or "bbox") taken as a drawn area, the mapped stands inside a shape ("as": "stands"), mapped stands by number, or the mapped stands under points. Answers when the area has been read, with its acres and stands.', T.obj(AREA), setArea);
+  def('go_to', 'granular', 'Move the map: to a county of the stand map (its stands are shown), a point, a stand by number, the area chosen, or a box; then, if wanted, shift it some miles towards a direction, or zoom in or out. Says the stand at the map centre, else the nearest one.',
+    T.obj({ county: T.str("a county's name, e.g. \"Alachua\" or \"Clarke County, GA\""), lat: T.num('latitude'), lng: T.num('longitude'), stand: T.int('a stand number: the map fits the stand'), area: T.bool('true: the map fits the area chosen'), bbox: BBOX,
+            move: T.obj({ direction: T.str('the direction', DIRS), miles: T.num("how far (default: half the view's width)") }, ['direction'], 'shift the map centre'), zoom: T.num('map zoom, 3 (far) to 19 (near)'), zoom_by: T.num('added to the zoom: 1 nearer, -1 further') }), goTo, { duringRun: true });
+  def('set_area', 'granular', 'Choose the area to summarise and simulate, in one of five ways: a shape ("polygon" or "bbox") taken as a drawn area, the mapped stands inside a shape ("as": "stands"), mapped stands by number, the mapped stands under points, or the stands find_stands finds ("find"). Answers when the area has been read, with its acres and stands.', T.obj(AREA), setArea);
   def('clear_area', 'granular', 'Clear the area chosen (its scenarios go with it).', NONE, () => { clearAoi(); return { area: areaBrief() }; });
   def('summarize_area', 'granular', 'The vegetation of the area chosen now: acres, stand age, basal area, carbon or stems, and the leading species. "detail": every species, and basal area by species and diameter class.', T.obj({ detail: T.bool('true: the long form') }), areaSummary, { readOnly: true });
 
@@ -494,9 +596,9 @@ const Commands = (() => {
       }
       const all = compareBrief(); return { ...all, scenarios: all.scenarios.filter(s => ran.includes(s.name) || s === all.scenarios[0]), ran };
     });
-  def('look_at', 'composite', 'In one call: move the map (a county or a point) and set what it shows.', T.obj({ ...REG.get('go_to').inputSchema.properties, ...REG.get('set_map_display').inputSchema.properties }), async a => {
+  def('look_at', 'composite', 'In one call: move the map (as go_to does) and set what it shows.', T.obj({ ...REG.get('go_to').inputSchema.properties, ...REG.get('set_map_display').inputSchema.properties }), async a => {
     const go = {}, show = {}; for (const k of Object.keys(a)) if (given(a, k)) (k in REG.get('go_to').inputSchema.properties ? go : show)[k] = a[k];
-    if (!Object.keys(go).length && !Object.keys(show).length) no('Give a place (county, or lat and lng), something to show, or both.');
+    if (!Object.keys(go).length && !Object.keys(show).length) no('Give where to go (as go_to takes it), something to show, or both.');
     return { ...(Object.keys(go).length ? await inner('go_to', go) : {}), ...(Object.keys(show).length ? await inner('set_map_display', show) : { display: displayBrief() }) };
   }, { duringRun: true });
   def('snapshot', 'composite', 'Everything needed to pick up where things stand, in one answer: the state, the plan whole, the area\'s vegetation and the active scenario\'s short result.', NONE, async () => {

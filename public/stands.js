@@ -506,9 +506,19 @@ const StandsUI = (() => {
     if (!under.length && S.data) for (const f of S.data.features) if (covers(f.geometry)) return f;
     return null;
   }
-  const areas = () => AREAS.map(a => ({ id: a.id, label: a.label, kind: a.tiles ? 'all counties' : a.state ? 'county' : 'other', state: a.state || '', stands: a.tiles ? a.rec.stands : a.stands, map: a.map || '', same_map: (a.pre || '') === (S.area.pre || '') }));
+  const areas = () => AREAS.map(a => ({ id: a.id, label: a.label, kind: a.tiles ? 'all counties' : a.state ? 'county' : 'other', state: a.state || '', stands: a.tiles ? a.rec.stands : a.stands, map: a.map || '', same_map: (a.pre || '') === (S.area.pre || ''), bounds: a.bounds || null }));
+  /* the stands of a county (its id), or with no id those of the area shown when it is not cut by county (a prototype's file), each with its centre as
+     selectInPolygon takes it: [{ f, c: [lng, lat] }]. null: there are none to read. The centres are kept with the features read. */
+  const centres = new WeakMap();
+  async function standsOf(id) {
+    let fs;
+    if (id != null) { const a = AREAS.find(x => x.id === id); if (!a || !a.url) return null; fs = (await wholeCounty(a)).values(); }
+    else { if (isTiles() || S.area.state) return null; if (!S.data) { try { await load(); } catch (_) { return null; } } if (!S.data) return null; fs = S.data.features; }
+    const out = []; for (const f of fs) { let c = centres.get(f); if (c === undefined) { c = f.geometry ? centroid(f) : null; centres.set(f, c); } if (c) out.push({ f, c }); }
+    return out;
+  }
   const showArea = (id, fit = true) => { const a = AREAS.find(x => x.id === id); if (a) setArea(a, fit, true); return !!a; };
   return { init, add: shiftAdd, selectInPolygon, said, refreshPick, showSim, clearSim, isSim: () => S.simOn, on: () => S.on, lineText, legendHTML: () => ($('stLegend') || {}).innerHTML || '',
            colorLabel: () => S.color === 'status' ? 'status' : ($('stColor').selectedOptions[0] || {}).textContent || S.color, map: () => (maps[S.area.nth || 0] || {}).id || null, addFromProto, addKey,
-           feature, standAt, areas, showArea, area: () => ({ id: S.area.id, label: S.area.label }), ready: () => S.ready };
+           feature, standAt, areas, standsOf, showArea, area: () => ({ id: S.area.id, label: S.area.label }), ready: () => S.ready };
 })();

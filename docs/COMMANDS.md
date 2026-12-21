@@ -37,9 +37,10 @@ await FECommands.call('set_area', { stands_at: [{ lat: 30.002, lng: -82.498 }] }
 |---|---|
 | `get_state` | Where things stand: map, vegetation source, engine, area, plan, scenarios, what the map shows |
 | `list_options` | What is on offer: sources, engines, backgrounds, layers, measures, templates; on request counties, species, the form of a plan and of a climate |
-| `describe_ground` | The county, the ground and the mapped stand at a point (default: the map centre) |
-| `go_to` | Move the map to a county of the stand map, or to a point |
-| `set_area` | Choose the area: a shape as a drawn area, the stands inside a shape, stands by number, or the stands under points |
+| `describe_ground` | The county, the ground and the mapped stand at a point (default: the map centre); where there is none, the nearest stand |
+| `find_stands` | Mapped stands round a point, in the map's view or in a county, by size, age and the riparian mark; a short list with miles and direction |
+| `go_to` | Move the map to a county of the stand map, a point, a stand, the area chosen or a box; shift it some miles; zoom a step. Says the stand at the centre, else the nearest |
+| `set_area` | Choose the area: a shape as a drawn area, the stands inside a shape, stands by number, the stands under points, or the stands `find_stands` finds (`find`) |
 | `clear_area` | Clear the area |
 | `summarize_area` | The vegetation of the area now: acres, stand age, basal area, leading species |
 | `set_source` | The vegetation source, and what mapped stands take their vegetation from |
@@ -72,6 +73,14 @@ Each is built from the granular commands above, so every step has one implementa
 | `look_at` | Move the map and set what it shows |
 | `snapshot` | State, plan, the area's vegetation and the active result in one answer |
 | `do` | Several commands in order in one call; stops at the first one refused |
+
+## Finding one's way
+
+A county's centre is often not forest, and an agent cannot see the map. So: `go_to` a county, `find_stands` there (round the map centre, in
+the view, or the whole county, with the filters wanted), then `set_area` with the stand numbers it lists. Or in one call: `set_area` with
+`find`, e.g. `{ find: { county: "Alachua", min_age: 40, limit: 20 } }`. Where the map centre or a point is not on a stand, `go_to` and
+`describe_ground` name the nearest one, how far and which way; `go_to` with `stand` goes there. Only counties are found by name. For a town or
+an address the agent works out the coordinates itself and gives them (`lat`, `lng`): the page calls no place-name service.
 
 ## The plan
 

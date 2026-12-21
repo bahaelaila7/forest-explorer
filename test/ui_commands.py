@@ -9,7 +9,7 @@ given an age and the riparian mark here), every address outside this page answer
 Checks (PASS / FAIL lines, exit code 1 on any FAIL): the list and its record; what is refused and in which words; the area chosen four ways; source and
 engine; the plan whole, by pattern and field by field; a run waited for and one not waited for; results short and long; the composites; the map's display;
 what the page itself shows after a command (the commands act on the page, not beside it)."""
-import sys, os, json, re, time, mimetypes, struct, zlib
+import sys, os, json, re, time, math, mimetypes, struct, zlib
 from playwright.sync_api import sync_playwright
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); PUBLIC = os.path.join(ROOT, 'public'); DATA = os.path.join(HERE, 'data', 'stand_tiles')
@@ -59,6 +59,35 @@ def serve(route):
 
 A1, A2, A3 = 12001000001, 12001000002, 12001000003                # stands of the first made county: 1 and 2 carry an age, 2 is riparian, 3 has no age
 P1, P2 = dict(lat=30.002, lng=-82.498), dict(lat=30.006, lng=-82.498)      # a point inside stand 1, one inside stand 2
+
+# ---- what find_stands should find, worked out here from the made counties (each stand a square: its centre the middle of the square)
+RAD, MI, DIRS = math.pi / 180, 3958.8, ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+jsround = lambda v, d=1: math.floor(v * 10 ** d + 0.5) / 10 ** d
+def miles(a, b): h = math.sin((b[1] - a[1]) * RAD / 2) ** 2 + math.cos(a[1] * RAD) * math.cos(b[1] * RAD) * math.sin((b[0] - a[0]) * RAD / 2) ** 2; return 2 * MI * math.asin(min(1, math.sqrt(h)))
+def bearing(a, b):
+    d = (b[0] - a[0]) * RAD; y = math.sin(d) * math.cos(b[1] * RAD); x = math.cos(a[1] * RAD) * math.sin(b[1] * RAD) - math.sin(a[1] * RAD) * math.cos(b[1] * RAD) * math.cos(d)
+    return DIRS[math.floor((math.atan2(y, x) / RAD + 360) / 45 + 0.5) % 8]
+MADE = []
+for g in ('12001', '12003'):
+    for f in json.loads(county(g))['features']:
+        q = f['properties']; ring = f['geometry']['coordinates'][0][:-1]; xs = [c[0] for c in ring]; ys = [c[1] for c in ring]
+        MADE.append(dict(number=q['stand_id'], ha=q['area_ha'], acres=jsround(q['area_ha'] * 2.47105), age=q.get('AE_AGE'), rip=q.get('riparian') == 1, c=((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2), county=g))
+def want(at, keep=lambda s, d: d <= 3, sort='nearest', by_age=False):
+    """-> (the stands that fit, sorted as the command sorts them, each with d and dir; how many left out for having no age)"""
+    out, no_age = [], 0
+    for s in MADE:
+        d = miles(at, s['c'])
+        if not keep(s, d): continue
+        if by_age and s['age'] is None: no_age += 1; continue
+        out.append(dict(s, d=d, dir=bearing(at, s['c'])))
+    out.sort(key={'nearest': lambda s: (s['d'], s['number']), 'largest': lambda s: (-s['ha'], s['number']), 'oldest': lambda s: (-s['age'], s['number']), 'youngest': lambda s: (s['age'], s['number'])}[sort])
+    return out, no_age
+def same(listed, expected):                                         # the stands listed are those expected, in order, with their centre, miles and direction
+    return [x['number'] for x in listed] == [s['number'] for s in expected] and all(
+        x['lat'] == jsround(s['c'][1], 5) and x['lng'] == jsround(s['c'][0], 5) and x['miles'] == jsround(s['d']) and x['direction'] == s['dir'] and x['acres'] == s['acres']
+        and x.get('age_years') == s['age'] and x.get('riparian', False) == s['rip'] for x, s in zip(listed, expected))
+Q = (-82.4871, 30.0213)                                             # a point inside the first made county, off the grid of the stands (no two at the same distance)
+N0 = (-82.477, 30.05)                                               # just north of the first made county: no stand there
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
     ctx = b.new_context(viewport={'width': 1500, 'height': 950}); ctx.route('**/*', serve)
@@ -77,7 +106,9 @@ with sync_playwright() as p:
     L = pg.evaluate("FECommands.list()"); names = [c['name'] for c in L]; doc = open(os.path.join(ROOT, 'docs', 'COMMANDS.md')).read()
     check('the list: every command has a name of its own, a tier, a description and a typed input', len(names) == len(set(names)) >= 27 and all(c['tier'] in ('granular', 'composite') and len(c['description']) > 20 and c['inputSchema']['type'] == 'object' and c['inputSchema']['additionalProperties'] is False for c in L), len(names))
     check('the list: granular commands and composites', {'set_area', 'set_plan', 'run_scenario', 'get_results', 'set_action_field'} <= {c['name'] for c in L if c['tier'] == 'granular'} and {'what_if', 'compare_plans', 'set_up', 'look_at', 'snapshot', 'do', 'plan_from_template'} <= {c['name'] for c in L if c['tier'] == 'composite'})
-    check('the list: the commands that only read are marked', {c['name'] for c in L if c['readOnly']} == {'get_state', 'list_options', 'describe_ground', 'summarize_area', 'get_plan', 'check_plan', 'run_status', 'get_results', 'snapshot'}, sorted(c['name'] for c in L if c['readOnly']))
+    check('the list: the commands that only read are marked', {c['name'] for c in L if c['readOnly']} == {'get_state', 'list_options', 'describe_ground', 'find_stands', 'summarize_area', 'get_plan', 'check_plan', 'run_status', 'get_results', 'snapshot'}, sorted(c['name'] for c in L if c['readOnly']))
+    sch = {c['name']: c['inputSchema'] for c in L}
+    check('what_if, set_up and compare_plans take "find" in their area; look_at takes go_to\'s new inputs', all('find' in sch[n]['properties']['area']['properties'] for n in ('what_if', 'set_up', 'compare_plans')) and {'stand', 'area', 'bbox', 'move', 'zoom_by'} <= set(sch['look_at']['properties']), sorted(sch['look_at']['properties']))
     check('docs/COMMANDS.md names every command, and no other', sorted(re.findall(r'^\| `([a-z_]+)` \|', doc, re.M)) == sorted(names), sorted(set(names) ^ set(re.findall(r'^\| `([a-z_]+)` \|', doc, re.M))))
 
     # ---- refused, in plain words; a call never throws
@@ -99,7 +130,48 @@ with sync_playwright() as p:
     r = call('go_to', dict(lat=30.002, lng=-82.498, zoom=14)); check('go_to a point', r['ok'] and abs(r['map']['lat'] - 30.002) < 1e-4 and abs(r['map']['lng'] + 82.498) < 1e-4 and r['map']['zoom'] == 14, r)
     g = call('describe_ground'); check('describe_ground at the map centre: the county, the ground in the page\'s words, the stand', g['ok'] and g['county'] == 'Made 12001 County, FL' and g['ground'].startswith('converted: road (trees to 2016)') and g['stand']['number'] == A1 and g['stand']['acres'] > 40 and g['stand']['age_years'] == 10, g)
     g = call('describe_ground', dict(lat=30.006, lng=-82.498)); check('describe_ground at a point: a riparian stand is said', g['stand']['number'] == A2 and g['stand'].get('riparian') is True, g)
-    g = call('describe_ground', dict(lat=31.5, lng=-82.0)); check('describe_ground where no stand is', g['ok'] and g['stand'] is None and 'no stand' in g['stand_note'], g)
+    g = call('describe_ground', dict(lat=31.5, lng=-82.0)); check('describe_ground where no stand is', g['ok'] and g['stand'] is None and 'no stand' in g['stand_note'] and g['nearest_stand'] is None and 'none lies within 30 miles' in g['stand_note'], g)
+
+    # ---- finding one's way: find_stands, go_to a stand, the area, a box, a move, a zoom step; the nearest stand where there is none
+    at = dict(lat=Q[1], lng=Q[0]); e, _ = want(Q); r = call('find_stands', at)
+    check('find_stands round a point: how many fit, the 10 nearest with their centre, acres, age, miles and direction', r['ok'] and r['found'] == len(e) == 120 and r['listed'] == 10 and r['from'] == at and same(r['stands'], e[:10]) and 'note' not in r, r)
+    e, _ = want(Q, lambda s, d: d <= 1); r = call('find_stands', dict(at, within_miles=1, limit=50))
+    check('find_stands: "within_miles" and "limit"', r['ok'] and r['found'] == len(e) == 44 and r['listed'] == 44 and same(r['stands'], e), [r.get('found'), len(e)])
+    e, k = want(Q, lambda s, d: d <= 3 and not s['rip'] and (s['age'] is None or s['age'] >= 30), 'oldest', True); r = call('find_stands', dict(at, min_age=30, riparian=False, sort='oldest', limit=5))
+    check('find_stands: at least an age, no riparian, oldest first; the stands with no age left out and said', r['ok'] and r['found'] == len(e) and same(r['stands'], e[:5]) and r['note'] == f'{k} stands with no age left out.' and all(x['age_years'] >= 30 and 'riparian' not in x for x in r['stands']), r)
+    e, k = want(Q, lambda s, d: d <= 3 and s['rip'] and (s['age'] is None or s['age'] <= 20), 'youngest', True); r = call('find_stands', dict(at, max_age=20, riparian=True, sort='youngest'))
+    check('find_stands: riparian only, at most an age, youngest first', r['ok'] and r['found'] == len(e) > 0 and same(r['stands'], e) and all(x['riparian'] is True for x in r['stands']) and f'{k} stands with no age' in r['note'], r)
+    r = call('find_stands', dict(at, min_acres=42.3, max_acres=42.3)); r2 = call('find_stands', dict(at, min_acres=42.4)); r3 = call('find_stands', dict(at, max_acres=42.2))
+    check('find_stands: by acres (every made stand is 42.3 acres); none that fits says how to find more', r['found'] == 120 and r2['ok'] and r2['found'] == 0 and r2['stands'] == [] and 'fewer filters' in r2['note'] and r3['found'] == 0, [r['found'], r2, r3['found']])
+    e, _ = want(Q, lambda s, d: s['county'] == '12003', 'largest'); r = call('find_stands', dict(at, county='12003'))
+    check('find_stands in a county by name: the largest first, the county said', r['ok'] and r['found'] == 48 and r['county'] == 'Made 12003 County, FL' and same(r['stands'], e[:10]), r)
+    e, _ = want(Q, lambda s, d: s['county'] == '12003'); r = call('find_stands', dict(at, where='county', sort='nearest', limit=3))
+    check('find_stands in the county shown, nearest first', r['ok'] and r['county'] == 'Made 12003 County, FL' and r['found'] == 48 and same(r['stands'], e[:3]), r)
+    r = call('find_stands', dict(lat=30.5, lng=-82.3))
+    check('find_stands where there is none: not refused, found 0, how to find more', r['ok'] and r['found'] == 0 and r['listed'] == 0 and r['stands'] == [] and '"within_miles"' in r['note'] and 'No county of the stand map lies within 3 miles' in r['note'], r)
+    rs = [call('find_stands', x) for x in (dict(lat=30.0), dict(where='view', within_miles=2), dict(where='near', county='12001'), dict(within_miles=31), dict(limit=51), dict(county='Nowhere'))]
+    check('find_stands refuses in plain words: half a point, inputs that do not go together, too far, too many, a county not there', [x['ok'] for x in rs] == [False] * 6 and 'Give both "lat" and "lng"' in rs[0]['error'] and 'goes with where "near"' in rs[1]['error'] and 'goes with where "county"' in rs[2]['error'] and 'at most 30' in rs[3]['error'] and '1 to 50' in rs[4]['error'] and 'There is no county "Nowhere"' in rs[5]['error'], rs)
+    r = call('go_to', dict(stand=A2)); c = r.get('map', {})
+    check('go_to a stand: the map fits it, the stand said', r['ok'] and r['stand']['number'] == A2 and -82.5 < c['lng'] < -82.496 and 30.004 < c['lat'] < 30.008 and c['zoom'] <= 17 and pg.evaluate("map.getBounds().contains([-82.5, 30.004]) && map.getBounds().contains([-82.496, 30.008])"), r)
+    r = call('go_to', dict(stand=12001999999)); check('go_to a stand that is not there is refused', r['ok'] is False and 'There is no stand 12001999999' in r['error'], r)
+    r = call('go_to', dict(area=True)); check('go_to the area when none is chosen is refused', r['ok'] is False and 'No area is chosen' in r['error'], r)
+    r = call('go_to', dict(bbox=dict(west=-82.491, south=30.012, east=-82.471, north=30.03))); c = r.get('map', {})
+    check('go_to a box: the map fits it, the stand at its centre said', r['ok'] and abs(c['lng'] + 82.481) < 1e-3 and abs(c['lat'] - 30.021) < 1e-3 and pg.evaluate("map.getBounds().contains([-82.491, 30.012]) && map.getBounds().contains([-82.471, 30.03])") and r['stand']['number'] == 12001000046, r)
+    vb = pg.evaluate("(b => [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()])(map.getBounds())"); mc = tuple(pg.evaluate("(c => [c.lng, c.lat])(map.getCenter())"))
+    e, _ = want(mc, lambda s, d: vb[0] <= s['c'][0] <= vb[2] and vb[1] <= s['c'][1] <= vb[3]); r = call('find_stands', dict(where='view', limit=50))
+    check("find_stands in the map's view: the stands whose centre is in it, nearest the map centre first", r['ok'] and r['found'] == len(e) >= 20 and same(r['stands'], e[:50]), [r.get('found'), len(e), vb])
+    r = call('go_to', dict(lat=30.02, lng=-82.48, zoom=14, move=dict(direction='N', miles=1))); c = r.get('map', {})
+    check('go_to a point, then "move" a mile north', r['ok'] and abs(miles((-82.48, 30.02), (c['lng'], c['lat'])) - 1) < 0.01 and abs(c['lng'] + 82.48) < 1e-5 and c['zoom'] == 14, r)
+    vb = pg.evaluate("(b => [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()])(map.getBounds())"); c0 = tuple(pg.evaluate("(c => [c.lng, c.lat])(map.getCenter())")); half = miles((vb[0], c0[1]), (vb[2], c0[1])) / 2
+    r = call('go_to', dict(move=dict(direction='E'))); c = r.get('map', {})
+    check("go_to with \"move\" and no miles: half the view's width", r['ok'] and abs(miles(c0, (c['lng'], c['lat'])) - half) < 0.01 * half and abs(c['lat'] - c0[1]) < 1e-4 and c['lng'] > c0[0], [half, c0, c])
+    z0 = pg.evaluate("map.getZoom()"); r = call('go_to', dict(zoom_by=-1)); check('go_to with "zoom_by": one step further', r['ok'] and abs(r['map']['zoom'] - (z0 - 1)) < 0.06, [z0, r])
+    rs = [call('go_to', x) for x in (dict(county='12001', stand=A1), dict(lat=30.0, lng=-82.5, bbox=dict(west=-82.5, south=30.0, east=-82.49, north=30.01)), dict(zoom=12, zoom_by=1), dict(), dict(lat=30.0), dict(bbox=dict(west=-82.4, south=30.0, east=-82.5, north=30.01)))]
+    check('go_to refuses: two places at once, "zoom" with "zoom_by", nothing, half a point, a box the wrong way round', all(x['ok'] is False for x in rs) and 'one place at a time' in rs[0]['error'] and 'one place at a time' in rs[1]['error'] and 'not both' in rs[2]['error'] and 'Give a place' in rs[3]['error'] and 'both "lat" and "lng"' in rs[4]['error'] and 'west below east' in rs[5]['error'] and pg.evaluate("document.getElementById('stArea').value") == 'county:12003', rs)
+    e, _ = want(N0, lambda s, d: d <= 30); near = dict(number=e[0]['number'], acres=e[0]['acres'], miles=jsround(e[0]['d']), direction=e[0]['dir'])
+    g = call('describe_ground', dict(lat=N0[1], lng=N0[0])); check('describe_ground where no stand is: the nearest stand, how far and which way', g['ok'] and g['stand'] is None and g['nearest_stand'] == near and near['number'] == 12001000060 and near['direction'] == 'S' and near['miles'] == 0.8, [g, near])
+    r = call('go_to', dict(lat=N0[1], lng=N0[0])); check('go_to a point off the stands: the nearest stand said', r['ok'] and r['nearest_stand'] == near and 'stand' not in r and 'no stand' in r['stand_note'], r)
+    r = call('go_to', dict(lat=P1['lat'], lng=P1['lng'])); check('go_to a point on a stand: the stand said', r['ok'] and r['stand']['number'] == A1 and 'nearest_stand' not in r, r)
 
     # ---- the area, four ways
     r = call('set_area', dict(stands_at=[P1, P2])); a = r.get('area', {})
@@ -117,6 +189,12 @@ with sync_playwright() as p:
     v = call('summarize_area', dict(detail=True)); check('summarize_area in detail: by species and diameter class', v['basal_area_by_species_and_diameter'] == [dict(code='PITA', diameter_from_in=6, ft2_ac=0.08), dict(code='QUAL', diameter_from_in=10, ft2_ac=0.04)], v)
     r = call('clear_area'); check('clear_area', r == dict(ok=True, area=dict(chosen=False)) and pg.evaluate("aoiParts.length") == 0, r)
     v = call('summarize_area'); check('summarize_area without an area is refused', v['ok'] is False and 'No area is chosen' in v['error'], v)
+    e, _ = want(Q, lambda s, d: d <= 2 and s['rip']); fnd = dict(lat=Q[1], lng=Q[0], within_miles=2, riparian=True, limit=3); r = call('set_area', dict(find=fnd))
+    check('set_area with "find": the stands found are the area, how many fitted said', r['ok'] and r['area']['stands'] == 3 and r['area']['riparian_stands'] == 3 and pg.evaluate("aoiStandIds.slice()") == [s['number'] for s in e[:3]] and r['note'] == f'{len(e)} stands fit; the 3 nearest were taken.', r)
+    r = call('set_area', dict(find=fnd, add=True)); check('set_area with "find", added: the next ones, not those in the area already', r['ok'] and pg.evaluate("aoiStandIds.slice()") == [s['number'] for s in e[:6]], r)
+    r = call('go_to', dict(area=True)); check('go_to the area: the map fits it', r['ok'] and pg.evaluate("(b => aoiParts.every(g => g.coordinates[0].every(p => b.contains(p))))(map.getBounds())"), r)
+    r = call('set_area', dict(find=dict(lat=30.5, lng=-82.3))); check('set_area with "find" and nothing found is refused, saying how to find more; the area stays', r['ok'] is False and '"within_miles"' in r['error'] and pg.evaluate("aoiStandIds.length") == 6, r)
+    call('clear_area')
 
     # ---- source and engine
     call('set_area', dict(stands_at=[P1, P2]))
@@ -202,10 +280,13 @@ with sync_playwright() as p:
     r = call('set_map_display', dict(result_period=40)); check('set_map_display: a period the result does not hold', r['ok'] is False and 'periods 0 (now) to' in r['error'], r)
     pg.evaluate("map.jumpTo({ bearing: 40, pitch: 50 })"); r = call('reset_view'); check('reset_view: north up, straight down', r['ok'] and r['bearing'] == 0 and r['pitch'] == 0, r)
     r = call('look_at', dict(county='12001', background='satellite', layers=dict(stands=True))); check('look_at: a place and what the map shows in one call', r['ok'] and r['shown']['county'] == 'Made 12001 County, FL' and r['display']['background']['id'] == 'satellite' and r['display']['layers']['stands'] is True, r)
+    r = call('look_at', dict(stand=A3, zoom_by=-1, background='satellite')); check("look_at: a stand and a zoom step go to go_to, the background to the display", r['ok'] and r['display']['background']['id'] == 'satellite' and r['map']['zoom'] <= 16.05 and r['stand']['number'] == A3, r)
 
     # ---- many at once: one after the other, none lost
     rs = pg.evaluate("Promise.all([FECommands.call('plan_from_template', { template: 'thin', leave_basal_area: 55 }), FECommands.call('set_action_field', { number: 1, field: 'removal.value', value: 45 }), FECommands.call('get_plan')])")
     check('commands sent together run one after the other', rs[0]['ok'] and rs[1]['ok'] and 'leave 45' in rs[1]['action'] and pg.evaluate("plan.actions[0].removal.value") == 45, rs[1])
+    e, _ = want(Q, lambda s, d: d <= 0.5); n0 = len(sims()); r = call('what_if', dict(area=dict(find=dict(lat=Q[1], lng=Q[0], within_miles=0.5, limit=4)), template=dict(template='grow_only', periods=2), name='Found'))
+    check('what_if with the area found: the stands found are run', r['ok'] and r['stands'] == 4 and len(sims()) == n0 + 1 and [st['id'] for st in sims()[-1]['stands']] == [s['number'] for s in e[:4]], r)
     check('no error on the page', not errors, errors[:3])
     check('nothing of the page went outside but map pictures', all(re.search(r'arcgisonline|eox\.at|arcgis\.com|nationalmap|openstreetmap', u) for u in OUTSIDE), sorted(set(OUTSIDE))[:5])
     b.close()
