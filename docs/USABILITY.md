@@ -125,6 +125,25 @@ list offers "PITA — loblolly pine", and the default planted species is lobloll
 - **A tag** `forest-explorer-v0.2.0` on the last commit of this pass (local; nothing is pushed). The engines' own versions are not this number: "About" names
   the engine build where the server knows it (the Pan worker's `info`), the stand map and the data bundles by their own versions (DD21).
 
+## G · A staging page beside the published one (2026-12-21)
+
+The published site is the branch `gh-pages`, made by `scripts/stream/make_site.sh` (docs/STREAMING.md): the released page at its top. Staging is a second,
+whole page in the folder `dev/` of that branch, and `dev.html` at the top, which sends the browser to `dev/` (the address's `?…` and `#…` kept).
+- Why a folder and not `dev.html` with its scripts beside it: a service worker answers only pages under its own folder. A page at the top would be answered
+  by the RELEASED worker (`sw.js` at the top), page and worker of two builds. In `dev/` the staging page has its own worker, settings and engine.
+- `make_site.sh PROJECT OUT [BRANCH] --dev`: writes the page into `OUT/dev/` (with BRANCH: into `dev/` of that branch, everything else on the branch kept
+  as it is, and `dev.html` written at the top). Without `--dev` (a release): the top is written anew and `dev/` and `dev.html` on the branch are KEPT.
+  Nothing is pushed by the script, as now. PROJECT may differ between the two (staging data).
+- The staging page says what it is: `version.json` made by the script carries `"channel": "dev"` and `"build": "<short commit>"` (a release:
+  `"channel": "release"`); the page shows "0.2.0 · dev · abc1234" beside its title and a plain "staging" mark that cannot be missed; the tab title too.
+- Two pages of one site must not disturb each other: every name the page or its workers keep for the whole site (`caches` names such as `fe-sim` and
+  `fe-page`, `localStorage` / `sessionStorage` keys incl. the new `feUI`) carries the page's folder, or is shown not to collide. Read `sw.js`,
+  `stream/register.js`, `stream/sim_worker.js` for them.
+- The streamed engine has its own warning texts (`public/stream/sim.js`): the reader of A1 covers them too, and its test reads that file as well.
+- docs/STREAMING.md says the two commands (stage, release) and what to push; the README names `/dev.html`.
+- Check: a test makes a site with a release and then a staging build from fixtures (no network), and reads that the top is unchanged by the staging
+  build, `dev/` by the release, and that `dev.html` leads to `dev/` with the query kept.
+
 ## Checks
 
 - `node --check` on every script; node tests (new `test/ui_messages.js`, `test/ui_plan.js`): every server and Pan text has a pattern (the test reads the

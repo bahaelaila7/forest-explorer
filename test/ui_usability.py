@@ -221,6 +221,17 @@ with sync_playwright() as p:
     check('E12: "About" shows what the server found, what is missing first in plain words', 'What this server found: 1 of 2' in ab and 'ownership map' in ab and 'an owner class is chosen instead' in ab, ab[:200])
     shot(pg, '12_about_data')
 
+    # ---- F: the version ----
+    vj = json.load(open(os.path.join(PUBLIC, 'version.json')))
+    fv = pg.evaluate("[document.getElementById('feVersion').textContent, document.getElementById('aboutVersion').textContent, document.getElementById('feVersionMis').hidden]")
+    check('F: the version under the title and in About; no mismatch line when the server names none', fv[0] == vj['version'] and f"Forest Explorer {vj['version']}" in fv[1] and fv[2], fv)
+    with pg.expect_download() as dl: pg.evaluate("document.getElementById('savePlan').click()")
+    saved = json.load(open(dl.value.path()))
+    check('F: a saved plan carries the Explorer\'s version and format 2', saved.get('explorer_version') == vj['version'] and saved.get('format') == 2, {k: saved.get(k) for k in ('explorer_version', 'format')})
+    pg.evaluate("showVersion({version: '9.0.0'})"); time.sleep(0.5)
+    mis = pg.text_content('#feVersionMis'); check('F: a server of a newer version: "this page is older than the server: reload"', 'older than the server' in mis and 'reload' in mis and pg.is_visible('#feVersionMis'), mis)
+    shot(pg, '13_version_mismatch')
+
     #@@STAGES@@
 
     seen = pg.evaluate("[...document.querySelectorAll('aside, #planpanel')].map(e => e.innerText).join(' ')")

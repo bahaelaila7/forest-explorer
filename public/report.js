@@ -283,6 +283,7 @@ const ReportUI = (() => {
       ${harvest ? '<h2>Harvest scheduling</h2>' + harvest : ''}
       <h2>Engines</h2><ul>${engines.map(id => `<li><b>${esc(PanUI.engineLabel(id))}</b> — ${esc(PanUI.engineDetail(id))}</li>`).join('')}</ul>
       ${summary ? `<div class="muted" style="margin-top:18px">Area of interest as shown when the report was made: ${esc(summary)}</div>` : ''}
+      <div class="muted" style="margin-top:18px;border-top:1px solid #ccc;padding-top:6px">Forest Explorer ${esc((window.FE_VERSION || {}).version || 'unknown')}${(window.FE_VERSION || {}).build ? ' · build ' + esc(window.FE_VERSION.build) : ''}</div>
       </body></html>`;
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html' })), a = document.createElement('a');
     a.href = url; a.download = `scenario-${one ? 'report' : 'comparison'}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.html`;

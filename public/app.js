@@ -49,8 +49,28 @@ const RASTER_SRC = 'treemap';
 
 /* the streamed version (data.json, stream/register.js): maps and summaries from a static host, answered by the service worker (sw.js) */
 const streamed = () => (window.FE_DATA || {}).mode === 'stream', NO_ENGINE = 'maps and summaries only: no simulation here'; let RUNS = true;
+/* The Explorer's version (docs/USABILITY.md F): public/version.json, the one place; read anew at every start (no-cache: a page kept by the browser
+   still learns the site's number). Shown under the title and in "About"; a server of another version is said, never passed over. */
+window.FE_VERSION = { version: 'unknown' };
+const semver = v => String(v || '').split('.').map(Number), older = (a, b) => { const x = semver(a), y = semver(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
+async function showVersion(meta){
+  try { const r = await fetch('version.json', { cache: 'no-cache' }); if (r.ok) window.FE_VERSION = await r.json(); } catch(_) { /* stays unknown */ }
+  const v = window.FE_VERSION;
+  el('feVersion').textContent = [v.version, v.channel && v.channel !== 'release' && v.channel !== 'source' ? v.channel : '', v.build || ''].filter(Boolean).join(' · ');
+  if (meta.version && v.version !== 'unknown' && meta.version !== v.version) {
+    const m = el('feVersionMis'); m.hidden = false;
+    m.textContent = older(v.version, meta.version) ? `This page (${v.version}) is older than the server (${meta.version}): reload the page.`
+                                                    : `This page (${v.version}) is newer than the server (${meta.version}): the server runs older code; restart it.`;
+  }
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])), pan = meta.pan || {}, info = pan.info || {};
+  const maps = streamed() && meta.stand_maps ? await fetch('/countystands/maps.json').then(r => r.ok ? r.json() : []).catch(() => []) : [], srcs = (meta.sources || []).filter(s => s.version);      // streamed: the stand maps and data bundles by their own versions (DD21)
+  el('aboutVersion').innerHTML = `<p><b>Forest Explorer ${esc(v.version)}</b>${v.date ? ' (' + esc(v.date) + ')' : ''}${v.channel === 'dev' ? ' · staging' : ''}${v.build ? ' · build ' + esc(v.build) : ''}${meta.version ? ' · server ' + esc(meta.version) : ''}. Its changes: CHANGELOG.md.</p>` +
+    `<ul>${[pan.available ? `Pan engines: ${info.version ? esc(info.version) : 'the worker has not started yet'}${pan.build ? ', checkout ' + esc(pan.build) : ''}` : '',
+            meta.stand_map ? `stand map: ${esc(meta.stand_map)}` : '', ...maps.map(m => `stand map: ${esc(m.title || m.id)}${m.version ? ' ' + esc(m.version) : ''}`),
+            ...srcs.map(s => `data: ${esc(s.name)} ${esc(s.version)}`)].filter(Boolean).map(x => `<li>${x}</li>`).join('')}</ul>`;
+}
 async function boot() {
-  const meta = await fetch('/api/meta').then(r=>r.json()); if (meta.error) throw new Error(meta.error); window.FE_META = meta;
+  const meta = await fetch('/api/meta').then(r=>r.json()); if (meta.error) throw new Error(meta.error); window.FE_META = meta; showVersion(meta);
   const ui = FEUI.get(); if (BASEMAPS[ui.basemap]) { curBasemap = ui.basemap; el('basemap').value = ui.basemap; } if(meta.max_stands > 0) MAX_UNITS = meta.max_stands;
   const list = await fetch('/api/attrs').then(r=>r.json());
   list.forEach(a => attrs[a.name] = a);
@@ -780,7 +800,7 @@ function addPlant(){ plan.actions.push(Plan.plant('DF')); renderActions(); }
 
 function savePlan(){
   plan.cycles=+el('pCycles').value; plan.period=+el('pPeriod').value;
-  const blob=new Blob([JSON.stringify(Plan.fromAny(plan),null,2)],{type:'application/json'});      // engine-neutral: the one cutting action, format 2
+  const blob=new Blob([JSON.stringify({ ...Plan.fromAny(plan), explorer_version: (window.FE_VERSION || {}).version },null,2)],{type:'application/json'});      // engine-neutral: the one cutting action, format 2, and the Explorer that saved it
   const url=URL.createObjectURL(blob), a=document.createElement('a');
   a.href=url; a.download=`plan-${new Date().toISOString().slice(0,10)}.json`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),0);

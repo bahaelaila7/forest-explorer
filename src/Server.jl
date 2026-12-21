@@ -445,7 +445,16 @@ _county_stands_setting() = get(ENV, "FE_COUNTY_STANDS") do
 end
 const COUNTY_STANDS_DIR = Ref(_county_stands_setting())
 "The environment's settings as they are now (see `_treemap_tables_setting`); a folder of county stands that is named and is not there is said, not passed over."
+# The Explorer's version (docs/USABILITY.md F): ONE place, public/version.json, which both forms of the page read; Project.toml carries the same
+# number (test/version.js). Read at every start, said in the first line of the log, in /api/meta and /api/health.
+const EXPLORER_VERSION = Ref("unknown")
+_explorer_version() = try
+    j = JSON3.read(read(joinpath(PUBLIC, "version.json"), String)); String(j.version)
+catch
+    "unknown"
+end
 function _read_settings!()
+    EXPLORER_VERSION[] = _explorer_version(); @info "Forest Explorer $(EXPLORER_VERSION[])"
     TREEMAP_TABLES[] = _treemap_tables_setting(); OWNER_TIF[] = _owner_tif_setting(); SITE_TIF[] = _site_tif_setting(); ECO_L4_SHP[] = _eco_l4_setting(); COUNTY_STANDS_DIR[] = _county_stands_setting()
     haskey(ENV, "FE_COUNTY_STANDS") && !isdir(COUNTY_STANDS_DIR[]) && @warn "FE_COUNTY_STANDS names a folder that is not there: no county stands will show (give the whole path)" folder = COUNTY_STANDS_DIR[]
     nothing
@@ -1006,7 +1015,7 @@ function _data_table()
 end
 "The table of _data_table as lines for the log: found / missing, what, the path, what is off without it."
 _data_lines(rows) = join(["$(r.found === missing ? "  ?    " : r.found ? "  found" : "  MISSING") | $(rpad(r.what, 48)) | $(r.path)" * (r.found === true ? "" : "  -> without it: $(r.without)") for r in rows], "\n")
-_health() = (; ok = true, data = [(; r.what, r.path, found = r.found === missing ? nothing : r.found, r.without) for r in _data_table()],
+_health() = (; version = EXPLORER_VERSION[], ok = true, data = [(; r.what, r.path, found = r.found === missing ? nothing : r.found, r.without) for r in _data_table()],
               pan = PanEngine.pan_status(), dev = _dev_mode())
 "FE_DEV=1: the page's files are read anew at every request (Oxygen dynamicfiles), so a change of the page needs no restart. Off by default."
 _dev_mode() = get(ENV, "FE_DEV", "0") == "1"
@@ -1092,7 +1101,7 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     end
 
     @get "/api/meta" function (req)
-        (; default_attr = DEFAULT_ATTR, bounds = CONUS_BOUNDS_4326,
+        (; version = EXPLORER_VERSION[], default_attr = DEFAULT_ATTR, bounds = CONUS_BOUNDS_4326,
            nplots_total = length(app.st.by_tm), max_stands = MAX_STANDS,
            sources = vcat(SOURCES, [(; id = a.id, name = String(a.info.name), detail = String(a.info.detail), active = true, raster = true, pan_only = true, kind = String(get(a.info, :kind, "plots")),
                                        attrs = a.units === nothing ? nothing : sort([k for (k, v) in ATTRS if uppercase(String(v.field)) in a.units.attr_names]),      # the display attributes a statistics source holds

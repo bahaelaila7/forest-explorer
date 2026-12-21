@@ -115,7 +115,27 @@ function pan_status()
     msg = !repo_ok ? "Pan repository not found at $(pan_repo()) (set PAN_REPO)" :
           STATE[] === :failed ? LAST_ERROR[] :
           STATE[] === :starting ? "Pan engine is starting (first start compiles, ~1–2 min)" : ""
-    (; available = repo_ok, state = String(STATE[]), engines = PAN_ENGINES, message = msg)   # a failed worker restarts on the next call
+    w = W[]
+    (; available = repo_ok, state = String(STATE[]), engines = PAN_ENGINES, message = msg,   # a failed worker restarts on the next call
+       info = w === nothing ? nothing : w.info, build = repo_ok ? _git_head(pan_repo()) : nothing)       # the engine build: the worker's own words and the Pan checkout's commit ("About")
+end
+"The commit a git checkout stands on, read from its files (no git run): a short hash, or nothing. A worktree's .git is a file naming its folder."
+function _git_head(repo::AbstractString)
+    try
+        g = joinpath(repo, ".git")
+        isfile(g) && (g = normpath(joinpath(repo, strip(replace(read(g, String), r"^gitdir:\s*" => "")))))
+        head = strip(read(joinpath(g, "HEAD"), String))
+        startswith(head, "ref:") || return head[1:min(end, 9)]
+        ref = strip(head[5:end]); f = joinpath(g, ref)
+        common = isfile(joinpath(g, "commondir")) ? normpath(joinpath(g, strip(read(joinpath(g, "commondir"), String)))) : g
+        isfile(f) || (f = joinpath(common, ref))
+        isfile(f) && return strip(read(f, String))[1:9] * " ($(basename(ref)))"
+        pk = joinpath(common, "packed-refs"); isfile(pk) || return nothing
+        for l in eachline(pk); endswith(l, " " * ref) && return l[1:9] * " ($(basename(ref)))"; end
+        nothing
+    catch
+        nothing
+    end
 end
 
 _desc(r) = (; params_id = String(r.params_id), plugin = String(r.plugin), name = String(r.name),

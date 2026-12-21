@@ -150,6 +150,7 @@
   .steps button::before{content:counter(st) " ";font-weight:700} .steps li.now button{border-color:var(--accent);color:var(--ink)} .steps li.done button{color:var(--accent2)}
   .steps .stepnow{font-size:12px;margin-top:6px;color:var(--ink)}
   .aboutdata ul{margin:4px 0 8px 16px;padding:0} .aboutdata .miss li{color:var(--warn)} .aboutdata code{font-size:10px;word-break:break-all}
+  header .ver{color:var(--muted);font:11px var(--mono);margin-top:2px} .vermis{margin-top:6px;padding:5px 8px;border:1px solid var(--warn);border-radius:6px;color:var(--warn);font-size:12px}
   .addact{max-width:150px} .nw{outline:1px dashed var(--warn)} .nwtag{font-size:10px;color:var(--warn);border:1px solid var(--warn);border-radius:8px;padding:0 5px;margin:0 3px;cursor:help;white-space:nowrap}
   .flash{box-shadow:0 0 0 2px var(--accent)} .dim{color:var(--muted);font-size:11px}
   #status.err{color:#fca5a5}   /* (clicks still pass to the map under it: the original text is in its title and in the console) */
@@ -164,6 +165,8 @@
     <header>
       <h1>🌲 Forest Growth Explorer</h1>
       <div class="sub" id="subline">forest inventory → growth simulation</div>
+      <div class="ver" id="feVersion" title="The Explorer's version (public/version.json); the engines and the data have their own, in About"></div>
+      <div class="vermis" id="feVersionMis" role="alert" hidden></div>
     </header>
     <!-- three steps, the current one marked (app.js updateSteps; docs/USABILITY.md D8) -->
     <nav class="steps" id="steps" aria-label="Steps">
@@ -377,6 +380,7 @@
       <div class="abody hint">
         <p><b>Forest Growth Explorer</b> by BahaaEddin AlAila, Institute for Artificial Intelligence (IAI), University of Georgia, as part of PERSEUS.</p>
         <p><b>Acknowledgement.</b> This work was supported by NIFA grant #2023-68012-38992. The findings and conclusions should not be construed to represent any agency determination or policy.</p>
+        <div id="aboutVersion" class="aboutdata"></div>
         <div id="aboutData" class="aboutdata"></div>
         <p><b>Feedback</b> and questions: <a href="mailto:bma09868@uga.edu?subject=Forest%20Growth%20Explorer%20feedback">bma09868@uga.edu</a></p>
       </div>

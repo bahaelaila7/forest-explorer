@@ -24,7 +24,7 @@ const BundleUI = (() => {
       return { name: s.name, engine: s.engine || 'fvs', params, climate: s.climate || null, plan: PanUI.clone(pl) };
     });
     return {
-      format: 'forest-explorer-bundle', version: 1, created: stamp,
+      format: 'forest-explorer-bundle', version: 1, explorer_version: (window.FE_VERSION || {}).version, created: stamp,
       aoi: { patches: aoiParts.map((g, i) => ({ type: 'Feature', properties: { ...(aoiStandIds[i] != null ? { name: `Stand ${aoiStandIds[i]}`, stand_id: aoiStandIds[i] } : { name: `Patch ${i + 1}` }), ...(aoiRiparian.has(g) ? { riparian: 1 } : {}) }, geometry: g })) /* riparian 1: a riparian stand (app.js aoiRiparian) */ },
       scenarios: out, active: activeIdx >= 0 ? activeIdx : 0,
     };

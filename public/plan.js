@@ -61,7 +61,7 @@ const Plan = (() => {
   }
   function fromAny(p) {
     p = p || {};
-    return { ...p, name: p.name || 'plan', cycles: +p.cycles || 10, period: +p.period || 10, actions: (Array.isArray(p.actions) ? p.actions : []).map(a => fromAction(clone(a))), format: 2 };
+    return { ...p, name: p.name || 'plan', cycles: +p.cycles || 10, period: +p.period || 10, actions: (Array.isArray(p.actions) ? p.actions : []).map(a => fromAction(clone(a))), format: 2 };      // (a file without `format` is of before 0.2.0)
   }
   const isCut = a => a && a.kind === 'harvest';
   const tagOf = a => isCut(a) ? ((a.removal || {}).type === 'clearcut' ? 'Clearcut' : 'Cut') : a.kind === 'plant' ? 'Plant' : 'Harvest as usual';

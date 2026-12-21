@@ -1,0 +1,25 @@
+# Changelog
+
+The Explorer's version is in `public/version.json` (and `Project.toml`, kept the same by `test/version.js`). MAJOR: a saved plan, a report or a
+bundle of the version before is no longer read. MINOR: something new. PATCH: a fix. The engines and the data have versions of their own.
+
+## 0.2.0 (2026-12-21)
+
+- The messages of a run in plain words: "About this run" shows first what was not done as asked; what was filled in and how the run was made are folded.
+- The progress of a run is a ring at the top of the map, with "7 of 24 stands" and the seconds; the Run button and the tab show the percentage.
+- The area's cards show the stands' age and the acres, not the count of inventory plots.
+- A line beside Run says what a run will do, or why it cannot start.
+- One plan for every engine: one "+ Add action" menu (thinning, clearcut and plant, partial cut, plant, harvest as usual); what an engine cannot do is marked on the action, with a way out.
+- The harvest budget of FVSjl is a stand choice of a cut.
+- Saved plans carry the Explorer's version and are read by every engine; plans of before are still read.
+- The map has a legend of what it shows, a background picker, a dashed outline on streamside stands, and says why there is no stand where you click.
+- The page starts where you left it: the county, colouring, background, source and view.
+- Find a county by its name, or go to a latitude and longitude.
+- The left panel: three steps at the top; vegetation data apart from map display; the FIA plots in their own group.
+- "About" shows what the server found and what is off without the missing files; the server's log starts with the same table.
+- FE_DEV=1 serves the page's files read anew at every request.
+- The version shows under the title, in "About", in reports, saved plans and the server's log; a page older than its server says so.
+
+## 0.1.0
+
+- Everything before versions were kept: the Explorer with FVSjl and the Pan engines, stands, the streamed form.
