@@ -253,18 +253,21 @@ const StandsUI = (() => {
     const add = root && root.querySelector('#stAdd');
     if (add) add.onclick = async () => { InfoUI.close(); await shiftAdd(id); };
   }
-  async function toggle(on, fit = true) {                       // fit: zoom to all the stands (not when a click on the map brought us here)
+  /* fit: true, zoom to all the stands (not when a click on the map brought us here); 'unseen' (the switch): only when none of them is in the map's view,
+     so that switching the layer off and on to compare it with the background leaves the map where it is */
+  const unseen = (w, s, e, n) => { const v = map.getBounds(); return e < v.getWest() || w > v.getEast() || n < v.getSouth() || s > v.getNorth(); };
+  async function toggle(on, fit = true) {
     S.on = on; FEUI.set({ stands: on });
     if (!on) { removeLayers(); say(''); line(); return; }
     try {
       if (isTiles()) {
         const rec = S.area.rec, b = rec.bounds; await load(); addLayers();
-        if (fit) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 30, duration: 600 });
+        if (fit === true || (fit === 'unseen' && unseen(b[0], b[1], b[2], b[3]))) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 30, duration: 600 });
         say(`${rec.stands.toLocaleString()} stands of ${rec.counties} counties, as tiles · the stands show from zoom ${rec.minzoom}; further out, the counties with their means (click one to go to it)`);
         legend(); return;
       }
       if (!S.data) await load();
-      addLayers(); if (fit && !sel().size) map.fitBounds(bbox(S.data), { padding: 30, duration: 600 });
+      addLayers(); const bb = bbox(S.data); if (!sel().size && (fit === true || (fit === 'unseen' && unseen(bb[0][0], bb[0][1], bb[1][0], bb[1][1])))) map.fitBounds(bb, { padding: 30, duration: 600 });
       const n = S.data.features.length, ha = S.data.features.reduce((a, f) => a + (f.properties.area_ha || 0), 0);
       say(`${n.toLocaleString()} stands · ${Math.round(ha).toLocaleString()} ha forest land`);
       legend();
@@ -444,7 +447,7 @@ const StandsUI = (() => {
       <optgroup label="Bare forest land, not converted"><option value="BARE">bare (cleared in the last years) — share of the stand</option><option value="OPEN22">open in LANDFIRE 2022 (mostly regrown) — share of the stand</option></optgroup></select>
       <div id="stLegend" class="hint" style="margin-top:6px"></div><div class="hint" id="stStatus" role="status" aria-live="polite"></div></div>`;
     host.prepend(g);
-    $('stOn').addEventListener('change', e => toggle(e.target.checked));
+    $('stOn').addEventListener('change', e => toggle(e.target.checked, 'unseen'));
     $('stColor').addEventListener('change', e => {
       S.color = e.target.value; FEUI.set({ color: S.color }); if (map.getLayer(L_FILL)) map.setPaintProperty(L_FILL, 'fill-color', colorExpr());
       if (map.getLayer(L_OVF)) map.setPaintProperty(L_OVF, 'fill-color', colorExpr(true)); legend();
