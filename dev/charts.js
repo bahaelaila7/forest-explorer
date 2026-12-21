@@ -39,6 +39,13 @@ const Charts = (() => {
     const n = Math.ceil(Math.max(max, 1e-9) / step - 1e-9), digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)) + (step / pow === 2.5 ? 1 : 0);
     return { top: n * step, values: Array.from({ length: n + 1 }, (_, i) => i * step), digits };
   }
+  /* a value axis over [lo, hi] that may go below 0 (differences): round steps as valueAxis -> { bottom, top, values, digits } */
+  function signedAxis(lo, hi) {
+    if (!(lo < 0)) return { bottom: 0, ...valueAxis(hi) };
+    const a = valueAxis(Math.max(hi, 0) - lo), step = a.values[1] - a.values[0], bottom = Math.floor(lo / step + 1e-9) * step, top = Math.max(step, Math.ceil(Math.max(hi, 0) / step - 1e-9) * step), values = [];
+    for (let k = 0; bottom + k * step <= top + step * 1e-6; k++) values.push(+(bottom + k * step).toFixed(10));
+    return { bottom, top, values, digits: a.digits };
+  }
   /* the left margin a value axis needs: its widest label with air, never under `least` (a fixed margin cut the labels of large numbers, 2026-12-21) */
   const axisLeft = (axis, least) => Math.max(least, Math.ceil(Math.max(...axis.values.map(v => num(v, axis.digits).length)) * TEXT_PX) + 12);
   /* cells per acre: an area's and a run's cells hold totals over their acres (ft2 and stems), which grow with the area; the chart is read per acre,
@@ -152,8 +159,10 @@ const Charts = (() => {
   const seriesKey = s => `<svg class="key" viewBox="0 0 30 12" width="30" height="12" aria-hidden="true"><path d="M1,6 H29" stroke="${s.color}" stroke-width="2" stroke-dasharray="${s.dash || ''}"/>${marker(s.shape, 15, 6, 3.6, s.color)}</svg>`;
   const shortName = (t, n = 22) => t.length > n ? t.slice(0, n - 1) + '…' : t;
   /* the values a chart shows on hover (the report's own small script reads data-hover): the x positions in viewBox units, the times, the values */
-  const hoverData = (xs, X, series, digits, unit) => esc(JSON.stringify({ x: xs.map(x => +X(x).toFixed(1)), t: xs.map(x => x === 0 ? 'today' : `+${x} yr`), u: unit,
-    s: series.map(s => ({ n: s.name, c: s.color, v: xs.map(x => { const p = s.pts.find(q => q.x === x); return p ? num(p.y, digits) : '–'; }) })) }));
+  const signed = (v, digits) => (v > 0 ? '+' : v < 0 ? '−' : '') + num(Math.abs(v), digits);
+  const hoverData = (xs, X, series, digits, unit, Y, sign) => esc(JSON.stringify({ x: xs.map(x => +X(x).toFixed(1)), t: xs.map(x => x === 0 ? 'today' : `+${x} yr`), u: unit, yr: xs,
+    s: series.map(s => ({ n: s.name, c: s.color, k: s.slot, v: xs.map(x => { const p = s.pts.find(q => q.x === x); return p ? (sign ? signed(p.y, digits) : num(p.y, digits)) : '–'; }),
+      ...(Y ? { py: xs.map(x => { const p = s.pts.find(q => q.x === x); return p ? +Y(p.y).toFixed(1) : null; }) } : {}) })) }));
   function xAxis(xs, X, mL, pw, ph, mT, H, title, spacing) {
     let g = `<line x1="${mL}" y1="${mT + ph}" x2="${mL + pw}" y2="${mT + ph}" stroke="${INK.axis}"/>`;
     const label = x => x === 0 ? 'today' : '+' + x;
@@ -162,29 +171,48 @@ const Charts = (() => {
     });
     return g + `<text x="${mL + pw / 2}" y="${H - 4}" text-anchor="middle" font-size="11" fill="${INK.muted}">${esc(title || 'years from now')}</text>`;
   }
-  const grid = (axis, Y, x0, x1) => axis.values.map(v => `<line x1="${x0}" y1="${Y(v).toFixed(1)}" x2="${x1}" y2="${Y(v).toFixed(1)}" stroke="${INK.grid}"/><text x="${x0 - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${INK.muted}">${num(v, axis.digits)}</text>`).join('');
-  /* series: [{ name, color, dash, shape, pts: [{x, y}] }]; opts: W, H, unit and digits (for hover), xTitle. Each line is named at its end, the
-     names nudged apart and tied to their line by a short leader. One value axis from 0. */
+  const grid = (axis, Y, x0, x1) => axis.values.map(v => `<line x1="${x0}" y1="${Y(v).toFixed(1)}" x2="${x1}" y2="${Y(v).toFixed(1)}" stroke="${v === 0 && axis.bottom < 0 ? INK.axis : INK.grid}"/><text x="${x0 - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${INK.muted}">${num(v, axis.digits)}</text>`).join('');
+  /* series: [{ name, color, dash, shape, slot, pts: [{x, y}] }]; opts: W, H, unit and digits (for hover), xTitle, label. Each line is named at its
+     end, the names nudged apart and tied to their line by a short leader. One value axis from 0 (below 0 too when a value is: differences;
+     opts.signed writes the hover values with their sign).
+     opts.live (the report on screen): every series in a group of its own (data-s: its slot, for highlighting), a faint copy of the line under
+     the line itself, which is clipped (clipPath id opts.id) so a script can draw it up to a year; the hover data then carries the points'
+     y positions. opts.events: [{ slot, color, band, marks: [{ x, kind: cut | clearcut | plant }] }]: a lane per scenario above the plot. */
   function labelledLines(series, opts = {}) {
-    const W = opts.W || 760, H = opts.H || 250, mT = 12, mB = 42, xs = [...new Set(series.flatMap(s => s.pts.map(p => p.x)))].sort((a, b) => a - b);
-    const yAxis = valueAxis(Math.max(0, ...series.flatMap(s => s.pts.map(p => p.y)))), mL = axisLeft(yAxis, 44) + 4, names = series.map(s => shortName(s.name));
+    const live = !!opts.live, ev = live ? (opts.events || []).filter(e => e.band || e.marks.length) : [];
+    const W = opts.W || 760, H = (opts.H || 250) + ev.length * 9, mT = 12 + ev.length * 9, mB = 42, xs = [...new Set(series.flatMap(s => s.pts.map(p => p.x)))].sort((a, b) => a - b);
+    const ys = series.flatMap(s => s.pts.map(p => p.y)), yAxis = signedAxis(Math.min(0, ...ys), Math.max(0, ...ys)), mL = axisLeft(yAxis, 44) + 4, names = series.map(s => shortName(s.name));
     const mR = Math.min(190, Math.max(...names.map(n => n.length)) * 6.4 + 26), pw = W - mL - mR, ph = H - mT - mB, xmax = Math.max(1, ...xs);
-    const X = x => mL + pw * x / xmax, Y = y => mT + ph - ph * y / yAxis.top;
+    const X = x => mL + pw * x / xmax, Y = y => mT + ph - ph * (y - yAxis.bottom) / (yAxis.top - yAxis.bottom), slot = (s, k) => s.slot != null ? s.slot : k;
     let g = grid(yAxis, Y, mL, mL + pw) + xAxis(xs, X, mL, pw, ph, mT, H, opts.xTitle);
+    ev.forEach((e, j) => {
+      const y = 8 + j * 9, col = e.color;
+      g += `<g class="ev" data-s="${e.slot}">` + (e.band ? `<rect x="${mL}" y="${y - 3}" width="${pw}" height="6" rx="2" fill="${col}" fill-opacity=".18"/>` : '')
+        + e.marks.map(m => { const x = X(m.x) + (m.kind === 'plant' && e.marks.some(o => o.kind !== 'plant' && o.x === m.x) ? 8 : 0); return m.kind === 'plant' ? `<circle cx="${x.toFixed(1)}" cy="${y}" r="2.8" fill="#fff" stroke="${col}" stroke-width="1.6"/>`
+          : m.kind === 'clearcut' ? `<rect x="${(x - 3.2).toFixed(1)}" y="${y - 3.2}" width="6.4" height="6.4" fill="${col}"/>` : `<path d="M${(x - 3.8).toFixed(1)},${y - 3.2} L${(x + 3.8).toFixed(1)},${y - 3.2} L${x.toFixed(1)},${y + 3.4}Z" fill="${col}"/>`; }).join('') + '</g>';
+    });
     g += `<line class="xh" x1="0" y1="${mT}" x2="0" y2="${mT + ph}" stroke="${INK.muted}" stroke-width="1" visibility="hidden"/>`;
     const ends = series.map(s => s.pts.length ? s.pts[s.pts.length - 1] : null), at = nudge(ends.map(p => p ? Y(p.y) : mT), 14, mT + 4, mT + ph);
-    series.forEach((s, k) => {
-      if (!s.pts.length) return;
-      g += `<path d="M${s.pts.map(p => X(p.x).toFixed(1) + ',' + Y(p.y).toFixed(1)).join(' L')}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${s.dash ? ` stroke-dasharray="${s.dash}"` : ''}/>`;
-    });
-    series.forEach((s, k) => { s.pts.forEach(p => { g += marker(s.shape, X(p.x), Y(p.y), 3.6, s.color); }); });
+    const path = s => `M${s.pts.map(p => X(p.x).toFixed(1) + ',' + Y(p.y).toFixed(1)).join(' L')}`;
+    const line = s => `<path d="${path(s)}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${s.dash ? ` stroke-dasharray="${s.dash}"` : ''}/>`;
+    if (live) {
+      g += `<clipPath id="${opts.id}"><rect class="cr" x="0" y="0" width="${W}" height="${H}"/></clipPath>`;
+      series.forEach((s, k) => { if (!s.pts.length) return;
+        g += `<g class="ser" data-s="${slot(s, k)}"><path class="ghost" d="${path(s)}" fill="none" stroke="${s.color}" stroke-width="1.5"${s.dash ? ` stroke-dasharray="${s.dash}"` : ''}/>`
+          + `<g class="upto" clip-path="url(#${opts.id})">${line(s)}${s.pts.map(p => marker(s.shape, X(p.x), Y(p.y), 3.6, s.color)).join('')}</g></g>`; });
+    } else {
+      series.forEach(s => { if (s.pts.length) g += line(s); });
+      series.forEach(s => { s.pts.forEach(p => { g += marker(s.shape, X(p.x), Y(p.y), 3.6, s.color); }); });
+    }
     series.forEach((s, k) => {
       const p = ends[k]; if (!p) return;
       const x0 = X(p.x) + 6, y0 = Y(p.y), lx = mL + pw + 12;
-      g += `<path d="M${x0.toFixed(1)},${y0.toFixed(1)} L${(lx - 4).toFixed(1)},${at[k].toFixed(1)}" stroke="${INK.axis}" fill="none"/>`
+      const t = `<path d="M${x0.toFixed(1)},${y0.toFixed(1)} L${(lx - 4).toFixed(1)},${at[k].toFixed(1)}" stroke="${INK.axis}" fill="none"/>`
         + `<text x="${lx}" y="${(at[k] + 4).toFixed(1)}" font-size="11.5" fill="${INK.text}">${esc(names[k])}</text>`;
+      g += live ? `<g class="nm" data-s="${slot(s, k)}">${t}</g>` : t;
     });
-    return `<svg class="hov" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block" data-hover="${hoverData(xs, X, series, opts.digits || 0, opts.unit || '')}" role="img" aria-label="${esc(opts.label || '')}">${g}</svg>`;
+    if (live) g += `<line class="yl" x1="0" y1="${mT}" x2="0" y2="${mT + ph}" stroke="${INK.text}" stroke-width="1" visibility="hidden"/><g class="yd"></g>`;
+    return `<svg class="hov${live ? ' live' : ''}" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block" data-hover="${hoverData(xs, X, series, opts.digits || 0, opts.unit || '', live ? Y : null, opts.signed)}" role="img" aria-label="${esc(opts.label || '')}">${g}</svg>`;
   }
   /* series: [{ name, color, slot, pts: [{x, y}] }] (the scenarios that have any); bars side by side per time, 2 px apart, at most 24 px wide,
      rounded at the top. Each bar carries class "bar s<slot>": the report's print style lays a texture on it. */
@@ -199,12 +227,23 @@ const Charts = (() => {
     series.forEach((s, j) => s.pts.forEach(p => {
       if (!(p.y > 0) || xs.indexOf(p.x) < 0) return;
       const x = X(p.x) - gw / 2 + j * (bw + 2), y = Y(p.y), h = mT + ph - y, r = Math.min(4, bw / 2, h);
-      g += `<path class="bar s${s.slot}" d="M${x.toFixed(1)},${(mT + ph).toFixed(1)} V${(y + r).toFixed(1)} Q${x.toFixed(1)},${y.toFixed(1)} ${(x + r).toFixed(1)},${y.toFixed(1)} H${(x + bw - r).toFixed(1)} Q${(x + bw).toFixed(1)},${y.toFixed(1)} ${(x + bw).toFixed(1)},${(y + r).toFixed(1)} V${(mT + ph).toFixed(1)}Z" fill="${s.color}"/>`;
+      g += `<path class="bar s${s.slot}" d="M${x.toFixed(1)},${(mT + ph).toFixed(1)} V${(y + r).toFixed(1)} Q${x.toFixed(1)},${y.toFixed(1)} ${(x + r).toFixed(1)},${y.toFixed(1)} H${(x + bw - r).toFixed(1)} Q${(x + bw).toFixed(1)},${y.toFixed(1)} ${(x + bw).toFixed(1)},${(y + r).toFixed(1)} V${(mT + ph).toFixed(1)}Z" fill="${s.color}"${opts.live ? ` data-s="${s.slot}" data-x="${p.x}"` : ''}/>`;
     }));
     g += xAxis(xs, X, mL, pw, ph, mT, H, opts.xTitle, band);
-    return `<svg class="hov" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block" data-hover="${hoverData(xs, X, series, opts.digits || 0, opts.unit || '')}" role="img" aria-label="${esc(opts.label || '')}">${g}</svg>`;
+    if (opts.live) g += `<line class="yl" x1="0" y1="${mT}" x2="0" y2="${mT + ph}" stroke="${INK.text}" stroke-width="1" visibility="hidden"/>`;
+    return `<svg class="hov${opts.live ? ' live' : ''}" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block" data-hover="${hoverData(xs, X, series, opts.digits || 0, opts.unit || '')}" role="img" aria-label="${esc(opts.label || '')}">${g}</svg>`;
+  }
+  /* a small line of one measure over time (a scenario card on screen): no axes, the end marked, the area under it lightly filled */
+  function spark(pts, color, opts = {}) {
+    const W = opts.W || 120, H = opts.H || 30, p = 3, xs = pts.map(q => q.x), ys = pts.map(q => q.y);
+    if (pts.length < 2) return '';
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), lo = Math.min(0, ...ys), hi = Math.max(...ys, lo + 1e-9);
+    const X = x => p + (W - 2 * p) * (x - x0) / Math.max(1e-9, x1 - x0), Y = y => H - p - (H - 2 * p) * (y - lo) / (hi - lo), d = pts.map(q => X(q.x).toFixed(1) + ',' + Y(q.y).toFixed(1)).join(' L');
+    const z = pts[pts.length - 1];
+    return `<svg class="spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><path d="M${X(x0).toFixed(1)},${Y(lo).toFixed(1)} L${d} L${X(x1).toFixed(1)},${Y(lo).toFixed(1)}Z" fill="${color}" fill-opacity=".1"/>`
+      + `<path d="M${d}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round"/><circle cx="${X(z.x).toFixed(1)}" cy="${Y(z.y).toFixed(1)}" r="2.6" fill="${color}"/></svg>`;
   }
   return { PALETTE, PALETTE_LIGHT, RAMPS, ramp, rampCss, ticks, valueAxis, axisLeft, perAcre, speciesColors, dbhClasses, dbhMax, speciesDbh, speciesLegend, lines, linesLegend, num, esc,
-           nudge, marker, seriesKey, labelledLines, groupedBars };
+           nudge, marker, signedAxis, spark, seriesKey, labelledLines, groupedBars };
 })();
 if (typeof module !== 'undefined') module.exports = Charts;      // for the node test
