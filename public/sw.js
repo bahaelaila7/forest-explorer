@@ -74,7 +74,7 @@ async function answer(req, url) {
   if (p.startsWith('/proto/') || p.startsWith('/stands/')) return prototypes(p.slice(1));
   if (p === '/api/meta') return meta(); if (p === '/api/attrs') return json(await getAttrs());
   if ((m = /^\/tiles\/(\w+)\/(\d+)\/(\d+)\/(\d+)/.exec(p))) return png(await (await pick(url.searchParams.get('source'))).tile(m[1], +m[2], +m[3], +m[4]));
-  if ((m = /^\/landtiles\/(bare|converted|fence)\/(\d+)\/(\d+)\/(\d+)/.exec(p))) { const s = await landSource(url.searchParams.get('source')); return png(s ? await s.landTile(m[1], +m[2], +m[3], +m[4]) : null); }
+  if ((m = /^\/landtiles\/(bare|converted|possible)\/(\d+)\/(\d+)\/(\d+)/.exec(p))) { const s = await landSource(url.searchParams.get('source')); return png(s ? await s.landTile(m[1], +m[2], +m[3], +m[4]) : null); }
   if (p === '/landat') { const s = await landSource(url.searchParams.get('source')), lon = parseFloat(url.searchParams.get('lon')), lat = parseFloat(url.searchParams.get('lat')); if (!s) return missing('no source with forest-land classes'); if (!(Math.abs(lon) <= 180 && Math.abs(lat) <= 90)) return json({ error: 'lon and lat are numbers' }, 400); return json(await s.landAt(lon, lat)); }
   if (p === '/api/aoi') try { return await aoi(req); } catch (e) { return json({ error: e.message }, 400); }
   if ((m = /^\/api\/fiaplots\/(options|points|locate|trajectories)$/.exec(p))) try { return await fiaPlots(m[1], req, url); } catch (e) { return json({ error: e.message }, 400); }

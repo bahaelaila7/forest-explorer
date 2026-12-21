@@ -118,21 +118,21 @@ function _land_app(id)
     for k in sort(collect(keys(APPS))); APPS[k].land === nothing || return APPS[k]; end
     nothing
 end
-# Ground on the fence (2026-12-21): converted ground that the rule keeps out
+# Possible forest land (2026-12-21): converted ground that the rule keeps out
 # of forest land while the sources do not settle it, as a layer of its own with the colours of its explanations: 9 a recent forest loss under a pasture
 # type (potential forest), 10 cleared long ago with no trees since, 4 a farm type that holds trees (orchard, tree farm, trees in pasture). A tree farm
-# planted on ground that never read as forest is class 0 and has no explanation: this layer does not mark it. The page's FENCE holds the same numbers.
-const FENCE_REASONS = (0x04, 0x09, 0x0a)
-_fence_image(codes::AbstractMatrix{UInt8}) = (clear = Color.RGBA{Color.N0f8}(0, 0, 0, 0); map(c -> (c != 0xff && (c & 0x0f) in FENCE_REASONS) ? REASON_RGBA[c & 0x0f] : clear, codes))
+# planted on ground that never read as forest is class 0 and has no explanation: this layer does not mark it. The page's POSSIBLE holds the same numbers.
+const POSSIBLE_REASONS = (0x04, 0x09, 0x0a)
+_possible_image(codes::AbstractMatrix{UInt8}) = (clear = Color.RGBA{Color.N0f8}(0, 0, 0, 0); map(c -> (c != 0xff && (c & 0x0f) in POSSIBLE_REASONS) ? REASON_RGBA[c & 0x0f] : clear, codes))
 _land_image(cls::AbstractMatrix{UInt8}, kind::AbstractString) = (k = LAND_TILE_KINDS[kind]; clear = Color.RGBA{Color.N0f8}(0, 0, 0, 0); map(c -> c == k[1] ? k[2] : clear, cls))
 function _land_tile(app::App, z::Int, x::Int, y::Int, kind::AbstractString="bare")
     if kind == "change"                                                      # the proposed rule changes, where the source holds them
         ch = _land_change(app); ch === nothing && return HTTP.Response(204)
         return HTTP.Response(200, ["Content-Type" => "image/png", "Cache-Control" => "no-cache"]; body = _png_bytes(_change_image(Raster.warp_classes(ch, z, x, y))))
     end
-    if kind == "fence"                                                       # the ground on the fence, where the source holds the explanations
+    if kind == "possible"                                                       # possible forest land, where the source holds the explanations
         f = _land_reason(app); f === nothing && return HTTP.Response(204)
-        return HTTP.Response(200, ["Content-Type" => "image/png", "Cache-Control" => "public, max-age=86400"]; body = _png_bytes(_fence_image(Raster.warp_classes(f, z, x, y))))
+        return HTTP.Response(200, ["Content-Type" => "image/png", "Cache-Control" => "public, max-age=86400"]; body = _png_bytes(_possible_image(Raster.warp_classes(f, z, x, y))))
     end
     r = kind == "converted" ? _land_reason(app) : nothing                    # with explanations on file: converted ground coloured by its explanation
     r === nothing || return HTTP.Response(200, ["Content-Type" => "image/png", "Cache-Control" => "public, max-age=86400"]; body = _png_bytes(_reason_image(Raster.warp_classes(r, z, x, y))))
@@ -1069,10 +1069,10 @@ function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
             return HTTP.Response(500, js; body = JSON3.write((; error = "the classes could not be read")))
         end
     end
-    # (kind: bare, or converted: was forest or holds trees, now developed or farm land or a road, or fence: the converted ground that could be forest land)
+    # (kind: bare, or converted: was forest or holds trees, now developed or farm land or a road, or possible: the converted ground that could be forest land)
     @get "/landtiles/{kind}/{z}/{x}/{y}" function (req, kind::String, z::String, x::String, y::String)
         try
-            (haskey(LAND_TILE_KINDS, kind) || kind == "change" || kind == "fence") || return HTTP.Response(404)
+            (haskey(LAND_TILE_KINDS, kind) || kind == "change" || kind == "possible") || return HTTP.Response(404)
             app = _land_app(get(HTTP.queryparams(HTTP.URI(req.target)), "source", "")); app === nothing && return HTTP.Response(204)
             return _land_tile(app, parse(Int, z), parse(Int, x), parse(Int, first(split(first(split(y, '?')), '.'))), kind)
         catch e

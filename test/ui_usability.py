@@ -238,18 +238,18 @@ with sync_playwright() as p:
     check('phone width: the legend stays small, nothing wider than the screen', ph == [True, True], ph)
     pg.set_viewport_size({'width': 1500, 'height': 950}); time.sleep(0.5)
 
-    # ---- the ground on the fence (converted ground that could be forest land), a layer of its own ----
+    # ---- possible forest land (converted ground that could be forest land), a layer of its own ----
     pg.evaluate("document.getElementById('accLayers').open = true; const d = document.getElementById('dispSub'); if (d) d.open = true; null"); fasked = []; pg.on('request', lambda r: fasked.append(r.url) if '/landtiles/' in r.url else None)
-    f = pg.evaluate("[document.getElementById('fenceRow').hidden, document.getElementById('fenceHint').innerText, document.getElementById('showFence').checked, !!map.getLayer('fenceland')]")
-    check('on the fence: "On the fence" is offered where the source explains its converted ground, with its areas, and says what it does not mark; off at first',
+    f = pg.evaluate("[document.getElementById('possibleRow').hidden, document.getElementById('possibleHint').innerText, document.getElementById('showPossible').checked, !!map.getLayer('possibleland')]")
+    check('possible forest land: the layer is offered where the source explains its converted ground, with its areas, and says what it does not mark; off at first',
           f[0] is False and '10 ha' in f[1] and 'potential forest · 4 ha' in f[1] and 'cleared long ago, no trees since · 6 ha' in f[1] and 'farm type, trees standing' not in f[1] and 'tree farm' in f[1] and f[2] is False and f[3] is False, f)
-    pg.evaluate("(() => { const e = document.getElementById('showFence'); e.checked = true; e.dispatchEvent(new Event('change', {bubbles: true})); })()"); pg.wait_for_timeout(1200)
-    on = pg.evaluate("[!!map.getLayer('fenceland'), (map.getSource('fenceland') || {tiles: ['']}).tiles[0], document.getElementById('lgBody').innerText]")
-    check('on the fence: ticked -> its tiles are asked of that source and the map legend names the kinds', on[0] and '/landtiles/fence/' in on[1] and 'source=aes-mock' in on[1] and any('/landtiles/fence/' in u for u in fasked) and 'On the fence' in on[2] and 'potential forest' in on[2], on)
-    check('on the fence: the ground readout marks such ground', pg.evaluate("MapTools.groundText({class: 3, reason: {code: 9, name: 'recent forest loss', last_seen: '2016'}})").endswith('(trees to 2016) · on the fence')
-          and 'fence' not in pg.evaluate("MapTools.groundText({class: 3, reason: {code: 7, name: 'farm type, no clearing on record', last_seen: '2016'}})"))
+    pg.evaluate("(() => { const e = document.getElementById('showPossible'); e.checked = true; e.dispatchEvent(new Event('change', {bubbles: true})); })()"); pg.wait_for_timeout(1200)
+    on = pg.evaluate("[!!map.getLayer('possibleland'), (map.getSource('possibleland') || {tiles: ['']}).tiles[0], document.getElementById('lgBody').innerText]")
+    check('possible forest land: ticked -> its tiles are asked of that source and the map legend names the kinds', on[0] and '/landtiles/possible/' in on[1] and 'source=aes-mock' in on[1] and any('/landtiles/possible/' in u for u in fasked) and 'Possible forest land' in on[2] and 'potential forest' in on[2], on)
+    check('possible forest land: the ground readout marks such ground', pg.evaluate("MapTools.groundText({class: 3, reason: {code: 9, name: 'recent forest loss', last_seen: '2016'}})").endswith('(trees to 2016) · possible forest land')
+          and 'possible' not in pg.evaluate("MapTools.groundText({class: 3, reason: {code: 7, name: 'farm type, no clearing on record', last_seen: '2016'}})"))
     pg.select_option('#source', 'ae-mock'); pg.wait_for_timeout(600)
-    check('on the fence: a source without such explanations: the row is hidden and the layer is gone', pg.evaluate("document.getElementById('fenceRow').hidden && !document.getElementById('showFence').checked && !map.getLayer('fenceland')"))
+    check('possible forest land: a source without such explanations: the row is hidden and the layer is gone', pg.evaluate("document.getElementById('possibleRow').hidden && !document.getElementById('showPossible').checked && !map.getLayer('possibleland')"))
     pg.select_option('#source', 'mock'); pg.wait_for_timeout(600)
     # ---- E: what the server found, in "About" ----
     pg.evaluate("document.getElementById('accAbout').open = true; document.getElementById('accAbout').scrollIntoView(); null"); time.sleep(0.4)
