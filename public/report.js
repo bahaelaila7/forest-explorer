@@ -129,7 +129,7 @@ const ReportUI = (() => {
   /* every scenario's frames -> [{ name, color, metric, units, frames }], and whether the basemap could be drawn */
   async function allFrames(scenarios) {
     const view = viewOf(aoiParts); if (!view) return { players: [], basemapOk: false };
-    setStatus('report: loading the basemap of the AOI…');
+    setStatus('report: loading the background of the area…');
     const base = await basemap(view), sharedDomain = {};
     scenarios.forEach(s => { const m = mapMetric(s.result), d = s.result.stands && (s.result.domains || {})[m];      // stands: one colour scale over the scenarios
       if (d) sharedDomain[m] = sharedDomain[m] ? [Math.min(sharedDomain[m][0], d[0]), Math.max(sharedDomain[m][1], d[1])] : d.slice(); });
@@ -227,8 +227,8 @@ const ReportUI = (() => {
     }).filter(Boolean).join('');
   }
   function scenariosHTML(scenarios) {
-    const vegetation = s => (s.veg === 'stands-ae') ? 'vegetation: delineated stands, cohorts of the AlphaEarth-anchored vegetation map, simulated per stand'
-      : (s.veg === 'stands-gen') ? 'vegetation: delineated stands, generative cohorts, simulated per stand'
+    const vegetation = s => (s.veg === 'stands-ae') ? 'vegetation: delineated stands, stand tables of the AlphaEarth-anchored vegetation map, simulated per stand'
+      : (s.veg === 'stands-gen') ? 'vegetation: delineated stands, generated vegetation, simulated per stand'
       : (s.veg === 'stands-mixed') ? `vegetation: ${s.vegName || 'the data source'}; stands and drawn patches together, each polygon simulated on its own (a stand of that source with its own stand table, any other polygon read from the source)`
       : (s.veg === 'stands' || (s.result && s.result.stands)) ? `vegetation: delineated stands read from ${s.vegName || 'the data source'}, simulated per stand` : `vegetation: ${s.vegName || 'TreeMap 2022 pixels'}`;
     return `<h2>${scenarios.length === 1 ? 'Scenario' : 'Scenarios'}</h2><ol class="scenarios">` + scenarios.map((s, i) => {

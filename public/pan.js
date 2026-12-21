@@ -453,7 +453,7 @@ const PanUI = (() => {
         <label class="chk" style="margin-left:8px"><input type="checkbox" data-i="${i}" data-h="plant_after.on" data-t="b"${pa ? ' checked' : ''}> plant after</label>
         ${pa ? `${sp('plant_after.species', 'species to plant after')} ${n('plant_after.tpa', 'trees per acre to plant', 'min="1"')}trees/ac
           <label>survive</label>${n('plant_after.survival', 'the share of planted trees that survive (%)', 'min="0" max="100"')}%` : ''}</div>
-      ${bud ? `<div class="hl grpbox budget"><label title="FVSjl's harvest budget across stands (FVS-PPE): each period it cuts the stands of highest priority until the target is met">budget</label>
+      ${bud ? `<div class="hl grpbox budget"><label title="FVSjl's harvest budget across stands: each period it cuts the stands of highest priority until the target is met">budget</label>
         <label>target</label>${tx('stands.budget.target_expr', 'what to harvest each period across the area (an FVS Event Monitor expression)', 90)}
         <label>priority</label>${tx('stands.budget.priority_expr', 'the order of the stands: the highest are cut first', 80)}
         <label>credit</label>${tx('stands.budget.credit_expr', 'what cutting a stand counts toward the target', 90)}

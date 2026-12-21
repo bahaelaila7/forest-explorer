@@ -248,7 +248,7 @@ const StandsUI = (() => {
       const g = await whole(id); if (!g) return;                                                  // full-resolution geometry (not the tile-clipped one)
       noteStandRiparian(g); setAoiToStand(id, g.geometry);                                                              // the stand alone becomes the AOI (app.js)
       InfoUI.close();
-      setStatus(`stand ${id} (${f1(f.properties.area_ha)} ha) set as the AOI — choose an engine and Simulate`);
+      setStatus(`stand ${id} (${f1(f.properties.area_ha)} ha) is now the area to simulate: build a plan and Run`);
     };
     const add = root && root.querySelector('#stAdd');
     if (add) add.onclick = async () => { InfoUI.close(); await shiftAdd(id); };
@@ -420,12 +420,12 @@ const StandsUI = (() => {
     });
   }
   function init() {
-    const host = document.getElementById('fiaGrp'); if (!host) return;
-    const g = document.createElement('details'); g.className = 'grp fia'; g.id = 'stGrp';
+    const host = document.getElementById('layersBody'); if (!host) return;      // the group "Stands" of the left panel (docs/USABILITY.md D9)
+    const g = document.createElement('details'); g.className = 'grp fia'; g.id = 'stGrp'; g.open = true;
     g.innerHTML = `<summary><h2>Stands — delineated (prototype)</h2>
       <label class="fswitch" title="Show delineated stand polygons"><input type="checkbox" id="stOn" role="switch" aria-label="Show stands layer"><span></span></label></summary>
       <div class="fbody"><div class="stline" id="stLine" role="status" aria-live="polite"></div><div class="hint"><span id="stAbout">${esc(ABOUT)}</span> Click a stand for its attributes; <b>Simulate this
-      stand</b> makes it the AOI. Where a region's stands are there county by county (a stand never crosses a county line), choose the county under <b>Area</b>, or move the map and press <b>County at the map centre</b>; one county is shown at a time. <b>All counties (tiles)</b>, where it is offered, shows every county at once: only the tiles in view are read; to simulate or select a stand, its county is loaded.</div>
+      stand</b> makes it the area to simulate. Where a region's stands are there county by county (a stand never crosses a county line), choose the county under <b>Area</b>, or move the map and press <b>County at the map centre</b>; one county is shown at a time. <b>All counties (tiles)</b>, where it is offered, shows every county at once: only the tiles in view are read; to simulate or select a stand, its county is loaded.</div>
       <div class="hint"><b>Several stands:</b> <b>Shift-click</b> (or Ctrl / ⌘-click) each stand to add it to the area of interest, and again to remove it — up to ${MAX_SEL()} polygons,
       stands of several counties and drawn patches together; each is simulated on its own. Under <b>Area of interest</b>, <b>Click adds stands</b> makes a plain click do the same, and <b>Select stands in polygon</b> adds every stand inside a drawn polygon.</div>
       ${InfoUI.selectHtml()}
@@ -443,7 +443,7 @@ const StandsUI = (() => {
       <option value="AE_QMD">QMD — AlphaEarth map</option><option value="AE_SOFT">softwood share — AlphaEarth map</option></optgroup>
       <optgroup label="Bare forest land, not converted"><option value="BARE">bare (cleared in the last years) — share of the stand</option><option value="OPEN22">open in LANDFIRE 2022 (mostly regrown) — share of the stand</option></optgroup></select>
       <div id="stLegend" class="hint" style="margin-top:6px"></div><div class="hint" id="stStatus" role="status" aria-live="polite"></div></div>`;
-    host.parentNode.insertBefore(g, host);
+    host.prepend(g);
     $('stOn').addEventListener('change', e => toggle(e.target.checked));
     $('stColor').addEventListener('change', e => {
       S.color = e.target.value; FEUI.set({ color: S.color }); if (map.getLayer(L_FILL)) map.setPaintProperty(L_FILL, 'fill-color', colorExpr());

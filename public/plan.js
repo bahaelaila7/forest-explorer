@@ -77,7 +77,7 @@ const Plan = (() => {
       const s = a.selection, r = a.removal, st = a.stands, sp = !allSp(s.species);
       if (st.rank === 'budget') {
         budgets++;
-        if (!c.budget) add(i, 'stands.rank', 'A harvest budget across stands is a tool of FVSjl (FVS-PPE): choose the stands another way, or choose FVSjl.');
+        if (!c.budget) add(i, 'stands.rank', 'A harvest budget across stands is a tool of FVSjl only: choose the stands another way, or choose FVSjl.');
         else {
           if (budgets > 1) add(i, 'stands.rank', 'FVSjl runs one harvest budget a plan: choose the stands of this cut another way.');
           if (a.repeat_every > 0) add(i, 'repeat_every', 'A harvest budget picks the periods itself: set "repeat every" to 0.');

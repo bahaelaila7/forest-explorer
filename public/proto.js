@@ -94,7 +94,7 @@ const ProtoUI = (() => {
       <div class="hint" id="pxlg-${esc(L.id)}">${legendHtml(L, st)}</div>${L.note ? `<div class="hint">${esc(L.note)}</div>` : ''}</div></div>`;
   }
   async function init() {
-    const host = document.getElementById('fiaGrp'); if (!host) return;
+    const host = document.getElementById('layersBody'); if (!host) return;      // beside the stands (the group "Stands")
     let man;
     try { const r = await fetch('/proto/manifest.json', { cache: 'no-cache' }); if (!r.ok) return; man = await r.json(); } catch (err) { return; }
     S.man = man;
@@ -105,7 +105,7 @@ const ProtoUI = (() => {
       <div class="hint">Results of the standmap / HBAD3P prototypes (built ${esc(man.built || '?')}). Rebuild with <code>standmap/scripts/fe_proto_layers.py</code>, then restart the server.
       <b>Shift-click</b> (or Ctrl / ⌘-click) stands of a stand layer to add them to the simulation selection, one after the other.</div>${InfoUI.selectHtml()}
       ${groups.map(gr => `<h3>${esc(gr)}</h3>` + man.layers.filter(L => L.group === gr).map(rowHtml).join('')).join('')}</div>`;
-    host.parentNode.insertBefore(g, host); InfoUI.wire(g);
+    host.append(g); InfoUI.wire(g);
     for (const L of man.layers) {
       $('pxo-' + L.id).addEventListener('change', e => { const st = S.state.get(L.id); st.on = e.target.checked; $('pxctl-' + L.id).hidden = !st.on;
         try { if (st.on) add(L); else remove(L); } catch (err) { console.error(err); setStatus('prototype layer error: ' + err.message); } });

@@ -144,6 +144,11 @@
   .stkey i.rip, i.rip{display:inline-block;width:14px;height:0;border-top:2px dashed #26c6da;vertical-align:middle;margin-right:4px;background:none!important}
   .stline{font-size:12px;margin:2px 0 8px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;color:var(--ink)}
   @media(max-width:760px){.maplegend{max-width:190px}}
+  /* the three steps (app.js updateSteps) */
+  .steps{padding:8px 18px 10px;border-bottom:1px solid var(--line)} .steps ol{display:flex;gap:6px;margin:0;padding:0;list-style:none;counter-reset:st}
+  .steps li{flex:1;counter-increment:st} .steps button{width:100%;text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--muted);font-size:11px;padding:5px 6px;cursor:pointer;line-height:1.25}
+  .steps button::before{content:counter(st) " ";font-weight:700} .steps li.now button{border-color:var(--accent);color:var(--ink)} .steps li.done button{color:var(--accent2)}
+  .steps .stepnow{font-size:12px;margin-top:6px;color:var(--ink)}
   .addact{max-width:150px} .nw{outline:1px dashed var(--warn)} .nwtag{font-size:10px;color:var(--warn);border:1px solid var(--warn);border-radius:8px;padding:0 5px;margin:0 3px;cursor:help;white-space:nowrap}
   .flash{box-shadow:0 0 0 2px var(--accent)} .dim{color:var(--muted);font-size:11px}
   #status.err{color:#fca5a5}   /* (clicks still pass to the map under it: the original text is in its title and in the console) */
@@ -159,48 +164,36 @@
       <h1>🌲 Forest Growth Explorer</h1>
       <div class="sub" id="subline">forest inventory → growth simulation</div>
     </header>
+    <!-- three steps, the current one marked (app.js updateSteps; docs/USABILITY.md D8) -->
+    <nav class="steps" id="steps" aria-label="Steps">
+      <ol><li data-step="1"><button type="button" data-go="accAoi">Choose stands or draw an area</button></li>
+          <li data-step="2"><button type="button" data-go="planDet">Build a plan</button></li>
+          <li data-step="3"><button type="button" data-go="planDet">Run and compare</button></li></ol>
+      <div class="stepnow" id="stepNow" role="status" aria-live="polite"></div>
+    </nav>
 
     <details class="grp acc" id="accSource" open>
-      <summary><h2>Data source &amp; display</h2></summary>
+      <summary><h2>Vegetation data</h2></summary>
       <div class="abody">
-      <label class="field" for="source">Data source</label>
+      <div class="hint" style="margin-bottom:6px"><b>The summary and the simulations start from this.</b> What the map shows is set apart, under <b>Map display</b>.</div>
+      <label class="field" for="source">Vegetation source</label>
       <select id="source" aria-describedby="sourceHint"></select>
-      <div class="hint" id="sourceHint">The layer the map is coloured by, and what an AOI is read from. TreeMap: FIA plots imputed to pixels. AlphaEarth-anchored vegetation: micro-stands of about 1 ha that each hold a measured stand table, drawn by the similarity of their AlphaEarth vectors (Pan engines only).</div>
-      <label class="field" for="standVeg">Vegetation of the area of interest</label>
+      <div class="hint" id="sourceHint">What the area of interest is read from (and the layer the map can be coloured by). TreeMap: forest inventory plots given to 30 m pixels. AlphaEarth-anchored vegetation: micro-stands of about 1 ha that each hold a measured stand table, drawn by the similarity of their AlphaEarth vectors (Pan engines only).</div>
+      <label class="field" for="standVeg">The stands' vegetation</label>
       <select id="standVeg" aria-describedby="vegHint">
-        <option value="auto">Automatic — from the data source above</option>
-        <option value="stands-gen">Stands use their generative prototype cohorts (Baker County prototype; Pan engines)</option>
+        <option value="auto">Automatic: from the vegetation source above</option>
+        <option value="stands-gen">Stands take their generated vegetation (Baker County prototype; Pan engines)</option>
       </select>
       <div class="hint vegnote" id="vegHint">Automatic: every polygon of the area of interest takes its vegetation from the <b>data source</b>. A delineated stand that carries vegetation of that same source (a county's stand under the AlphaEarth-anchored map: its own stand table) uses its own; any other polygon — drawn, uploaded, or a stand under another source — is read from the source where it lies on it (TreeMap pixels, or the map's micro-stands). Patches alone are simulated as one area (a pixel map); with a stand among them every polygon is simulated on its own.</div>
-      <div class="hint" style="margin-top:6px">Simulation engine and parameter set: see the plan panel below.</div>
-      <details class="sub" id="dispSub"><summary>Display attribute &amp; basemap</summary><div class="abody">
-      <label class="chk"><input type="checkbox" id="showAttr"> Color whole map by attribute</label>
-      <div class="hint" style="margin:-4px 0 8px">Off by default — the map draws only the basemap so it loads fast. AOI stats are always computed when you select an area.</div>
-      <select id="attr"></select>
-      <label class="chk" id="bareRow" hidden><input type="checkbox" id="showBare"> <i id="bareKey" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#f57c00;vertical-align:baseline"></i> Bare forest land (cleared in the last years, not converted)</label>
-      <div class="hint" id="bareHint" hidden style="margin:-4px 0 8px"></div>
-      <label class="chk" id="convRow" hidden><input type="checkbox" id="showConv"> <i id="convKey" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#9e9e9e;vertical-align:baseline"></i> Converted ground (was forest, now farm or developed: not forest land)</label>
-      <div class="hint" id="convHint" hidden style="margin:-4px 0 8px"></div>
-      <label class="chk" id="changeRow" hidden><input type="checkbox" id="showChange"> <i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:linear-gradient(90deg,#00e676 0 50%,#ff1744 50%);vertical-align:baseline"></i> Proposed forest-land changes (not applied)</label>
-      <div class="hint" id="changeHint" hidden style="margin:-4px 0 8px"><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#00e676"></i> would become forest land: a farm-typed pixel inside a clearing whose other pixels are forest land<br><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#ff1744"></i> would leave forest land: cleared ten years and more ago, no trees read since. The stands and the vegetation shown are as they are: nothing is changed by this layer.</div>
-      <label class="field">Basemap</label>
-      <select id="basemap">
-        <option value="satellite">Satellite (Esri, newest)</option>
-        <option value="s2_2022">Satellite 2022 (Sentinel-2, 10 m)</option>
-        <option value="wayback2022">Satellite (Esri as of Dec 2022)</option>
-        <option value="wayback2023">Satellite (Esri as of Dec 2023)</option>
-        <option value="wayback2024">Satellite (Esri as of Dec 2024)</option>
-        <option value="topo">Topographic (USGS)</option>
-        <option value="terrain">Shaded relief (Esri)</option>
-        <option value="osm">Streets (OSM)</option>
-      </select>
-      <label class="field">Layer opacity <span id="opv">85%</span></label>
-      <input type="range" id="op" min="0" max="100" value="85">
-      <div class="legend">
-        <div class="bar" id="legbar"></div>
-        <div class="ticks"><span id="legLo">0</span><span id="legLabel"></span><span id="legHi">1</span></div>
+      <div class="hint" style="margin-top:6px">The engine and its parameter set are chosen in the plan panel.</div>
       </div>
-      </div></details>
+    </details>
+
+
+    <details class="grp acc" id="accLayers">
+      <summary><h2>Stands</h2></summary>
+      <div class="abody" id="layersBody" style="padding:0">
+
       </div>
     </details>
 
@@ -214,7 +207,7 @@
         <input type="file" id="file" accept=".geojson,.json,.zip" hidden>
       </div>
       <label class="field" for="uploadAs">Use an uploaded file’s polygons as</label>
-      <select id="uploadAs" title="The area itself: the polygons join the area of interest as patches. Only the stands inside them: every stand of the stand map chosen under Layers whose centre lies inside the file's polygons joins it, with its whole outline; the file's own polygons do not.">
+      <select id="uploadAs" title="The area itself: the polygons join the area of interest as patches. Only the stands inside them: every stand of the stand map chosen under Stands whose centre lies inside the file's polygons joins it, with its whole outline; the file's own polygons do not.">
         <option value="patches">the area itself</option><option value="stands">only the stands inside them</option></select>
       </div>
       <div id="standTools" style="margin-top:8px">
@@ -234,17 +227,93 @@
       </div>
       <div class="hint" id="aoihint" style="margin-top:10px">
         Build the area of interest from <b>patches</b> — draw each (click vertices, double-click to finish) or upload a <b>GeoJSON</b> / <b>zipped shapefile</b> — and from
-        <b>delineated stands</b> (the stands layer under Layers), in any mix. They need not be contiguous. The <b>data source</b> gives every polygon its vegetation; changing it keeps the polygons.
+        <b>delineated stands</b> (under Stands), in any mix. They need not be contiguous. The <b>data source</b> gives every polygon its vegetation; changing it keeps the polygons.
       </div>
       </div>
     </details>
 
-    <details class="grp acc" id="accLayers">
-      <summary><h2>Layers: FIA plots, stands</h2></summary>
-      <div class="abody" id="layersBody" style="padding:0">
-    <details class="grp fia" id="fiaGrp">
+
+    <details class="grp acc" id="dispSub">
+      <summary><h2>Map display</h2></summary>
+      <div class="abody">
+      <label class="chk"><input type="checkbox" id="showAttr"> Colour the map by the vegetation source</label>
+      <div class="hint" style="margin:-4px 0 8px">Off at first, so the map loads fast. It changes nothing of what is simulated: the summary of an area is read whatever is shown.</div>
+      <select id="attr"></select>
+      <label class="chk" id="bareRow" hidden><input type="checkbox" id="showBare"> <i id="bareKey" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#f57c00;vertical-align:baseline"></i> Bare forest land (cleared in the last years, not converted)</label>
+      <div class="hint" id="bareHint" hidden style="margin:-4px 0 8px"></div>
+      <label class="chk" id="convRow" hidden><input type="checkbox" id="showConv"> <i id="convKey" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#9e9e9e;vertical-align:baseline"></i> Converted ground (was forest, now farm or developed: not forest land)</label>
+      <div class="hint" id="convHint" hidden style="margin:-4px 0 8px"></div>
+      <label class="chk" id="changeRow" hidden><input type="checkbox" id="showChange"> <i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:linear-gradient(90deg,#00e676 0 50%,#ff1744 50%);vertical-align:baseline"></i> Proposed forest-land changes (not applied)</label>
+      <div class="hint" id="changeHint" hidden style="margin:-4px 0 8px"><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#00e676"></i> would become forest land: a farm-typed pixel inside a clearing whose other pixels are forest land<br><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#ff1744"></i> would leave forest land: cleared ten years and more ago, no trees read since. The stands and the vegetation shown are as they are: nothing is changed by this layer.</div>
+      <label class="field" for="basemap">Background (also on the map, top right)</label>
+      <select id="basemap">
+        <option value="satellite">Satellite (Esri, newest)</option>
+        <option value="s2_2022">Satellite 2022 (Sentinel-2, 10 m)</option>
+        <option value="wayback2022">Satellite (Esri as of Dec 2022)</option>
+        <option value="wayback2023">Satellite (Esri as of Dec 2023)</option>
+        <option value="wayback2024">Satellite (Esri as of Dec 2024)</option>
+        <option value="topo">Topographic (USGS)</option>
+        <option value="terrain">Shaded relief (Esri)</option>
+        <option value="osm">Streets (OSM)</option>
+      </select>
+      <label class="field">Opacity of the layer <span id="opv">85%</span></label>
+      <input type="range" id="op" min="0" max="100" value="85">
+      <div class="legend">
+        <div class="bar" id="legbar"></div>
+        <div class="ticks"><span id="legLo">0</span><span id="legLabel"></span><span id="legHi">1</span></div>
+      </div>
+      </div>
+    </details>
+
+    <details class="grp acc" id="bundleGrp">
+      <summary><h2>Save or open a session</h2></summary>
+      <div class="abody">
+      <div class="row">
+        <button class="btn sec" id="bundleExport" title="Download the area (stands and patches) and the scenarios (plans, engines, parameter YAML, climate) as one JSON file">↓ Export</button>
+        <button class="btn sec" id="bundleImport" title="Restore a bundle exported earlier">Import…</button>
+        <input type="file" id="bundleFile" accept=".json,application/json" hidden>
+      </div>
+      <label class="field" for="bundleSample">Sample bundle</label>
+      <select id="bundleSample" aria-label="Load sample bundle"><option value="">(Pan samples unavailable)</option></select>
+      <div class="hint" id="bundleMsg" style="margin-top:6px" role="status" aria-live="polite"></div>
+          </div>
+    </details>
+
+    <details class="grp acc" id="simLayerGrp" hidden open>
+      <summary><h2>A run on the map <span class="badge" id="simLayerWhen" style="color:var(--accent);border-color:var(--accent)">now</span></h2></summary>
+      <div class="abody">
+      <label class="chk"><input type="checkbox" id="showSim" checked> Show projected layer (raster or stand colors)</label>
+      <label class="field">Metric</label>
+      <select id="simMapMetric">
+        <option value="carbon">Live carbon (t/ha)</option>
+        <option value="ba">Basal area (ft²/ac)</option>
+        <option value="volume">Standing volume (ft³/ac)</option>
+      </select>
+      <label class="field">Opacity <span id="simOpv">92%</span></label>
+      <input type="range" id="simOp" min="20" max="100" value="92">
+      <div class="legend">
+        <div class="bar" id="simLegbar"></div>
+        <div class="ticks"><span id="simLegLo">0</span><span id="simLegLabel"></span><span id="simLegHi">1</span></div>
+      </div>
+      </div>
+    </details>
+
+    <details class="grp acc" id="statsGrp" hidden open>
+      <summary><h2>Summary of the area <span class="badge" id="cycleBadge">now</span></h2></summary>
+      <div class="abody"><div class="cards" id="cards"></div></div>
+    </details>
+
+    <details class="grp acc" id="chartGrp" hidden open>
+      <summary><h2>Basal area by species and diameter</h2></summary>
+      <div class="abody">
+      <div class="chartwrap"><svg id="chart" width="100%" height="220"></svg></div>
+      <div class="swatches" id="swatches"></div>
+      </div>
+    </details>
+
+    <details class="grp fia fiaend" id="fiaGrp">
       <summary>
-        <h2>FIA plots — tree trajectories</h2>
+        <h2>Explore FIA plots: how their trees grew</h2>
         <label class="fswitch" id="fiaSwitch" title="Show FIA plot coordinates as dots; click a dot for its tree trajectories. Public FIA coordinates are fuzzed."><input type="checkbox" id="fiaOn" role="switch" aria-label="Show FIA plots layer"><span></span></label>
       </summary>
       <div class="fbody">
@@ -271,7 +340,7 @@
           <div style="flex:1"><label class="field" for="fiaEcoField">Ecoregion level</label><select id="fiaEcoField"></select></div>
           <div style="flex:1.3"><label class="field" for="fiaEcoVal">Ecoregion</label><input type="text" id="fiaEcoVal" list="fiaEcoList" placeholder="(any)" autocomplete="off"><datalist id="fiaEcoList"></datalist></div>
         </div>
-        <label class="field">Land use (STDORGCD)</label><div class="fgrp" id="fiaLand"></div>
+        <label class="field" title="FIA STDORGCD: natural or planted stand origin">Land use (natural or planted)</label><div class="fgrp" id="fiaLand"></div>
         <label class="field">Cut event (ever)</label><div class="fgrp" id="fiaCut"></div>
         <label class="field">Terminal fate</label><div class="fgrp" id="fiaFate"></div>
         <label class="field">Ownership</label><div class="fgrp" id="fiaOwn"></div>
@@ -299,55 +368,6 @@
           <label class="chk"><input type="checkbox" id="fiaFit" class="fopt"> Linear fit + R²</label>
         </div>
         <div class="hint" id="fiaStatus" role="status" aria-live="polite">Toggle the layer on to load the plot index.</div>
-      </div>
-    </details>
-
-      </div>
-    </details>
-
-    <details class="grp acc" id="bundleGrp">
-      <summary><h2>Session bundle &amp; samples</h2></summary>
-      <div class="abody">
-      <div class="row">
-        <button class="btn sec" id="bundleExport" title="Download AOI patches + scenarios (plans, engines, parameter YAML, climate) as one JSON file">↓ Export</button>
-        <button class="btn sec" id="bundleImport" title="Restore a bundle exported earlier">Import…</button>
-        <input type="file" id="bundleFile" accept=".json,application/json" hidden>
-      </div>
-      <label class="field" for="bundleSample">Sample bundle</label>
-      <select id="bundleSample" aria-label="Load sample bundle"><option value="">(Pan samples unavailable)</option></select>
-      <div class="hint" id="bundleMsg" style="margin-top:6px" role="status" aria-live="polite"></div>
-          </div>
-    </details>
-
-    <details class="grp acc" id="simLayerGrp" hidden open>
-      <summary><h2>Simulated layer <span class="badge" id="simLayerWhen" style="color:var(--accent);border-color:var(--accent)">now</span></h2></summary>
-      <div class="abody">
-      <label class="chk"><input type="checkbox" id="showSim" checked> Show projected layer (raster or stand colors)</label>
-      <label class="field">Metric</label>
-      <select id="simMapMetric">
-        <option value="carbon">Live carbon (t/ha)</option>
-        <option value="ba">Basal area (ft²/ac)</option>
-        <option value="volume">Standing volume (ft³/ac)</option>
-      </select>
-      <label class="field">Opacity <span id="simOpv">92%</span></label>
-      <input type="range" id="simOp" min="20" max="100" value="92">
-      <div class="legend">
-        <div class="bar" id="simLegbar"></div>
-        <div class="ticks"><span id="simLegLo">0</span><span id="simLegLabel"></span><span id="simLegHi">1</span></div>
-      </div>
-      </div>
-    </details>
-
-    <details class="grp acc" id="statsGrp" hidden open>
-      <summary><h2>AOI summary <span class="badge" id="cycleBadge">cycle 0 · current</span></h2></summary>
-      <div class="abody"><div class="cards" id="cards"></div></div>
-    </details>
-
-    <details class="grp acc" id="chartGrp" hidden open>
-      <summary><h2>Species × DBH class — live basal area</h2></summary>
-      <div class="abody">
-      <div class="chartwrap"><svg id="chart" width="100%" height="220"></svg></div>
-      <div class="swatches" id="swatches"></div>
       </div>
     </details>
 
@@ -410,10 +430,10 @@
       <div class="planhdr">
         <h2>Plan</h2>
         <input id="scenName" placeholder="scenario name" title="scenario name" style="width:130px">
-        <input class="num" id="pCycles" type="number" min="1" max="40" value="10" title="cycles">
-        <span style="color:var(--muted);font-size:11px">cycles ×</span>
-        <input class="num" id="pPeriod" type="number" min="1" max="20" value="10" title="years per cycle">
-        <span style="color:var(--muted);font-size:11px">yr</span>
+        <input class="num" id="pCycles" type="number" min="1" max="40" value="10" title="how many periods to simulate">
+        <span style="color:var(--muted);font-size:11px">periods of</span>
+        <input class="num" id="pPeriod" type="number" min="1" max="20" value="10" title="the years of a period">
+        <span style="color:var(--muted);font-size:11px">years</span>
         <span class="sp"></span>
         <select class="mini addact" id="addAction" aria-label="Add an action to the plan" title="Add an action to the plan. The three cuts are one action with other starting values: every field can be changed after.">
           <option value="">+ Add action…</option>
@@ -442,7 +462,7 @@
         <summary>Harvest budget across stands <span class="badge" style="color:var(--accent);border-color:var(--accent)">FVSjl</span></summary>
         <div class="abody">
         <div class="hint" style="margin-bottom:8px">
-          A <b>budget</b> across the stands (FVSjl, FVS-PPE): each period it cuts the stands of highest priority until a target is met
+          A <b>budget</b> across the stands (FVSjl): each period it cuts the stands of highest priority until a target is met
           across the whole area. <b>Try</b> shows what it would cut; <b>Add a cut</b> puts a cut into the plan whose stands this budget
           chooses (in a cut, &ldquo;stands: chosen by a harvest budget&rdquo;).
         </div>
@@ -481,7 +501,7 @@
         </select>
       </div>
       <svg id="simChart" width="100%" height="150"></svg>
-      <div class="empty" id="simEmpty">Run a simulation to project the AOI forward per cycle.</div>
+      <div class="empty" id="simEmpty">Run a scenario to see the area projected period by period.</div>
       <div id="timerow" class="row" style="margin-top:8px;display:none">
         <button class="mini" id="simPlay" title="play">▶</button>
         <input type="range" id="simSlider" min="0" max="10" value="0" step="1" style="flex:1">

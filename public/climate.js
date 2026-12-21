@@ -38,13 +38,13 @@ const ClimateUI = (() => {
     modal.id = 'climateModal'; modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-labelledby', 'climTitle');
     modal.innerHTML = `<div class="box">
       <div class="row" style="align-items:center;gap:8px"><h2 id="climTitle">Climate scenario</h2>
-        <span class="hint" style="margin-left:6px">PnET-Succession · applies to the AOI's ecoregions</span><span class="sp" style="flex:1"></span>
+        <span class="hint" style="margin-left:6px">PnET-Succession · applies to the ecoregions of the area</span><span class="sp" style="flex:1"></span>
         <button class="mini" id="climReset" title="forecast baseline, constant CO₂, no changes">Reset</button>
         <button class="mini go" id="climApply">Apply</button>
         <button class="mini" id="climCancel" aria-label="close without applying">✕ Cancel</button></div>
       <div class="cols">
         <div id="climForm"></div>
-        <div><h3>Preview — AOI-area-weighted means</h3><div id="climStatus" class="hint"></div>
+        <div><h3>Preview: means over the area, weighted by area</h3><div id="climStatus" class="hint"></div>
           <div class="pgrid" id="climAnnual"></div>
           <h3>Monthly waveform</h3>
           <div class="fld"><label for="climVar">variable</label><select id="climVar"></select>
@@ -213,7 +213,7 @@ const ClimateUI = (() => {
   }
   async function fetchPreview() {
     const st = modal.querySelector('#climStatus');
-    if (!currentAoiGeom) { prev.data = null; st.textContent = 'Select an AOI to preview its climate (the preview is the AOI-area-weighted mean over its level-4 ecoregions).'; drawAll(); return; }
+    if (!currentAoiGeom) { prev.data = null; st.textContent = 'Choose stands or draw an area to preview its climate (the mean over its ecoregions, weighted by their area).'; drawAll(); return; }
     const pr = problems(work);
     if (pr.any) { st.textContent = 'Fix the highlighted fields to refresh the preview.'; return; }
     const seq = ++prev.seq;
@@ -226,7 +226,7 @@ const ClimateUI = (() => {
       if (seq !== prev.seq) return;                       // superseded
       if (!r.ok || d.error) { prev.data = null; st.textContent = 'Preview error: ' + (d.error || r.status); drawAll(); return; }
       prev.data = d;
-      st.textContent = `ecoregions (L4): ${(d.l4s || []).join(', ') || '—'} · ${d.start_year}–${d.start_year + ((d.vars[0] && d.vars[0].years.length) || years) - 1}`;
+      st.textContent = `ecoregions (EPA level 4): ${(d.l4s || []).join(', ') || '—'} · ${d.start_year}–${d.start_year + ((d.vars[0] && d.vars[0].years.length) || years) - 1}`;
       if (!d.vars.some(v => v.name === prev.sel) && d.vars[0]) prev.sel = d.vars[0].name;
       modal.querySelector('#climVar').innerHTML = d.vars.map(v => `<option value="${esc(v.name)}"${v.name === prev.sel ? ' selected' : ''}>${esc(v.label || v.name)}</option>`).join('');
       clampWin(); drawAll();

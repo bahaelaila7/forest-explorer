@@ -192,7 +192,7 @@ const Messages = (() => {
     [/^stands file not found: (.+)$/, () => 'The stands file is not on the server.'],
     [/^HTTP (\d+)$|^(\d{3})$/, m => `The server answered with an error (${m[1] || m[2]}).`],
   ];
-  const WHAT = { 'AOI error': 'The area could not be read', 'simulate error': 'The run failed', 'JS error': 'Something went wrong on the page', 'UI init error': 'Part of the page did not start',
+  const WHAT = { 'AOI error': 'The area could not be read', 'area error': 'The area could not be read', 'simulate error': 'The run failed', 'JS error': 'Something went wrong on the page', 'UI init error': 'Part of the page did not start',
                  'upload error': 'The file could not be read', 'report error': 'The report could not be made', 'plan load error': 'The plan file could not be read', 'startup error': 'The page could not start',
                  'map error': 'The map could not load something', error: 'Something went wrong' };
   function error(text, what) {

@@ -86,6 +86,11 @@ with sync_playwright() as p:
     check('C3: one legend on the map: the stands\' colouring, the streamside outline, the stands line', 'Stands: status' in lg and 'streamside (riparian) stand: dashed outline' in lg and '120 stands' in lg, lg)
     check('C3: the streamside stands carry a dashed outline layer', pg.evaluate("!!map.getLayer('stands-rip') && JSON.stringify(map.getPaintProperty('stands-rip', 'line-dasharray'))") == '[2,1.5]')
     shot(pg, '08_start_stands_legend')
+    # ---- D: the panels ----
+    d = pg.evaluate("[document.querySelector('#steps li.now').dataset.step, document.getElementById('stepNow').textContent, document.querySelector('#accSource h2').textContent, document.querySelector('#dispSub h2').textContent, !!document.querySelector('#layersBody #stGrp'), !document.querySelector('#layersBody #fiaGrp'), document.getElementById('fiaGrp').open, document.querySelector('#fiaGrp h2').textContent]")
+    check('D8: three steps at the top, the first marked, with what to do now', d[0] == '1' and 'Choose stands' in d[1], d[:2])
+    check('D7: "Vegetation data" apart from "Map display"', d[2] == 'Vegetation data' and d[3] == 'Map display', d[2:4])
+    check('D9: the stands in the layers group; the FIA plots in their own closed group', d[4] and d[5] and d[6] is False and d[7].startswith('Explore FIA plots'), d[4:])
 
     # ---- stands chosen: the age card, the status line, the run line ----
     pg.evaluate("document.getElementById('accLayers').open = true; null")
@@ -96,6 +101,7 @@ with sync_playwright() as p:
     cards = pg.evaluate("document.getElementById('cards').textContent"); st = pg.inner_text('#status')
     check('A3: the first card is the stands\' age (area-weighted, least and most), no "Plots"', 'Stand age' in cards and 'Plots' not in cards and '2 of 3 carry an age' in cards, cards.replace('\n', ' | '))
     check('A3: the status line says the acres of forest and what was chosen', re.search(r'acres of forest in 3 stands', st) is not None and 'plots' not in st, st)
+    check('D8: with stands chosen, step 2 is marked', pg.evaluate("document.querySelector('#steps li.now').dataset.step") == '2')
     rl = pg.inner_text('#runLine')
     check('A4: the run line: stands, the streamside one, acres, engine, periods to a year, the actions', '3 stands' in rl and 'streamside' in rl and 'acres' in rl and re.search(r'10 periods of 10 years, to \d{4}', rl) and 'grow only' in rl, rl)
 
@@ -111,6 +117,7 @@ with sync_playwright() as p:
     pg.wait_for_function("document.getElementById('runPill').className === 'done'", timeout=20000)
     check('A2: at the end it says done, then goes', 'Done' in pg.inner_text('#pillLine')); time.sleep(2.4)
     check('A2: gone after two seconds, title and button as before', pg.evaluate("document.getElementById('runPill').hidden && !/%/.test(document.title) && document.getElementById('runSim').textContent === '▶ Run scenario'"))
+    check('D8: after a run, step 3 is marked', pg.evaluate("document.querySelector('#steps li.now').dataset.step") == '3')
     w = pg.inner_text('#simWarn'); shot(pg, '03_about_run')
     check('A1: "About this run": the data filled in and the method folded, with counts, in plain words', 'About this run' in w and 'Data filled in (2)' in w and 'How this run was made (1)' in w and 'donor' not in w.lower() and 'cohort' not in w.lower(), w.replace('\n', ' | '))
     pg.evaluate("document.querySelectorAll('#simWarn details').forEach(d => d.open = true)"); time.sleep(0.2); shot(pg, '04_about_run_open')
@@ -210,6 +217,9 @@ with sync_playwright() as p:
 
     #@@STAGES@@
 
+    seen = pg.evaluate("[...document.querySelectorAll('aside, #planpanel')].map(e => e.innerText).join(' ')")
+    jargon = sorted(set(re.findall(r'\b(AOI|PPE|cyc|tpa|L4|AGB|donor|cohorts?|STDORGCD)\b', seen)))
+    check('D10: no AOI / PPE / cyc / tpa / L4 / AGB / donor / cohort / STDORGCD in what the panels show', not jargon, jargon)
     check('no console errors', not errors, errors[:5])
     check('no request left this page but for background tiles (answered here with a grey tile)', all(('arcgis' in u or 'openstreetmap' in u or 'eox.at' in u or 'nationalmap' in u) for u in OUTSIDE), sorted(set(OUTSIDE))[:5])
     b.close()

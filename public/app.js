@@ -131,7 +131,7 @@ async function boot() {
     mapControls();
     setAttrVisible(attrVisible());     // sync: off by default -> no whole-map tiles fetched
     updateLegend();
-    setStatus((meta.nplots_total ? `${fmt(meta.nplots_total)} plots · ` : '') + 'draw or upload an AOI to compute stats');
+    setStatus((meta.nplots_total ? `${fmt(meta.nplots_total)} plots · ` : '') + 'choose stands or draw an area to see its summary');
   });
 
   sel.onchange = e => { curAttr = e.target.value; swapTiles(); updateLegend();
@@ -178,6 +178,7 @@ async function boot() {
   el('pPeriod').onchange = e => { plan.period = +e.target.value; updateRunLine(); };
   el('pCycles').oninput = el('pPeriod').oninput = () => updateRunLine();
   Progress.init();
+  el('steps').querySelectorAll('[data-go]').forEach(b => b.onclick = () => { const g = el(b.dataset.go === 'accAoi' && el('stOn') && el('stOn').checked ? 'accLayers' : b.dataset.go); if(!g) return; g.open = true; g.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
   renderActions();
   el('draw').onclick = () => startDraw();
   el('clear').onclick = clearAoi;
@@ -599,10 +600,10 @@ async function submitAoiUnion(){
     const res = await fetch('/api/aoi',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({geometry:currentAoiGeom, ...(dataSource ? {source:dataSource} : {})})});
     const data = await res.json();
-    if (!res.ok || data.error){ setError('AOI error', data.error||res.status); return; }
+    if (!res.ok || data.error){ setError('area error', data.error||res.status); return; }
     renderResult(data); const said = StandsUI.said(); if(said) setStatus(said);
-    if(hadScenarios) setStatus(`AOI changed (${aoiParts.length} patch${aoiParts.length===1?'':'es'}) — ${hadScenarios} prior scenario${hadScenarios===1?'':'s'} cleared (stale). Re-run to compare.`);
-  } catch(err){ setError('AOI error', err); }
+    if(hadScenarios) setStatus(`The area changed (${aoiCountText()}): ${hadScenarios} scenario${hadScenarios===1?'':'s'} of the area before cleared. Run again to compare.`);
+  } catch(err){ setError('area error', err); }
 }
 
 let lastAoi = null;                         // the last answer of /api/aoi (acres of forest), for the run line
@@ -631,7 +632,7 @@ function renderResult(d){
   el('cards').innerHTML = cards.map(([k,v,u])=>
     `<div class="card"><div class="k">${k}</div><div class="v">${v}</div><div class="u">${u}</div></div>`).join('');
   el('statsGrp').hidden = false;
-  if(el('cycleBadge')) el('cycleBadge').textContent = 'cycle 0 · current';
+  if(el('cycleBadge')) el('cycleBadge').textContent = 'now';
   drawChart(d.cells); lastAoi = d;
   onAoiReady(d.cells);
   setStatus(`${fmt(d.acres)} acres of forest in ${aoiCountText()}`);
@@ -676,7 +677,7 @@ function renderScenarioChips(){
   host.querySelectorAll('[data-del]').forEach(b=>b.onclick=e=>{
     e.stopPropagation(); deleteScenario(+b.dataset.del);
   });
-  el('compareBtn').disabled = cmpS().length < 2;
+  el('compareBtn').disabled = cmpS().length < 2; updateSteps();
   el('reportBtn').disabled = !cmpS().length;
 }
 function deleteScenario(i){
@@ -712,7 +713,7 @@ function newScenario(){
   el('scenName').value = '';
   renderActions();
   lastSim = null; clearSimLayer(); drawSimChart(); PanUI.showWarnings(null); PanUI.refreshLabels();
-  el('statsGrp') && (el('cycleBadge').textContent='cycle 0 · current');
+  el('statsGrp') && (el('cycleBadge').textContent='now');
   renderScenarioChips();
   setStatus('new scenario forked from the current plan — tweak it and Run (or clear actions for grow-only)');
 }
@@ -906,7 +907,19 @@ function focusField(i, path){
   const f = (path && row.querySelector(`[data-h="${path}"]`)) || row.querySelector('.nw') || row.querySelector('input,select');
   row.scrollIntoView({ block: 'nearest' }); if(f){ f.focus(); f.classList.add('flash'); setTimeout(() => f.classList.remove('flash'), 1500); }
 }
+/* The three steps at the top of the left panel (docs/USABILITY.md D8): the current one marked, with the one sentence of what to do now; the empty
+   plan panel says the same */
+function updateSteps(){
+  const host = el('steps'); if(!host) return;
+  const ran = scenarios.some(s => s.result), now = !currentAoiGeom ? 1 : !ran ? 2 : 3;
+  host.querySelectorAll('li').forEach(li => { const k = +li.dataset.step; li.classList.toggle('now', k === now); li.classList.toggle('done', k < now); });
+  const said = { 1: 'Choose stands on the map (Shift-click them, or under Stands) or draw an area: its summary shows below.',
+                 2: 'Build a plan in the panel under the map: add actions, or none (the stands only grow). Then Run.',
+                 3: 'Change the plan and run again to compare scenarios; Compare and Report are above the plan.' }[now];
+  el('stepNow').textContent = said; if(el('planHint')) el('planHint').textContent = said;
+}
 function updateRunLine(){
+  updateSteps();
   const host = el('runLine'); if(!host) return;
   const block = runBlock();
   el('runSim').disabled = running || !!block;
@@ -972,7 +985,7 @@ function updateLeftForCycle(){
 }
 function updateSimTime(){
   const t = simCycle===0 ? 'now' : `+${simCycle*(plan.period||10)} yr`;
-  el('simTime').textContent = simCycle===0 ? 'now (cycle 0)' : `+${simCycle*(plan.period||10)} yr · cyc ${simCycle}`;
+  el('simTime').textContent = simCycle===0 ? 'now' : `+${simCycle*(plan.period||10)} yr · period ${simCycle}`;
   if(el('simLayerWhen')) el('simLayerWhen').textContent = t;
 }
 function setSimLayer(){
@@ -1066,12 +1079,12 @@ function onAoiReady(cells){
 
 // PPE cross-stand harvest budget — pick which plots to cut each cycle to meet a target flow
 async function runLandscape(){
-  if(!currentAoiGeom){ setStatus('select an AOI first'); return; }
+  if(!currentAoiGeom){ setStatus('Choose stands or draw an area first'); return; }
   const policy = {
     common_year:+el('lsYear').value, target_expr:el('lsTarget').value.trim()||'1000',
     priority_expr:el('lsPriority').value, credit_expr:el('lsCredit').value,
     cycles:+el('lsCycles').value, period:+el('lsPeriod').value };
-  el('runLandscape').disabled=true; el('lsInfo').textContent='running PPE landscape harvest…';
+  el('runLandscape').disabled=true; el('lsInfo').textContent='running the harvest budget across the stands (FVSjl)…';
   el('lsResult').innerHTML='';
   try{
     const res=await fetch('/api/landscape',{method:'POST',headers:{'Content-Type':'application/json'},

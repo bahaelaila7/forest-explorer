@@ -31,7 +31,7 @@ const BundleUI = (() => {
   }
 
   function doExport() {
-    if (!aoiParts.length && !scenarios.length) { msg('Nothing to export yet — add an AOI patch and/or a scenario.', 'warn'); return; }
+    if (!aoiParts.length && !scenarios.length) { msg('Nothing to save yet: choose stands or draw an area, or make a scenario.', 'warn'); return; }
     const b = buildBundle();
     const missing = b.scenarios.filter(s => s.params && !s.params.yaml).length;
     download(`forest-explorer-bundle-${b.created.slice(0, 19).replace(/[:T]/g, '-')}.json`, JSON.stringify(b, null, 2), 'application/json');
@@ -48,7 +48,7 @@ const BundleUI = (() => {
 
   async function importBundle(b) {
     validate(b);
-    if ((aoiParts.length || scenarios.length) && !window.confirm('Importing replaces the current AOI patches and scenarios. Continue?')) { msg('import cancelled'); return; }
+    if ((aoiParts.length || scenarios.length) && !window.confirm('Opening this replaces the current area and scenarios. Go on?')) { msg('import cancelled'); return; }
     const notes = [];
     // 1. AOI patches (same path as an upload: every polygon becomes a patch)
     const patches = ((b.aoi && b.aoi.patches) || []).filter(Boolean);
