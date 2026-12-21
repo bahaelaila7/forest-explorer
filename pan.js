@@ -218,13 +218,23 @@ const PanUI = (() => {
      ticked and marked, so that changing the engine loses nothing. */
   function speciesList() { const p = isPan() ? curParams() : null; return ((p && p.species && p.species.length) ? p.species : PAN.fvsSpl) || []; }
   const spCodes = v => String(v == null ? '' : v).split(',').map(s => s.trim()).filter(Boolean);
+  /* a code's name, beside it in the list: FIA's common name of the PLANTS symbol (species_names.js), the parameter sets' pooled keys by their
+     start (_S softwoods, _H hardwoods, _GRP_n a FIA species group), and FVS's two-letter codes where FVSjl is the engine. '' where none is known. */
+  const FVS_NAMES = { DF: 'Douglas-fir', PP: 'ponderosa pine', LP: 'lodgepole pine', ES: 'Engelmann spruce', AF: 'subalpine fir', WL: 'western larch', GF: 'grand fir', WP: 'western white pine',
+                      WH: 'western hemlock', RC: 'western redcedar', WF: 'white fir', JU: 'juniper', PI: 'pinyon pine', AS: 'quaking aspen', LM: 'limber pine' };
+  function spName(c) {
+    const names = typeof SPECIES_NAMES !== 'undefined' ? SPECIES_NAMES : {}; c = String(c);
+    if (!isPan()) return FVS_NAMES[c] || '';
+    if (/^_GRP_\d+/.test(c)) return `species group ${c.match(/\d+/)[0]}, pooled`;
+    return names[c] || (/^_S/.test(c) ? 'other softwoods, pooled' : /^_H/.test(c) ? 'other hardwoods, pooled' : '');
+  }
   const spAll = v => { const c = spCodes(v); return !c.length || (c.length === 1 && c[0].toLowerCase() === 'all'); };
   function spText(v, all) { const c = spCodes(v); return all && spAll(v) ? 'all species' : !c.length ? 'choose…' : c.length <= 3 ? c.join(', ') : c.length + ' species'; }
   /* attrs: the field's own attributes (data-i and data-h or data-f); all: "all species" is a choice (which trees are cut), not where trees are planted */
   function speciesPick(value, attrs, label, all) {
     const list = speciesList(), chosen = all && spAll(value) ? [] : spCodes(value), extra = chosen.filter(c => !list.includes(c));
-    const item = (c, on, note = '') => `<label class="spdd-i"><input type="checkbox" value="${esc(c)}"${on ? ' checked' : ''}>${esc(c)}${note}</label>`;
-    return `<details class="spdd" ${attrs} data-v="${esc(all && spAll(value) ? 'all' : chosen.join(','))}" data-all="${all ? 1 : 0}"><summary aria-label="${label}" title="${label}">${esc(spText(value, all))}</summary>
+    const item = (c, on, note = '') => `<label class="spdd-i"><input type="checkbox" value="${esc(c)}"${on ? ' checked' : ''}><span class="spdd-c">${esc(c)}</span>${spName(c) ? `<span class="spdd-n">${esc(spName(c))}</span>` : ''}${note}</label>`;
+    return `<details class="spdd" ${attrs} data-v="${esc(all && spAll(value) ? 'all' : chosen.join(','))}" data-all="${all ? 1 : 0}"><summary aria-label="${label}" title="${label}${chosen.length ? ': ' + esc(chosen.map(c => spName(c) || c).join(', ')) : ''}">${esc(spText(value, all))}</summary>
       <div class="spdd-list">${all ? `<label class="spdd-i spdd-all"><input type="checkbox" data-spall${spAll(value) ? ' checked' : ''}>all species</label>` : ''}${list.map(c => item(c, chosen.includes(c))).join('')}${extra.map(c => item(c, true, ' <span class="dim">(not in this list)</span>')).join('')}</div></details>`;
   }
   /* the checklists of `host`: a tick sets the field's value (data-v) and its text, then the change goes on to the field's own handler */
@@ -247,7 +257,7 @@ const PanUI = (() => {
   function placePick(d) {
     const list = d.querySelector('.spdd-list'), r = d.querySelector('summary').getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight || r.width === 0) return false;
     const below = innerHeight - r.bottom - 8, above = r.top - 8, up = below < 170 && above > below;
-    list.style.maxHeight = Math.max(90, Math.min(300, up ? above : below)) + 'px'; list.style.left = Math.max(4, Math.min(r.left, innerWidth - 240)) + 'px';
+    list.style.maxHeight = Math.max(90, Math.min(300, up ? above : below)) + 'px'; list.style.left = Math.max(4, Math.min(r.left, innerWidth - 350)) + 'px';
     if (up) { list.style.top = 'auto'; list.style.bottom = (innerHeight - r.top + 2) + 'px'; } else { list.style.bottom = 'auto'; list.style.top = (r.bottom + 2) + 'px'; }
     return true;
   }
