@@ -206,7 +206,7 @@ function updateBare(layer = true){                              // layer false: 
     (rs ? ' Why, by colour:<br>' + Object.keys(rs.names).map(k => `<span title="${esc((rs.why || {})[k] || '')}"><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${REASON_COLORS[k] || '#9e9e9e'}"></i> ${esc(rs.names[k])} · ${Math.round((rs.hectares || {})[k] || 0).toLocaleString()} ha</span>`).join('<br>') + '<br>The map tools name the ground at the map centre.' : '');
   if (layer) { setBareVisible(el('showBare').checked, landSrc.id); setConvVisible(el('showConv').checked, landSrc.id); }
 }
-const REASON_COLORS = {1:'#4d4d4d', 2:'#f48fb1', 3:'#c2185b', 4:'#dce775', 5:'#fdd835', 6:'#8d6e63', 7:'#bdbdbd', 8:'#7e57c2', 9:'#00bcd4'};    // as the server's REASON_RGBA
+const REASON_COLORS = {1:'#4d4d4d', 2:'#f48fb1', 3:'#c2185b', 4:'#dce775', 5:'#fdd835', 6:'#8d6e63', 7:'#bdbdbd', 8:'#7e57c2', 9:'#00bcd4', 10:'#ff7043'};    // as the server's REASON_RGBA
 const offerAttrs = info => { [...el('attr').options].forEach(o => { o.disabled = !!info.attrs && !info.attrs.includes(o.value); }); };   // a statistics source holds some attributes only
 function setDataSource(id){
   const next = (SOURCES[0] && id === SOURCES[0].id) ? '' : id;
@@ -417,8 +417,12 @@ function renderPatchList(){
   el('patchBadge').textContent = [ns ? `${ns} stand${ns===1?'':'s'}` : '', np ? `${np} patch${np===1?'':'es'}` : ''].filter(Boolean).join(' + ');
   host.innerHTML = aoiParts.map((g,i)=>
     `<div class="row patchrow" data-row="${i}" tabindex="0" title="hover: highlighted on the map · click: the map goes to it" style="justify-content:space-between;align-items:center;font-size:12px;padding:2px 4px;border-radius:5px">
-       <span style="color:var(--muted);cursor:pointer">▪ ${aoiStandIds[i]!=null ? 'Stand '+aoiStandIds[i] : 'Patch '+(i+1)}</span>
+       <span style="color:var(--muted);cursor:pointer">▪ ${aoiStandIds[i]!=null ? 'Stand '+aoiStandIds[i] : 'Patch '+(i+1)}${aoiRiparian.has(g) ? ' <span style="color:#00838f" title="a riparian stand: a plan\'s cutting is not scheduled on it">· riparian</span>' : ''}</span>
        <button class="rm" data-patch="${i}" title="remove this ${aoiStandIds[i]!=null ? 'stand' : 'patch'} (highlighted on the map)">×</button></div>`).join('');
+  const nr = aoiParts.filter(g => aoiRiparian.has(g)).length, rw = el('ripWarn');     // said before a run, not only after it (2026-12-21)
+  if(rw){ rw.hidden = nr === 0; rw.textContent = nr === 0 ? '' : (nr === aoiParts.length
+      ? (nr === 1 ? 'This stand is riparian: it will not be scheduled for cutting. A plan runs on it without its harvests.' : `All ${nr} chosen stands are riparian: none will be scheduled for cutting. A plan runs on them without its harvests.`)
+      : `${nr} of the ${aoiParts.length} chosen stands ${nr === 1 ? 'is' : 'are'} riparian and will not be scheduled for cutting; a plan's harvests apply to the other ${aoiParts.length - nr}.`); }
   if(typeof StandsUI !== 'undefined' && StandsUI.refreshPick) StandsUI.refreshPick();     // the stands among the polygons are the stands marked on the stands layer
   el('zoomAoi').disabled = aoiParts.length===0;
   highlightPatch(-1);                                              // the list is new: nothing is under the pointer yet
