@@ -36,7 +36,7 @@ const Messages = (() => {
     [/^(\d+) stand\(s\) have no generative cohorts \(not in the generative map, or bare\); they start empty \(regeneration only\)$/, 'data',
       m => `${plural(m[1], 'stand')} ${s1(m[1], 'has', 'have')} no vegetation in the generated map (not mapped, or bare ground): ${s1(m[1], 'it starts', 'they start')} without trees and only regrow.`],
     [/^harvest prescriptions: the owner class of most of the area's forest on the ownership map \((.+)\) is used for all of it; select stands to give each stand its own class$/, 'method',
-      m => `Harvest as usual (prescriptions): the whole area was given one owner, "${m[1]}", the owner of most of its forest on the ownership map. Choose stands instead of a drawn area to give each stand its own owner.`],
+      m => `Cut as usual (prescriptions): the whole area was given one owner, "${m[1]}", the owner of most of its forest on the ownership map. Choose stands instead of a drawn area to give each stand its own owner.`],
     [/^(\d+) of (\d+) stands include FIA plots without curated cohorts \(mostly pre-2008 visits; (\d+) plot-uses, ([\d.]+) % of the selected area\): their vegetation comes from TreeMap donor plots of the same forest type$/, 'data',
       m => `In ${n(m[1])} of the ${n(m[2])} stands (${pct(m[4])} of the area) some inventory plots had no usable tree records (mostly visits before 2008): their trees were taken from a similar plot of the same forest type.`],
     [/^(\d+) of (\d+) TreeMap plots have no stand table \(the tables are of the plots on the map of Georgia and Florida\); they were not simulated$/, 'problem',
@@ -78,14 +78,14 @@ const Messages = (() => {
     [/^the stand filters min_host_ba, host_species, host_dbh_lo \/ host_dbh_hi and area_pct_of act with HBAD4P only; this engine chose its stands without them$/, 'problem',
       () => 'The plan\'s stand filters by host trees run with HBAD4P only: this engine chose its stands without them. Choose HBAD4P to use them.'],
     [/^harvest prescriptions are experimental: stands are cut at random at the yearly rates of the first rule of their owner class they meet \(rules fitted to FIA remeasurements, (.+?); conv\/DECISIONS\.md C34\)(?:; (\d+) rule\(s\) of this run were edited)?(?:; the fitted rules cut about ([\d.]+) of the volume FIA's records give as cut in Florida and ([\d.]+) in Georgia|; with HBAD4P a planted clearcut shows its trees (\d+) years later, at 1 inch)$/, 'method',
-      m => `Harvest as usual by prescriptions is experimental: each year a stand is cut at random, at the rate of the first rule of its owner class that fits it (rules fitted to remeasured inventory plots, ${m[1]}).` +
+      m => `Cut as usual by prescriptions is experimental: each year a stand is cut at random, at the rate of the first rule of its owner class that fits it (rules fitted to remeasured inventory plots, ${m[1]}).` +
         (m[2] ? ` ${plural(m[2], 'rule')} ${s1(m[2], 'was', 'were')} changed for this run.` : '') +
         (m[3] ? ` The rules as fitted cut about ${Math.round(100 * m[3])} % of the volume the inventory records as cut in Florida, ${Math.round(100 * m[4])} % in Georgia.` : '') +
         (m[5] ? ` With HBAD4P a planted clearcut shows its trees ${m[5]} years later, at 1 inch.` : '')],
     [/^(harvest prescriptions|business-as-usual harvest) with PnET-Succession: this engine has no establishment, so a clearcut stand that is not planted stays empty$/, 'method',
       () => 'With PnET-Succession no new trees come in by themselves: a clearcut stand that is not planted stays empty.'],
     [/^business-as-usual harvest is experimental: stands are cut at random at the rates of a survival model fitted to FIA remeasurements \(([\d,]+) intervals, ([^)]*)\)(.*)$/, 'method',
-      m => { let t = `Harvest as usual is experimental: stands are cut at random, at the rates of a model fitted to ${m[1]} remeasurements of inventory plots (${m[2]}).`, r = m[3];
+      m => { let t = `Cut as usual is experimental: stands are cut at random, at the rates of a model fitted to ${m[1]} remeasurements of inventory plots (${m[2]}).`, r = m[3];
         const lag = /; with HBAD4P a planted clearcut shows its trees (\d+) years later, at 1 inch$/.exec(r); if (lag) r = r.slice(0, lag.index);
         const held = /^; on held-out plots it expects ([\d.?]+) cuttings for each one recorded, on the years after 2017 ([\d.?]+) \(thinnings ([\d.?]+)\): too many$/.exec(r);
         const eight = /^; the model of the eight States, as a stand of this run lies outside Georgia and Florida or the run names it(?:; (.*))?$/.exec(r);
@@ -95,7 +95,7 @@ const Messages = (() => {
         if (lag) t += ` With HBAD4P a planted clearcut shows its trees ${lag[1]} years later, at 1 inch.`;
         return t; }],
     [/^business-as-usual harvest: a stand is cut once a cycle at most, and the model was fitted on intervals of about five years; cycles of (\d+) years cut fewer stands than five-year cycles$/, 'problem',
-      m => `Harvest as usual cuts a stand at most once a period, and its model was fitted on periods of about five years: with periods of ${m[1]} years it cuts fewer stands than it should. Use periods of 5 years.`],
+      m => `Cut as usual cuts a stand at most once a period, and its model was fitted on periods of about five years: with periods of ${m[1]} years it cuts fewer stands than it should. Use periods of 5 years.`],
     [/^HBAD(2|3P): (\d+) plot visit\(s\) have no measured live trees with an estimated age; they start empty \(regeneration only\)$/, 'data',
       m => `${plural(m[2], 'inventory plot')} ${s1(m[2], 'has', 'have')} no measured live tree with an age estimate: ${s1(m[2], 'it starts', 'they start')} without trees and only regrow.`],
     [/^HBAD3P: the forested fraction of the subplots could not be read from (.+) \(SUBP_COND x COND\); stand densities use a = 1 \(no forest-area scaling\) and every subplot recruits$/, 'data',
@@ -120,18 +120,18 @@ const Messages = (() => {
       m => `${n(m[1])} of the ${n(m[2])} inventory plots have no soil map data at their place: the plot's own soil record (or a loam) was used.`],
     // ---- business as usual (scenario_bau.jl) and the prescriptions (scenario_rx.jl) ----
     [/^(business-as-usual harvest|harvest prescriptions): (\d+) of (\d+) units have no inventory record of their stand \(age, origin, forest type(?:, earlier cutting)?\); (.*)$/, 'data',
-      m => `Harvest as usual: ${n(m[2])} of the ${n(m[3])} stands have no inventory record of their stand: their age is the mean age of their trees, their forest type is unknown` +
+      m => `Cut as usual: ${n(m[2])} of the ${n(m[3])} stands have no inventory record of their stand: their age is the mean age of their trees, their forest type is unknown` +
         (/count as not planted/.test(m[4]) ? ', and they count as not planted (the most-cut rules, for plantations, do not reach them).' : '.')],
     [/^business-as-usual harvest: (\d+) of (\d+) stands have an owner on the map that the survival model does not know \(no owner data, tribal\); they are cut at the model's rates without an owner's effect/, 'data',
-      m => `Harvest as usual: ${n(m[1])} of the ${n(m[2])} stands have an owner the model does not know (no owner data, or tribal land): they are cut at the model's general rates.`],
+      m => `Cut as usual: ${n(m[1])} of the ${n(m[2])} stands have an owner the model does not know (no owner data, or tribal land): they are cut at the model's general rates.`],
     [/^(business-as-usual harvest|harvest prescriptions): the origin \(planted or not\) of (\d+) of (\d+) stands is drawn at the start of every run from the chance their source gives \(a map stand's chance of being planted\)$/, 'method',
-      m => `Harvest as usual: whether a stand was planted is not known for ${n(m[2])} of the ${n(m[3])} stands; each run draws it from the stand map's chance of being planted.`],
+      m => `Cut as usual: whether a stand was planted is not known for ${n(m[2])} of the ${n(m[3])} stands; each run draws it from the stand map's chance of being planted.`],
     [/^harvest prescriptions: (\d+) of (\d+) units have no level IV ecoregion on record; the rules' factor by ecoregion is 1 for them$/, 'data',
-      m => `Harvest as usual: ${n(m[1])} of the ${n(m[2])} stands have no known ecoregion: the rules' adjustment by ecoregion was left out for them.`],
+      m => `Cut as usual: ${n(m[1])} of the ${n(m[2])} stands have no known ecoregion: the rules' adjustment by ecoregion was left out for them.`],
     [/^harvest prescriptions: (\d+) of (\d+) units have no owner class the rules know \(no owner data, tribal land\); (they take the rules of the class '(.+)' \(every owner together\)|they are not cut .*)$/, 'data',
-      m => `Harvest as usual: ${n(m[1])} of the ${n(m[2])} stands have no owner the rules know (no owner data, or tribal land): ` + (m[4] ? 'they take the rules made for all owners together.' : 'they are not cut (the rules have no class for them).')],
+      m => `Cut as usual: ${n(m[1])} of the ${n(m[2])} stands have no owner the rules know (no owner data, or tribal land): ` + (m[4] ? 'they take the rules made for all owners together.' : 'they are not cut (the rules have no class for them).')],
     [/^harvest prescriptions: a clearcut was to be planted, but none of the species the rules plant is in this parameter set; left to seed in$/, 'problem',
-      () => 'Harvest as usual: a clearcut was to be planted, but the parameter set holds none of the species the rules plant: it was left to seed in.'],
+      () => 'Cut as usual: a clearcut was to be planted, but the parameter set holds none of the species the rules plant: it was left to seed in.'],
     [/^(\d+) generative stand\(s\) have no L4 ecoregion location; they were not simulated$/, 'problem',
       m => `${plural(m[1], 'stand')} of generated vegetation ${s1(m[1], 'has', 'have')} no known ecoregion and ${s1(m[1], 'was', 'were')} not simulated.`],
     [/^initial vegetation: generative stand cohorts \(TreeMap-independent\)(.*)$/, 'method',

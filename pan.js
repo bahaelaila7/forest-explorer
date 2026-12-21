@@ -213,12 +213,52 @@ const PanUI = (() => {
     } catch (err) { const e = Messages.error(err.message, 'sample'); panMsg('err', 'The sample could not be loaded. ' + e.text, null, e.original); }
   }
 
-  // species suggestions
+  /* The species of the engine in use: the parameter set's (Pan), else the FVS codes. A species field is a dropdown checklist of them
+     (2026-12-21); its value stays the plan's text: "all", or codes with commas between. A code of the plan that this list does not hold is kept,
+     ticked and marked, so that changing the engine loses nothing. */
+  function speciesList() { const p = isPan() ? curParams() : null; return ((p && p.species && p.species.length) ? p.species : PAN.fvsSpl) || []; }
+  const spCodes = v => String(v == null ? '' : v).split(',').map(s => s.trim()).filter(Boolean);
+  const spAll = v => { const c = spCodes(v); return !c.length || (c.length === 1 && c[0].toLowerCase() === 'all'); };
+  function spText(v, all) { const c = spCodes(v); return all && spAll(v) ? 'all species' : !c.length ? 'choose…' : c.length <= 3 ? c.join(', ') : c.length + ' species'; }
+  /* attrs: the field's own attributes (data-i and data-h or data-f); all: "all species" is a choice (which trees are cut), not where trees are planted */
+  function speciesPick(value, attrs, label, all) {
+    const list = speciesList(), chosen = all && spAll(value) ? [] : spCodes(value), extra = chosen.filter(c => !list.includes(c));
+    const item = (c, on, note = '') => `<label class="spdd-i"><input type="checkbox" value="${esc(c)}"${on ? ' checked' : ''}>${esc(c)}${note}</label>`;
+    return `<details class="spdd" ${attrs} data-v="${esc(all && spAll(value) ? 'all' : chosen.join(','))}" data-all="${all ? 1 : 0}"><summary aria-label="${label}" title="${label}">${esc(spText(value, all))}</summary>
+      <div class="spdd-list">${all ? `<label class="spdd-i spdd-all"><input type="checkbox" data-spall${spAll(value) ? ' checked' : ''}>all species</label>` : ''}${list.map(c => item(c, chosen.includes(c))).join('')}${extra.map(c => item(c, true, ' <span class="dim">(not in this list)</span>')).join('')}</div></details>`;
+  }
+  /* the checklists of `host`: a tick sets the field's value (data-v) and its text, then the change goes on to the field's own handler */
+  function bindSpeciesPicks(host) {
+    host.querySelectorAll('details.spdd').forEach(d => {
+      const list = d.querySelector('.spdd-list'), all = d.dataset.all === '1', boxes = () => [...list.querySelectorAll('input[value]')], every = list.querySelector('[data-spall]');
+      list.addEventListener('change', e => {
+        if (e.target === every) { if (every.checked) boxes().forEach(b => { b.checked = false; }); }
+        const on = boxes().filter(b => b.checked).map(b => b.value);
+        if (all) every.checked = on.length === 0;
+        d.dataset.v = on.length ? on.join(',') : (all ? 'all' : ''); d.querySelector('summary').textContent = spText(d.dataset.v, all);
+      });
+      d.querySelector('summary').addEventListener('click', e => {      // the list is placed before it shows (shown first, it stood under the field for a moment, past the window's edge)
+        e.preventDefault(); const open = !d.open; document.querySelectorAll('details.spdd[open]').forEach(o => { o.open = false; });
+        if (open) { placePick(d); d.open = true; }
+      });
+    });
+  }
+  /* the list of an open checklist, where there is room: under its field, else over it; false where the field is out of sight */
+  function placePick(d) {
+    const list = d.querySelector('.spdd-list'), r = d.querySelector('summary').getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight || r.width === 0) return false;
+    const below = innerHeight - r.bottom - 8, above = r.top - 8, up = below < 170 && above > below;
+    list.style.maxHeight = Math.max(90, Math.min(300, up ? above : below)) + 'px'; list.style.left = Math.max(4, Math.min(r.left, innerWidth - 240)) + 'px';
+    if (up) { list.style.top = 'auto'; list.style.bottom = (innerHeight - r.top + 2) + 'px'; } else { list.style.bottom = 'auto'; list.style.top = (r.bottom + 2) + 'px'; }
+    return true;
+  }
+  const shutPicks = e => document.querySelectorAll('details.spdd[open]').forEach(d => { if (!e || !d.contains(e.target)) d.open = false; });
+  document.addEventListener('click', shutPicks); document.addEventListener('keydown', e => { if (e.key === 'Escape') shutPicks(); });
+  /* the panel behind is scrolled: the list follows its field, and closes when the field is out of sight */
+  document.addEventListener('scroll', e => { if (e.target instanceof Element && e.target.closest('.spdd-list')) return; document.querySelectorAll('details.spdd[open]').forEach(d => { if (!placePick(d)) d.open = false; }); }, true);
+  window.addEventListener('resize', () => shutPicks());
   function refreshSpecies() {
-    const dl = el('splist'); if (!dl) return;
-    const p = isPan() ? curParams() : null;
-    const list = (p && p.species && p.species.length) ? p.species : PAN.fvsSpl;
-    dl.innerHTML = list.map(s => `<option value="${esc(s)}">`).join('');
+    const dl = el('splist'); if (dl) dl.innerHTML = speciesList().map(s => `<option value="${esc(s)}">`).join('');
+    if (document.querySelector('details.spdd') && typeof renderActions === 'function') renderActions();      // the checklists hold the species of the engine in use
   }
 
   /* ---------------- scenario <-> UI state ---------------- */
@@ -306,7 +346,7 @@ const PanUI = (() => {
     if (!num(s.age_hi) || s.age_hi < (s.age_lo || 0)) add('selection.age_hi', 'the most age must be at least the least');
     if (!num(s.dbh_lo) || s.dbh_lo < 0) add('selection.dbh_lo', 'the least diameter must be 0 or more');
     if (!num(s.dbh_hi) || s.dbh_hi < (s.dbh_lo || 0)) add('selection.dbh_hi', 'the most diameter must be at least the least');
-    if (!String(s.species || '').trim()) add('selection.species', 'species: “all”, or codes with commas between');
+    if (!String(s.species || '').trim()) add('selection.species', 'choose the species to cut, or all species');
     if (r.type !== 'clearcut') {
       if (!num(r.value) || r.value < 0) add('removal.value', 'the amount must be 0 or more');
       else if (r.type === 'percent_biomass' && r.value > 100) add('removal.value', 'a share is 0–100 %');
@@ -326,7 +366,7 @@ const PanUI = (() => {
   function preflightAt(p) {
     const e = engineById(PAN.engine);
     if (!e || !e.enabled) return { text: 'This engine is not available on this server: choose another.', i: -1, path: '' };
-    if (p.actions.filter(a => a.kind === 'bau_harvest' || a.kind === 'rx_harvest').length > 1) return { text: 'A plan holds one Harvest as usual (the survival model or the prescriptions): remove one.', i: -1, path: '' };
+    if (p.actions.filter(a => a.kind === 'bau_harvest' || a.kind === 'rx_harvest').length > 1) return { text: 'A plan holds one Cut as usual (the survival model or the prescriptions): remove one.', i: -1, path: '' };
     if (!(p.cycles >= 1 && p.period >= 1)) return { text: 'The periods and the years of a period must be 1 or more.', i: -1, path: '' };
     for (let i = 0; i < p.actions.length; i++) {
       const a = p.actions[i], at = t => ({ text: `Action ${i + 1} (${Plan.tagOf(a)}): ${t}`, i, path: '' });
@@ -431,7 +471,7 @@ const PanUI = (() => {
       const val = (type === 'n' && !num(v)) ? '' : esc(v);
       return `data-i="${i}" data-h="${path}" data-t="${type}" value="${val}" ${extra}`;
     };
-    const sp = (path, label) => `<input list="splist" class="wide" ${F(path, 's')} aria-label="${label}" title="${label}: “all”, or codes with commas between">`;
+    const sp = (path, label) => speciesPick(getPath(a, path), `data-i="${i}" data-h="${path}" data-t="s"`, label, path === 'selection.species');
     const n = (path, label, extra = '') => `<input type="number" class="num" ${F(path, 'n', extra)} aria-label="${label}" title="${label}">`;
     const sel = (path, items, label, dis) => `<select data-i="${i}" data-h="${path}" data-t="s" aria-label="${label}" title="${label}"${dis ? ' disabled' : ''}>${_opt(items, getPath(a, path))}</select>`;
     const tx = (path, label, w) => `<input ${F(path, 's')} style="width:${w}px" aria-label="${label}" title="${label}">`;
@@ -485,6 +525,7 @@ const PanUI = (() => {
 
   // called by renderActions after the rows are in the DOM
   function bindActions(host) {
+    bindSpeciesPicks(host);
     host.querySelectorAll('[data-h]').forEach(inp => {
       const handler = e => {
         const i = +inp.dataset.i, path = inp.dataset.h, t = inp.dataset.t, a = plan.actions[i];
@@ -492,7 +533,7 @@ const PanUI = (() => {
           a.plant_after = inp.checked ? { species: (curParams() && curParams().species && curParams().species[0]) || 'PITA', tpa: 600, survival: 80 } : null;
           renderActions(); return;
         }
-        let v = t === 'n' ? (inp.value === '' ? NaN : +inp.value) : inp.value;
+        let v = t === 'n' ? (inp.value === '' ? NaN : +inp.value) : inp.tagName === 'DETAILS' ? inp.dataset.v : inp.value;      // (a species checklist holds its value in data-v)
         if (path === 'selection.species' || path === 'plant_after.species') v = String(v).replace(/\s+/g, '');
         setPath(a, path, v);
         if (path === 'stands.rank' && v === 'budget' && !a.stands.budget) a.stands.budget = { target_expr: '1000', priority_expr: 'BBA', credit_expr: 'BBA' };
@@ -549,6 +590,6 @@ const PanUI = (() => {
 
   return { init, setEngine, engineDetail, isPan, plugin, engineLabel, esc, clone, snapshot, restore, chipTag, scenMeta, approx, refreshLabels, bauProblem,
            simBody, recoverFromError, preflight, harvestSummary, harvestRow, bauSummary, bauRow, bauHTML, bindActions, showWarnings, statusWithWarnings,
-           postYaml, loadSamples, fillSampleSelects, refreshSpecies, isPanId, engineById, curParams, accept, newHarvest, harvestProblems,
+           postYaml, loadSamples, fillSampleSelects, refreshSpecies, speciesPick, isPanId, engineById, curParams, accept, newHarvest, harvestProblems,
            renderPanBar, markEngine, shortLabel, preflightAt, setFvsSpecies: l => { PAN.fvsSpl = l; refreshSpecies(); } };
 })();

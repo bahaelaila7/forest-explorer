@@ -1,6 +1,6 @@
 'use strict';
 /* ONE plan for every engine (docs/USABILITY.md B): the page builds one cutting action, kind `harvest` (the schema the Pan engines read), beside `plant`
-   and Harvest as usual (`bau_harvest` / `rx_harvest`, unchanged). What an engine can run is the table CAN below; Plan.forEngine gives the plan of a
+   and Cut as usual (`bau_harvest` / `rx_harvest`, unchanged). What an engine can run is the table CAN below; Plan.forEngine gives the plan of a
    request and, in plain words, what the chosen engine cannot do of it. No DOM here: node reads this file too (test/ui_plan.js).
    What the table says is what the code does (read 2026-12-21):
    - FVSjl (src/FiaSim.jl plan_keywords, Server.jl _parse_plan / _strip_harvest / _ppe_setup): only `thin` and `plant` reach it; a thin fires at
@@ -9,7 +9,7 @@
      src/engine/cuts.jl _thindbh!: "in proportion"), residual basal area or trees per acre. A residual SDI goes as THINSDI with its fields one place
      off (species <- the lower diameter, the diameter range <- 999..999), which FVS ignores as a bad range: so FVSjl is said here not to leave an SDI.
      No age, no share of biomass, no ranking of stands, no share of the area: every plot is cut, or those the PPE budget picks (`mode: 'ppe'`, one
-     budget a plan: the first). No Harvest as usual.
+     budget a plan: the first). No Cut as usual.
    - The Pan engines (landis_fe src/scenario.jl _plan_events, _select_stands, _apply_removal!): `harvest` with every removal (clearcut, residual BA /
      TPA / SDI, a share of the biomass), from below / above / in proportion, species / age / diameter filters, stands all / by biomass / oldest /
      random with a share of the area, repeats, planting after, a cut at cycle 0; a `thin` they turn into the same harvest. No PPE budget. */
@@ -64,7 +64,7 @@ const Plan = (() => {
     return { ...p, name: p.name || 'plan', cycles: +p.cycles || 10, period: +p.period || 10, actions: (Array.isArray(p.actions) ? p.actions : []).map(a => fromAction(clone(a))), format: 2 };      // (a file without `format` is of before 0.2.0)
   }
   const isCut = a => a && a.kind === 'harvest';
-  const tagOf = a => isCut(a) ? ((a.removal || {}).type === 'clearcut' ? 'Clearcut' : 'Cut') : a.kind === 'plant' ? 'Plant' : 'Harvest as usual';
+  const tagOf = a => isCut(a) ? ((a.removal || {}).type === 'clearcut' ? 'Clearcut' : 'Cut') : a.kind === 'plant' ? 'Plant' : 'Cut as usual';
 
   /* ---- what an engine cannot do of a plan, in plain words: [{ i, path, text }] (path: the field to change; '' the whole action) ---- */
   function problemsFor(plan, engineId) {
@@ -72,7 +72,7 @@ const Plan = (() => {
     let budgets = 0;
     (plan.actions || []).forEach((a0, i) => {
       const a = fromAction(a0);
-      if ((a.kind === 'bau_harvest' || a.kind === 'rx_harvest') && !c.bau) add(i, '', 'FVSjl cannot run Harvest as usual: it needs a Pan engine. Remove the action, or choose another engine.');
+      if ((a.kind === 'bau_harvest' || a.kind === 'rx_harvest') && !c.bau) add(i, '', 'FVSjl cannot run Cut as usual: it needs a Pan engine. Remove the action, or choose another engine.');
       if (!isCut(a)) return;
       const s = a.selection, r = a.removal, st = a.stands, sp = !allSp(s.species);
       if (st.rank === 'budget') {
@@ -108,7 +108,7 @@ const Plan = (() => {
     const acts = [], cycles = +p.cycles || 10;
     for (const a of p.actions) {
       if (a.kind === 'plant') { acts.push({ kind: 'plant', cycle: a.cycle, species: a.species, tpa: a.tpa, survival: a.survival }); continue; }
-      if (!isCut(a)) continue;                                       // (Harvest as usual: a problem above; nothing of it reaches FVSjl)
+      if (!isCut(a)) continue;                                       // (Cut as usual: a problem above; nothing of it reaches FVSjl)
       const r = a.removal, s = a.selection, budget = a.stands.rank === 'budget';
       const metric = r.type === 'residual_tpa' ? 'TPA' : r.type === 'residual_sdi' ? 'SDI' : 'BA', target = r.type === 'clearcut' ? 0 : +r.value;
       const at = budget || !(a.repeat_every > 0) ? [a.cycle] : (() => { const l = []; for (let c = a.cycle; c <= cycles - 1; c += a.repeat_every) l.push(c); return l; })();
@@ -129,7 +129,7 @@ const Plan = (() => {
   function summary(a, p = {}) {
     a = fromAction(a); const per = +p.period || 10, when = c => c === 0 ? 'now' : `at +${c * per} yr`;
     if (a.kind === 'plant') return `Plant ${a.tpa} trees/ac of ${a.species} ${when(a.cycle)} (${a.survival} % survive)`;
-    if (a.kind === 'bau_harvest' || a.kind === 'rx_harvest') return (typeof PanUI !== 'undefined' && PanUI.bauSummary) ? PanUI.bauSummary(a) : 'Harvest as usual';
+    if (a.kind === 'bau_harvest' || a.kind === 'rx_harvest') return (typeof PanUI !== 'undefined' && PanUI.bauSummary) ? PanUI.bauSummary(a) : 'Cut as usual';
     if (!isCut(a)) return a.kind;
     const r = a.removal, s = a.selection, st = a.stands;
     const what = r.type === 'clearcut' ? 'all trees' : r.type === 'percent_biomass' ? `take ${r.value} % of the biomass, ${DIR[r.direction] || r.direction}`
