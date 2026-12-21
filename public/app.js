@@ -319,12 +319,12 @@ function updateBare(layer = true){                              // layer false: 
   /* Possible forest land (2026-12-21): the converted ground that could be forest land, as a layer of its own, where the source holds the
      explanations. It marks what the sources leave unsettled; it does not mark a tree farm on ground that never read as forest (no layer names that). */
   const poss = rs ? POSSIBLE.filter(k => rs.names[k]) : []; el('possibleRow').hidden = el('possibleHint').hidden = !poss.length; if (!poss.length) el('showPossible').checked = false;
-  if (poss.length) el('possibleHint').innerHTML = `Ground the rule keeps out of forest land while the sources do not settle it: no stand and no vegetation here, and it may be forest land all the same. ${esc(landSrc.name)}: ${Math.round(poss.reduce((t, k) => t + ((rs.hectares || {})[k] || 0), 0)).toLocaleString()} ha.<br>` +
+  if (poss.length) el('possibleHint').innerHTML = `Ground that is not counted as forest land but may be forest. It has no stand and no vegetation here. ${esc(landSrc.name)}: ${Math.round(poss.reduce((t, k) => t + ((rs.hectares || {})[k] || 0), 0)).toLocaleString()} ha.<br>` +
     poss.map(k => `<span title="${esc((rs.why || {})[k] || '')}"><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${REASON_COLORS[k]}"></i> ${esc(POSSIBLE_NAMES[k] || rs.names[k])} · ${Math.round((rs.hectares || {})[k] || 0).toLocaleString()} ha</span>`).join('<br>') +
-    '<br>Not marked: a tree farm or an orchard planted on ground that never read as forest. No layer here names it.';
+    '<br>Not shown: tree farms and orchards planted on open ground.';
   if (layer) { setBareVisible(el('showBare').checked, landSrc.id); setConvVisible(el('showConv').checked, landSrc.id); setPossibleVisible(el('showPossible').checked && poss.length > 0, landSrc.id); }
 }
-const POSSIBLE = ['9', '10', '4'], POSSIBLE_NAMES = {9: 'recent forest loss, no regrowth yet: potential forest', 10: 'cleared long ago, no trees since', 4: 'farm type, trees standing (orchard, tree farm, trees in pasture)'};    // as the server's POSSIBLE_REASONS
+const POSSIBLE = ['9', '10', '4'], POSSIBLE_NAMES = {9: 'cleared recently, not regrown yet', 10: 'cleared long ago, no trees since', 4: 'trees on farm land (orchard, tree farm, trees in pasture)'};    // as the server's POSSIBLE_REASONS
 const REASON_COLORS = {1:'#4d4d4d', 2:'#f48fb1', 3:'#c2185b', 4:'#dce775', 5:'#fdd835', 6:'#8d6e63', 7:'#bdbdbd', 8:'#7e57c2', 9:'#00bcd4', 10:'#ff7043'};    // as the server's REASON_RGBA
 const offerAttrs = info => { [...el('attr').options].forEach(o => { o.disabled = !!info.attrs && !info.attrs.includes(o.value); }); };   // a statistics source holds some attributes only
 function setDataSource(id, quiet){                               // quiet: the start (C5), the map's view kept
@@ -427,7 +427,7 @@ function updateMapLegend(){
   if (attrVisible() && map.getLayer('treemap') && attrs[curAttr]) { const a = attrs[curAttr]; parts.push(ramp(`${a.label}${a.units ? ' (' + a.units + ')' : ''} · ${sourceInfo().name || ''}`, CMAP_CSS[a.cmap] || CMAP_CSS.viridis, fmt(a.lo), fmt(a.hi))); }
   if (map.getLayer('bareland')) parts.push(`<div class="lg-s"><span class="stkey"><i style="background:${el('bareKey').style.background}"></i>bare forest land (cleared, not converted)</span></div>`);
   if (map.getLayer('convland')) parts.push(`<div class="lg-s"><span class="stkey"><i style="background:${el('convKey').style.background}"></i>converted ground (not forest land)</span></div>`);
-  if (map.getLayer('possibleland')) parts.push(`<div class="lg-s"><div class="lg-h">Possible forest land: kept out by the rule, not settled by the sources</div>${POSSIBLE.map(k => `<span class="stkey"><i style="background:${REASON_COLORS[k]}"></i>${esc(POSSIBLE_NAMES[k])}</span>`).join(' ')}</div>`);
+  if (map.getLayer('possibleland')) parts.push(`<div class="lg-s"><div class="lg-h">Possible forest land</div>${POSSIBLE.map(k => `<span class="stkey"><i style="background:${REASON_COLORS[k]}"></i>${esc(POSSIBLE_NAMES[k])}</span>`).join(' ')}</div>`);
   if (map.getLayer('landchange')) parts.push(`<div class="lg-s"><span class="stkey"><i style="background:#00e676"></i>would become forest land</span> <span class="stkey"><i style="background:#ff1744"></i>would leave it</span></div>`);
   const sim = lastSim && el('showSim').checked && (map.getLayer('simlayer') || map.getLayer('simstands-fill'));
   if (sim) parts.push(ramp(`Run result: ${(el('simMapMetric').selectedOptions[0] || {}).textContent || ''} · ${el('simTime').textContent}`, el('simLegbar').style.background, el('simLegLo').textContent, el('simLegHi').textContent));

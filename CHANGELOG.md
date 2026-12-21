@@ -5,7 +5,8 @@ bundle of the version before is no longer read. MINOR: something new. PATCH: a f
 
 ## 0.2.5 (2026-12-21)
 
-- The layer added in 0.2.4 is named "Possible forest land" (it was "On the fence"), in the panel, the map legend and the ground readout.
+- The layer added in 0.2.4 is named "Possible forest land" (it was "On the fence"), in the panel, the map legend and the ground readout,
+  and its texts are in plain words: cleared recently, not regrown yet; cleared long ago, no trees since; trees on farm land.
 
 ## 0.2.4 (2026-12-21)
 
