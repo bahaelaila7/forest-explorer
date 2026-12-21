@@ -3,6 +3,11 @@
 The Explorer's version is in `public/version.json` (and `Project.toml`, kept the same by `test/version.js`). MAJOR: a saved plan, a report or a
 bundle of the version before is no longer read. MINOR: something new. PATCH: a fix. The engines and the data have versions of their own.
 
+## 0.2.2 (2026-12-21)
+
+- More backgrounds: Esri as published in December 2021 and December 2025, and a Sentinel-2 mosaic of every year from 2018 to 2025 (10 m, taken in
+  that year: step through them to see a clearing and what grew after it). The picker groups them and says which year is which kind of year.
+
 ## 0.2.1 (2026-12-21)
 
 - A fix: the ground at a point (map tools, pins, "no stand here") read "outside the map's ground" everywhere outside Baker County unless a

@@ -255,10 +255,23 @@
       <label class="field" for="basemap">Background (also on the map, top right)</label>
       <select id="basemap">
         <option value="satellite">Satellite (Esri, newest)</option>
-        <option value="s2_2022">Satellite 2022 (Sentinel-2, 10 m)</option>
-        <option value="wayback2022">Satellite (Esri as of Dec 2022)</option>
-        <option value="wayback2023">Satellite (Esri as of Dec 2023)</option>
-        <option value="wayback2024">Satellite (Esri as of Dec 2024)</option>
+        <optgroup label="Esri, sharp: as published then (the picture may be years older)">
+          <option value="wayback2021">Esri as of Dec 2021</option>
+          <option value="wayback2022">Esri as of Dec 2022</option>
+          <option value="wayback2023">Esri as of Dec 2023</option>
+          <option value="wayback2024">Esri as of Dec 2024</option>
+          <option value="wayback2025">Esri as of Dec 2025</option>
+        </optgroup>
+        <optgroup label="Sentinel-2, 10 m: taken in that year">
+          <option value="s2_2018">Sentinel-2 of 2018</option>
+          <option value="s2_2019">Sentinel-2 of 2019</option>
+          <option value="s2_2020">Sentinel-2 of 2020</option>
+          <option value="s2_2021">Sentinel-2 of 2021</option>
+          <option value="s2_2022">Sentinel-2 of 2022</option>
+          <option value="s2_2023">Sentinel-2 of 2023</option>
+          <option value="s2_2024">Sentinel-2 of 2024</option>
+          <option value="s2_2025">Sentinel-2 of 2025</option>
+        </optgroup>
         <option value="topo">Topographic (USGS)</option>
         <option value="terrain">Shaded relief (Esri)</option>
         <option value="osm">Streets (OSM)</option>

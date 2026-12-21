@@ -13,12 +13,14 @@ const BASEMAPS = {
   // Esri's archive of World Imagery (Wayback): the mosaic as it was published on a day, by release number. A release holds the pictures Esri had then:
   // at one place the picture may be years older than the release (in the Georgia Piedmont the 2022 release still shows 2016 to 2020, the 2023 and
   // 2024 releases show 2023). Releases: https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json
-  ...Object.fromEntries([['2022', 45134, '14 Dec 2022'], ['2023', 56102, '7 Dec 2023'], ['2024', 16453, '12 Dec 2024']].map(([y, release, day]) => ['wayback' + y, {
+  ...Object.fromEntries([['2021', 26120, '21 Dec 2021'], ['2022', 45134, '14 Dec 2022'], ['2023', 56102, '7 Dec 2023'], ['2024', 16453, '12 Dec 2024'], ['2025', 13192, '18 Dec 2025']].map(([y, release, day]) => ['wayback' + y, {
     tiles: [`https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/${release}/{z}/{y}/{x}`],
     maxzoom: 19, attribution: `Esri World Imagery as published ${day} (Wayback) · USFS TreeMap 2022` }])),
-  // the one background of a known year: a cloud-free mosaic of the year's Sentinel-2 pictures, 10 m (EOX; licence CC BY-NC-SA 4.0: not for commercial use)
-  s2_2022:   { tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2022_3857/default/g/{z}/{y}/{x}.jpg'],
-               maxzoom: 14, attribution: 'Sentinel-2 cloudless 2022 by EOX (s2maps.eu), contains modified Copernicus Sentinel data 2022 · USFS TreeMap 2022' },
+  // the backgrounds of a known year: a cloud-free mosaic of the year's Sentinel-2 pictures, 10 m (EOX; licence CC BY-NC-SA 4.0: not for commercial use).
+  // One a year from 2018: a clearing and what grew after it are seen by stepping through the years (for example at pins in Alachua, 2026-12-21).
+  ...Object.fromEntries([2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025].map(y => ['s2_' + y, {
+    tiles: [`https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-${y}_3857/default/g/{z}/{y}/{x}.jpg`],
+    maxzoom: 14, attribution: `Sentinel-2 cloudless ${y} by EOX (s2maps.eu), contains modified Copernicus Sentinel data ${y} · USFS TreeMap 2022` }])),
   topo:      { tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer/tile/{z}/{y}/{x}'],
                maxzoom: 16, attribution: 'USGS The National Map · USFS TreeMap 2022' },
   terrain:   { tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}'],
@@ -328,7 +330,7 @@ async function showHealth(){
    ONE legend of what is coloured now: the source's attribute, the stands' colouring with the riparian outline, a run's result, the land layers. */
 function mapControls(){
   const bg = document.createElement('div'); bg.className = 'maplibregl-ctrl mapctl';
-  bg.innerHTML = `<select id="mapBg" aria-label="Background of the map" title="Background of the map">${[...el('basemap').options].map(o => `<option value="${o.value}">${o.textContent}</option>`).join('')}</select>`;
+  bg.innerHTML = `<select id="mapBg" aria-label="Background of the map" title="Background of the map">${el('basemap').innerHTML}</select>`;
   map.addControl({ onAdd: () => bg, onRemove: () => bg.remove() }, 'top-right');
   el('mapBg').value = curBasemap;
   el('mapBg').onchange = e => { el('basemap').value = e.target.value; el('basemap').dispatchEvent(new Event('change')); };
