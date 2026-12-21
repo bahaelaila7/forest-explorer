@@ -3,6 +3,13 @@
 The Explorer's version is in `public/version.json` (and `Project.toml`, kept the same by `test/version.js`). MAJOR: a saved plan, a report or a
 bundle of the version before is no longer read. MINOR: something new. PATCH: a fix. The engines and the data have versions of their own.
 
+## 0.5.0 (2026-12-21)
+
+- The browser's own AI agent can use the page's commands, where the browser offers them to agents (Chrome, for now behind
+  `chrome://flags/#enable-webmcp-testing`; `public/webmcp.js`, `docs/COMMANDS.md`). Elsewhere nothing changes.
+- The first time an agent does something on the page, a bar says so, and that what the area, the plan and the results say goes to whoever
+  runs that agent. OK leaves a small mark; Stop refuses the agent until Allow again. It lasts while the browser is open.
+
 ## 0.4.0 (2026-12-21)
 
 - The downloaded report is redesigned: what happened first, the detail after.

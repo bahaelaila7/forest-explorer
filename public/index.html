@@ -130,6 +130,17 @@
   #runPill.err{border-color:#f87171} #runPill.err .rfg{stroke:#f87171} #runPill.done .rfg{stroke:var(--accent2)}
   #pillX{background:none;border:none;color:var(--ink);font-size:18px;cursor:pointer;line-height:1}
   @media(max-width:760px){#runPill{position:fixed;top:6px}}
+  /* an AI agent uses the page (webmcp.js): a bar across the top in a row of its own (it covers nothing), after OK a small mark in a thin row */
+  #agentNote{grid-column:1 / -1;grid-row:1;font-size:13px;line-height:1.45} #agentNote[hidden],#agentFull[hidden],#agentMark[hidden]{display:none}
+  #app.agent{grid-template-rows:auto 1fr auto} #app.agent>aside,#app.agent>main{grid-row:2} #app.agent>#planpanel{grid-row:3}
+  @media(max-width:760px){#app.agent{grid-template-rows:auto auto 1fr auto} #app.agent>aside{grid-row:2} #app.agent>main{grid-row:3} #app.agent>#planpanel{grid-row:4}}
+  #agentNote.full{background:#2b2109;border-bottom:2px solid var(--warn);padding:10px 18px}
+  #agentFull{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap} #agentFull .atext{flex:1;min-width:240px} #agentFull b{color:var(--warn)}
+  #agentNote.mark{background:var(--panel);border-bottom:1px solid var(--line);padding:3px 18px;font-size:12px}
+  #agentMark{display:flex;align-items:center;gap:6px;color:var(--warn)} #agentNote.stopped #agentMark{color:var(--muted)}
+  #agentMark .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+  #agentToggle{background:none;border:none;color:var(--accent);font:inherit;text-decoration:underline;cursor:pointer;padding:2px 4px;border-radius:4px}
+  .srsay{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   /* the run line: Run, and what a run will do or why it cannot start, kept in view at the top of the plan */
   .runbar{position:sticky;top:-12px;z-index:3;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--panel);margin:-12px -16px 10px;padding:10px 16px;border-bottom:1px solid var(--line)}
   .runline{font-size:12px;color:var(--muted);flex:1;min-width:200px} .runline.bad{color:var(--warn)} .runline button{margin-left:6px}
@@ -163,6 +174,11 @@
 </head>
 <body>
 <div id="app">
+  <div id="agentNote" hidden role="region" aria-label="AI agent">
+    <div id="agentFull"><span class="atext"><b>An AI agent is using this page.</b> What the area, the plan and the results say goes to whoever runs that agent.</span>
+      <button type="button" class="mini go" id="agentOk">OK</button><button type="button" class="mini" id="agentStop">Stop the agent</button></div>
+    <div id="agentMark" hidden><span class="dot" aria-hidden="true"></span><span id="agentMarkText">Agent in use</span><span aria-hidden="true">·</span><button type="button" id="agentToggle">Stop</button></div>
+  </div>
   <aside>
     <header>
       <h1>🌲 Forest Growth Explorer</h1>
@@ -558,6 +574,7 @@
   </div>
 </div>
 
+<div id="agentSay" class="srsay" role="status" aria-live="polite"></div>
 <script>if(/[?&]mock=1\b/.test(location.search)) document.write('<script src="mock_pan.js"><\/script>');</script>
 <script src="charts.js"></script>
 <script src="rx.js"></script>
@@ -575,5 +592,6 @@
 <script src="report.js"></script>
 <script src="app.js"></script>
 <script src="commands.js"></script>
+<script src="webmcp.js"></script>
 </body>
 </html>

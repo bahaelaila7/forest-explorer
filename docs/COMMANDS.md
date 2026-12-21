@@ -3,8 +3,8 @@
 What the Explorer does, as a list of named commands with typed inputs, for a program that drives the page for a person (an AI agent in or beside
 the browser). The list is in `public/commands.js`; this file says what it is for and what it holds. Its test is `test/ui_commands.py`.
 
-Only the list is built. How an agent reaches it (the browser's page-tools interface, a helper on the person's machine, a chat panel in the page)
-is open: see "Reaching the commands" below.
+The list is offered to the browser's own agent where the browser has the interface for it (`public/webmcp.js`, test `test/ui_webmcp.py`):
+see "Reaching the commands" below.
 
 ## Calling
 
@@ -96,12 +96,28 @@ an address the agent works out the coordinates itself and gives them (`lat`, `ln
 
 ## Reaching the commands
 
-Not built. The list is made for three routes, none of which needs a server of ours for the person's own subscription:
+**Built: the browser's agent (WebMCP).** Where the browser has the interface (`document.modelContext`), `public/webmcp.js` registers every
+command as a tool once the page has started: the same name, description and input schema; the commands that only read carry
+`annotations.readOnlyHint`. A call answers what `FECommands.call` answers, `{ ok: true, … }` or `{ ok: false, error }`; a refused command is
+an answer the agent reads, not a thrown error. A call cancelled before it starts does nothing. Where the browser has no such interface,
+nothing happens. `FEAgent` says what is going on: `{ supported, registered, stopped, calls }`.
 
-- the browser's page-tools interface (WebMCP): the page declares the list and the browser's agent calls it;
-- a small helper on the person's machine that a desktop app or command-line agent starts, and that talks to the open tab;
-- an agent that runs script in the page (a browser agent) calling `FECommands` directly.
+**The notice.** The first call from an agent in a browser session shows a bar across the top of the page: "An AI agent is using this page.
+What the area, the plan and the results say goes to whoever runs that agent." with **OK** and **Stop the agent**. The call is not held until
+the person answers: the notice informs, it does not ask. After OK a small mark stays ("Agent in use · Stop"). Stop refuses every further call
+from the agent with "The person using this page has stopped agents." until **Allow again**. Kept for the browser session (`sessionStorage`).
+Calls typed in the console (`FECommands.call`) do not show the notice and are not stopped.
 
-A chat panel inside the page is a fourth route; it needs the person's API key, not a subscription.
+**To try it.** In Chrome, turn on `chrome://flags/#enable-webmcp-testing` and relaunch (Chrome's documentation gives no first version for the
+flag; the origin trial starts with Chrome 149). The page must be on a secure address (https, or http://localhost). Chrome's documentation
+names two extensions that call a page's tools: the Model Context Tool Inspector (needs a Gemini API key) and its Example Agentic Chrome
+Extension (a local Node server; Gemini, OpenAI or Anthropic models). It does not name which browser agents use the interface; it says these
+extensions are separate from Gemini in Chrome. Here the test also runs Chromium 156 with the same switch (`--enable-features=WebMCPTesting`).
 
-What the area, the plan and the results say goes to whoever runs the agent. The page should say so where it offers a route.
+**For everyone, later: the origin-trial token.** Without the flag, a page offers its tools only with a token of Chrome's WebMCP origin trial,
+issued for the published address. It goes in the head of `public/index.html`: `<meta http-equiv="origin-trial" content="…">`. There is none
+yet.
+
+**Not built.** A small helper on the person's machine that a desktop app or command-line agent starts and that talks to the open tab. An
+agent that runs script in the page (a browser agent) can call `FECommands` directly already. A chat panel inside the page would need the
+person's API key, not a subscription.
