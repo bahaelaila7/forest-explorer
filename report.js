@@ -482,12 +482,12 @@ const ReportUI = (() => {
       <title>${title}</title><style>${STYLE.replace('.TEXTURES', tx.css)}</style></head><body>${tx.defs}
       <header><h1>${title}</h1>${area ? `<p class="area">${esc(area)}</p>` : ''}
         <p class="when">Made ${esc(now.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }))}, ${esc(now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }))} · ${scenarios.length} scenario${one ? '' : 's'}</p></header>
+      ${playerHTML(players, basemapOk)}
       ${glanceHTML(scenarios)}
       ${notDoneHTML(scenarios)}
       ${plansHTML(scenarios)}
       ${overTimeHTML(scenarios)}
       ${endsHTML(scenarios)}
-      ${playerHTML(players, basemapOk)}
       ${structureHTML(scenarios)}
       ${harvest ? `<section id="harvest"><h2>Harvest scheduling</h2>${harvest}</section>` : ''}
       ${methodsHTML(scenarios)}
