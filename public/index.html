@@ -133,6 +133,8 @@
   /* the run line: Run, and what a run will do or why it cannot start, kept in view at the top of the plan */
   .runbar{position:sticky;top:-12px;z-index:3;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--panel);margin:-12px -16px 10px;padding:10px 16px;border-bottom:1px solid var(--line)}
   .runline{font-size:12px;color:var(--muted);flex:1;min-width:200px} .runline.bad{color:var(--warn)} .runline button{margin-left:6px}
+  .addact{max-width:150px} .nw{outline:1px dashed var(--warn)} .nwtag{font-size:10px;color:var(--warn);border:1px solid var(--warn);border-radius:8px;padding:0 5px;margin:0 3px;cursor:help;white-space:nowrap}
+  .flash{box-shadow:0 0 0 2px var(--accent)} .dim{color:var(--muted);font-size:11px}
   #status.err{color:#fca5a5}   /* (clicks still pass to the map under it: the original text is in its title and in the console) */
 </style>
 <link rel="stylesheet" href="pan.css">
@@ -402,10 +404,19 @@
         <input class="num" id="pPeriod" type="number" min="1" max="20" value="10" title="years per cycle">
         <span style="color:var(--muted);font-size:11px">yr</span>
         <span class="sp"></span>
-        <button class="mini" id="addThin">+ Thin / harvest</button>
-        <button class="mini" id="addPlant">+ Plant</button>
-        <button class="mini" id="addHarvest" hidden title="Pan engines: harvest prescription (selection, removal, stand ranking, replant)">+ Harvest</button>
-        <button class="mini" id="addBau" hidden title="Pan engines: business as usual. Stands are cut as the forest inventory records it: by the harvest survival model, or by prescriptions (rules by owner class that can be read and changed). Experimental.">+ Business as usual</button>
+        <select class="mini addact" id="addAction" aria-label="Add an action to the plan" title="Add an action to the plan. The three cuts are one action with other starting values: every field can be changed after.">
+          <option value="">+ Add action…</option>
+          <option value="thinning">Thinning (leave 80 ft²/ac of basal area, from below)</option>
+          <option value="clearcut">Clearcut and plant</option>
+          <option value="partial">Partial cut (take 30 % of the biomass)</option>
+          <option value="plant">Plant</option>
+          <option value="bau">Harvest as usual (as the forest inventory records it; experimental)</option>
+        </select>
+        <!-- the buttons of before, kept hidden: the tests press them -->
+        <button class="mini" id="addThin" hidden>+ Thin / harvest</button>
+        <button class="mini" id="addPlant" hidden>+ Plant</button>
+        <button class="mini" id="addHarvest" hidden>+ Harvest</button>
+        <button class="mini" id="addBau" hidden>+ Business as usual</button>
         <button class="mini" id="savePlan">Save plan</button>
         <button class="mini" id="loadPlan">Load plan</button>
         <input type="file" id="planFile" accept=".json,.geojson" hidden>
@@ -413,33 +424,33 @@
       </div>
       <div class="actions" id="actions"></div>
       <div class="hint" id="planHint" style="margin-top:10px">
-        Select an AOI, then add <b>Thin/harvest</b> or <b>Plant</b> actions (or leave empty to grow only)
-        and Run. Actions apply to every plot in the AOI at their scheduled cycle.
+        Choose stands or draw an area, add actions (or none: the stands only grow) and Run. The plan is the same for every engine:
+        what the chosen engine cannot do is marked on the action, with the reason in its tooltip.
       </div>
       <details class="sub" id="landscapeGrp" hidden>
-        <summary>Landscape harvest budget <span class="badge" style="color:var(--accent);border-color:var(--accent)">PPE</span></summary>
+        <summary>Harvest budget across stands <span class="badge" style="color:var(--accent);border-color:var(--accent)">FVSjl</span></summary>
         <div class="abody">
         <div class="hint" style="margin-bottom:8px">
-          A landscape <b>budget</b> as part of the scenario (FVSjl): FVS-PPE picks which plots to cut each cycle, in priority
-          order, to meet a target resource flow across the whole AOI. <b>Preview</b> shows what it would cut; <b>Add as thin action</b>
-          puts the same budget into the plan (a Thin action with &ldquo;PPE budget picks stands&rdquo;), so it runs with the scenario.
+          A <b>budget</b> across the stands (FVSjl, FVS-PPE): each period it cuts the stands of highest priority until a target is met
+          across the whole area. <b>Try</b> shows what it would cut; <b>Add a cut</b> puts a cut into the plan whose stands this budget
+          chooses (in a cut, &ldquo;stands: chosen by a harvest budget&rdquo;).
         </div>
-        <label class="field" for="lsTarget">Target resource flow (per cycle)</label>
+        <label class="field" for="lsTarget">Target to harvest each period</label>
         <input id="lsTarget" value="1000" title="e.g. a basal-area flow target, or an expression">
         <div class="row" style="gap:6px;margin-top:6px">
           <div style="flex:1"><label class="field" for="lsPriority">Priority</label>
-            <select id="lsPriority"><option value="BBA">Basal area (BBA)</option><option value="AGE">Stand age (AGE)</option></select></div>
-          <div style="flex:1"><label class="field" for="lsCredit">Credit toward target</label>
-            <select id="lsCredit" title="what a plot contributes to the target"><option value="SELECTED * BBA">Harvested BA (cut plots only)</option><option value="BBA">Standing BA (whole landscape)</option></select></div>
+            <select id="lsPriority"><option value="BBA">Basal area</option><option value="AGE">Stand age</option></select></div>
+          <div style="flex:1"><label class="field" for="lsCredit">Counts toward the target</label>
+            <select id="lsCredit" title="what a stand counts toward the target"><option value="SELECTED * BBA">Basal area cut (the stands cut only)</option><option value="BBA">Basal area standing (every stand)</option></select></div>
         </div>
         <div class="row" style="gap:6px;margin-top:6px">
           <div style="flex:1"><label class="field" for="lsYear">Start year</label><input class="num" id="lsYear" type="number" value="2020" style="width:100%"></div>
-          <div style="flex:1"><label class="field" for="lsCycles">Cycles</label><input class="num" id="lsCycles" type="number" min="1" max="20" value="3" style="width:100%"></div>
-          <div style="flex:1"><label class="field" for="lsPeriod">Period</label><input class="num" id="lsPeriod" type="number" min="1" max="20" value="10" style="width:100%"></div>
+          <div style="flex:1"><label class="field" for="lsCycles">Periods</label><input class="num" id="lsCycles" type="number" min="1" max="20" value="3" style="width:100%"></div>
+          <div style="flex:1"><label class="field" for="lsPeriod">Years a period</label><input class="num" id="lsPeriod" type="number" min="1" max="20" value="10" style="width:100%"></div>
         </div>
         <div class="row" style="gap:6px;margin-top:8px">
-          <button class="mini go" id="runLandscape" style="flex:1">▶ Preview landscape budget</button>
-          <button class="mini" id="lsAddThin" style="flex:1" title="Add a Thin action scheduled by this budget">＋ Add as thin action</button>
+          <button class="mini go" id="runLandscape" style="flex:1">▶ Try the budget</button>
+          <button class="mini" id="lsAddThin" style="flex:1" title="Add a cut to the plan whose stands this budget chooses">＋ Add a cut</button>
         </div>
         <div id="lsInfo" class="hint" style="margin-top:8px;font-family:var(--mono);font-size:11px"></div>
         <div id="lsResult" style="margin-top:6px"></div>
@@ -488,6 +499,7 @@
 <script src="charts.js"></script>
 <script src="rx.js"></script>
 <script src="messages.js"></script>
+<script src="plan.js"></script>
 <script src="pan.js"></script>
 <script src="climate.js"></script>
 <script src="bundle.js"></script>

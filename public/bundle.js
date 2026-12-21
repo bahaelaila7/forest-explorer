@@ -82,7 +82,7 @@ const BundleUI = (() => {
       const p = s.plan || {};
       made.push({
         name: String(s.name || `Scenario ${made.length + 1}`),
-        plan: { name: p.name || 'plan', cycles: +p.cycles || 10, period: +p.period || 10, actions: Array.isArray(p.actions) ? p.actions : [] },
+        plan: Plan.fromAny(p),                                         // (a bundle of before holds thins: read into the one cutting action)
         result: null, engine: eng,
         params: params || (e && e.plugin ? { id: null, name: 'default', plugin: e.plugin, isDefault: true } : null),
         climate: s.climate || null,

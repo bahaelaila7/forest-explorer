@@ -17,7 +17,7 @@ from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__)); PUBLIC = os.path.join(os.path.dirname(HERE), 'public'); DATA = os.path.join(HERE, 'data', 'stand_tiles')
 BASE = 'http://fe.test'; ok = True; SHOTS = sys.argv[1] if len(sys.argv) > 1 else None
 if SHOTS: os.makedirs(SHOTS, exist_ok=True)
-OUTSIDE = []
+OUTSIDE = []; SIMS = []                                            # the bodies of /api/simulate the page sent (refused here: the mock answers)
 
 
 def check(name, cond, detail=''):
@@ -54,6 +54,7 @@ def serve(route):
         file = os.path.join(DATA, name)
         if name not in ('index.json', 'counties_outline.geojson') or not os.path.isfile(file): return route.fulfill(status=404, body='{}')      # the counties one at a time (no tiles here)
         return route.fulfill(status=200, content_type='application/json', body=open(file, 'rb').read())
+    if path == '/api/simulate': SIMS.append(json.loads(route.request.post_data or '{}'))
     if path.startswith('/api/') or path.startswith('/tiles/') or path.startswith('/landtiles/') or path.startswith('/proto/') or path == '/landat': return route.abort()
     file = os.path.join(PUBLIC, 'index.html' if path in ('', '/') else path.lstrip('/'))
     if not os.path.isfile(file): return route.fulfill(status=404, body='not found')
@@ -114,6 +115,50 @@ with sync_playwright() as p:
     check('A1/A2: an error stays in the pill in plain words, the original in the tooltip, with a ×', 'No forest inventory plots' in pg.inner_text('#pillLine') and 'ErrorException' in pg.get_attribute('#pillLine', 'title') and pg.is_visible('#pillX'), pg.inner_text('#pillLine'))
     pg.click('#pillX'); check('A2: the × closes it', pg.evaluate("document.getElementById('runPill').hidden"))
     pg.evaluate("window.fetch = window.__f; null")
+
+    # ---- B: one "+ Add action" menu, one cutting action for every engine ----
+    pg.evaluate("plan.actions = []; renderActions(); null"); pg.select_option('#engine', 'fvs'); time.sleep(0.5)
+    for k in ('thinning', 'clearcut', 'partial', 'plant', 'bau'): pg.select_option('#addAction', k); time.sleep(0.2)
+    tags = pg.evaluate("[...document.querySelectorAll('#actions .act > .tag, #actions .act .hl > .tag')].map(t => t.textContent)")
+    kinds = pg.evaluate("plan.actions.map(a => a.kind + (a.removal ? ':' + a.removal.type : '') + (a.plant_after ? '+plant' : ''))")
+    check('B1: "+ Add action" gives Thinning, Clearcut and plant, Partial cut (one cutting action), Plant, Harvest as usual', kinds == ['harvest:residual_ba', 'harvest:clearcut+plant', 'harvest:percent_biomass', 'plant', 'bau_harvest'] and tags[:3] == ['Cut', 'Clearcut', 'Cut'], [kinds, tags])
+    check('B1: the menu is back on its first line', pg.evaluate("document.getElementById('addAction').value") == '')
+    marks = pg.evaluate("[...document.querySelectorAll('#actions .nwtag')].map(t => [t.textContent, t.title])")
+    shot(pg, '06_plan_fvsjl_marks')
+    check('B3: with FVSjl the partial cut and Harvest as usual are marked "not with FVSjl", the reason in the tooltip', len(marks) == 2 and all(m[0] == 'not with FVSjl' and m[1] for m in marks), marks)
+    rl = pg.text_content('#runLine')
+    check('B3: the run line names the first problem, Run is off, two ways out', 'Action 3 (Cut)' in rl and 'share of the biomass' in rl and pg.evaluate("document.getElementById('runSim').disabled")
+          and pg.evaluate("[...document.querySelectorAll('#runLine button')].map(b => b.textContent)") == ['change the action', 'use HBAD4P'], rl)
+    pg.click('#runLine button:first-of-type'); time.sleep(0.3)
+    check('B3: "change the action" focuses the field', pg.evaluate("document.activeElement && document.activeElement.dataset.h") == 'removal.type')
+    pg.evaluate("plan.actions.splice(4, 1); renderActions(); null"); time.sleep(0.2)
+    pg.click('#runLine button:nth-of-type(2)'); time.sleep(0.8)
+    check('B3: "use HBAD4P" takes the engine that can run it; nothing is marked then', pg.evaluate("document.getElementById('engine').value") == 'pan-hbad4p' and pg.evaluate("document.querySelectorAll('#actions .nwtag').length") == 0 and not pg.evaluate("document.getElementById('runSim').disabled"))
+    # an FVSjl run: what the server is sent is FVSjl's own plan (thins and plants)
+    pg.select_option('#engine', 'fvs'); time.sleep(0.5)
+    pg.evaluate("plan.actions.splice(2, 1); renderActions(); null"); time.sleep(0.3)
+    SIMS.clear(); pg.click('#runSim'); pg.wait_for_function("document.getElementById('runPill').className === 'done' || document.getElementById('runPill').className === 'err'", timeout=30000)
+    sent = SIMS[-1]['plan']['actions'] if SIMS else None
+    check('B2: an FVSjl run sends thins and plants (the clearcut: a thin to 0 and its planting)', sent and [a['kind'] for a in sent] == ['thin', 'thin', 'plant', 'plant'] and sent[1]['target'] == 0 and sent[0]['target'] == 80, sent)
+    check('B2: the FVSjl run is done, its scenario keeps the one plan', pg.evaluate("document.getElementById('runPill').className") == 'done' and pg.evaluate("scenarios[activeIdx].plan.actions.map(a => a.kind).join()") == 'harvest,harvest,plant', pg.inner_text('#status'))
+    # the budget: a stand choice of the cut, FVSjl only; its own run reachable from the row
+    pg.evaluate("plan.actions = [Plan.cut('thinning')]; renderActions(); null"); time.sleep(0.2)
+    pg.select_option('#actions select[data-h="stands.rank"]', 'budget'); time.sleep(0.3)
+    check('B3: "stands chosen by a harvest budget" shows its three expressions', pg.evaluate("[...document.querySelectorAll('#actions .budget input')].map(i => i.value)") == ['1000', 'BBA', 'BBA'])
+    pg.click('#actions [data-budget]'); time.sleep(0.5)
+    check('B3: "Try the budget…" opens the budget\'s own run with these expressions', pg.evaluate("document.getElementById('landscapeGrp').open && !document.getElementById('landscapeGrp').hidden && document.getElementById('lsTarget').value === '1000'"))
+    shot(pg, '07_budget_row')
+    pg.select_option('#engine', 'pan-pnet'); time.sleep(0.6)
+    rl = pg.text_content('#runLine'); check('B3: the budget with a Pan engine: marked, the run line offers FVSjl', 'harvest budget' in rl and 'use FVSjl' in rl, rl)
+    # plans of before, saved plans
+    old = {"name": "old", "cycles": 4, "period": 5, "actions": [{"kind": "thin", "cycle": 1, "metric": "BA", "target": 0, "direction": "below", "species": "all", "dbh_lo": 0, "dbh_hi": 999, "mode": "ppe", "target_expr": "700", "priority_expr": "AGE", "credit_expr": "BBA"}]}
+    pg.set_input_files('#planFile', files=[{'name': 'old.json', 'mimeType': 'application/json', 'buffer': json.dumps(old).encode()}]); time.sleep(0.6)
+    got = pg.evaluate("[plan.format, plan.actions[0].kind, plan.actions[0].removal.type, plan.actions[0].stands.rank, plan.actions[0].stands.budget.target_expr, document.querySelector('#actions .tag').textContent]")
+    check('B1: a plan of before (a PPE thin to 0) is read as a clearcut whose stands the budget chooses', got == [2, 'harvest', 'clearcut', 'budget', '700', 'Clearcut'], got)
+    with pg.expect_download() as dl: pg.click('#savePlan')
+    saved = json.load(open(dl.value.path()))
+    check('B3: a saved plan is engine-neutral: the one cutting action, format 2', saved.get('format') == 2 and saved['actions'][0]['kind'] == 'harvest' and 'engine' not in saved, saved)
+    pg.select_option('#engine', 'pan-hbad4p'); time.sleep(0.4)
 
     #@@STAGES@@
 

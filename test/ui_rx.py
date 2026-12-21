@@ -54,7 +54,7 @@ with sync_playwright() as p:
     pan = pg.evaluate("[...document.getElementById('engine').options].filter(o => o.value.startsWith('pan-') && !o.disabled).map(o => o.value)")
     check('a Pan engine is offered', len(pan) > 0, pan)
     pg.evaluate("document.getElementById('planDet').open = true"); pg.select_option('#engine', pan[0]); time.sleep(1.5)
-    pg.evaluate("plan.actions = []; renderActions()"); pg.click('#addBau'); time.sleep(0.3)
+    pg.evaluate("plan.actions = []; renderActions(); document.getElementById('addBau').click()"); time.sleep(0.3)      # (the button is hidden since the one "+ Add action" menu, 2026-12-21)
     A = lambda: pg.evaluate('JSON.parse(JSON.stringify(plan.actions[0]))')
     check('the survival model is the first method', A()['kind'] == 'bau_harvest' and pg.evaluate("!!document.querySelector('[data-b=method]')"))
     pg.select_option('[data-b=method]', 'rx_harvest'); time.sleep(0.3)

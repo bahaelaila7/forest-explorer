@@ -131,6 +131,7 @@ async function boot() {
   el('basemap').onchange = e => setBasemap(e.target.value);
   el('addThin').onclick = addThin;
   el('addPlant').onclick = addPlant;
+  el('addAction').onchange = e => { const k = e.target.value; e.target.value = ''; if(k) addAction(k); };
   el('savePlan').onclick = savePlan;
   el('loadPlan').onclick = () => el('planFile').click();
   el('planFile').onchange = loadPlan;
@@ -145,10 +146,9 @@ async function boot() {
   el('compareModal').onclick = e => { if(e.target===el('compareModal')) closeCompare(); };
   document.addEventListener('keydown', e => { if(e.key==='Escape' && el('compareModal').style.display==='flex') closeCompare(); });
   el('runLandscape').onclick = runLandscape;
-  el('lsAddThin').onclick = () => {          // the PPE budget as part of the plan: a thin action scheduled by the budget
-    plan.actions.push({kind:'thin',cycle:1,metric:'BA',target:80,direction:'below',species:'all',dbh_lo:0,dbh_hi:999,mode:'ppe',
-      target_expr:el('lsTarget').value.trim()||'1000',priority_expr:el('lsPriority').value,credit_expr:el('lsCredit').value});
-    renderActions(); setStatus('thin action scheduled by the PPE budget added to the plan');
+  el('lsAddThin').onclick = () => {          // the budget as part of the plan: a cut whose stands the budget chooses
+    const a = Plan.cut('thinning'); a.stands = { rank: 'budget', area_pct: 100, budget: { target_expr: el('lsTarget').value.trim() || '1000', priority_expr: el('lsPriority').value, credit_expr: el('lsCredit').value } };
+    plan.actions.push(a); renderActions(); setStatus('a cut whose stands the harvest budget chooses was added to the plan');
   };
   for (const f of [() => PanUI.init(meta), () => ClimateUI.init(), () => BundleUI.init(), () => FiaUI.init(), () => StandsUI.init(), () => ProtoUI.init(), () => MapTools.init()]) {
     try { f(); } catch (err) { console.error(err); setError('UI init error', err); }
@@ -611,14 +611,7 @@ let scenarios = [];
 let activeIdx = -1;
 let scenSeq = 0;
 const MAX_SCENARIOS = 8;                    // DD9: soft cap (also = SCEN_COLORS length)
-function planSummary(p){
-  if(!p.actions || !p.actions.length) return 'grow-only';
-  return p.actions.map(a => a.kind==='harvest' ? PanUI.harvestSummary(a,p) : (a.kind==='bau_harvest'||a.kind==='rx_harvest') ? PanUI.bauSummary(a) : a.kind==='thin'
-    ? `thin ${a.metric}→${a.target}${a.species&&a.species!=='all'?' '+a.species:''}`
-      + (a.mode==='ppe' ? ` via PPE budget ${a.target_expr||''}/cycle from +${a.cycle*p.period}yr`
-                        : `@+${a.cycle*p.period}yr`)
-    : `plant ${a.species}@+${a.cycle*p.period}yr`).join(', ');
-}
+const planSummary = p => Plan.planSummary(p);      // (plan.js: the one text of an action)
 function clearScenarios(){
   scenarios = []; activeIdx = -1; lastSim = null;
   renderScenarioChips(); clearSimLayer(); drawSimChart(); PanUI.showWarnings(null); PanUI.refreshLabels();
@@ -649,7 +642,7 @@ function activateScenario(i){
   if(i<0||i>=scenarios.length) return;
   activeIdx = i;
   const s = scenarios[i];
-  plan = JSON.parse(JSON.stringify(s.plan));           // load its plan into the builder
+  plan = Plan.fromAny(s.plan);                         // load its plan into the builder (a scenario of before may hold thins)
   el('pCycles').value=plan.cycles; el('pPeriod').value=plan.period; el('scenName').value=s.name;
   PanUI.restore(s);                                    // engine / params / climate of this scenario
   renderActions();
@@ -682,66 +675,54 @@ const _opt = (items, sel) => items.map(it => { const [v,t]=Array.isArray(it)?it:
   return `<option value="${v}"${v===sel?' selected':''}>${t}</option>`; }).join('');
 const _planYear = () => (new Date().getFullYear()) + (plan.period||10);
 
+/* The plan: the same rows for every engine (docs/USABILITY.md B, plan.js). A field the chosen engine cannot honour is marked on the row (PanUI.markEngine)
+   and stays editable; the run line names the first such problem and offers a way out. */
 function renderActions(){
   const host = el('actions'); if(!host) return; host.innerHTML='';
+  plan.actions = plan.actions.map(Plan.fromAction);                     // (a thin of an older plan: the one cutting action)
   if(!plan.actions.length){
-    host.innerHTML = '<div class="act"><span class="tag">grow</span>&nbsp;No intervention — grow the stands only.</div>';
+    host.innerHTML = '<div class="act"><span class="tag">grow</span>&nbsp;No action: the stands only grow.</div>';
     updateRunLine(); return;
   }
   plan.actions.forEach((a,i)=>{
     const d=document.createElement('div'); d.className='act '+a.kind;
-    const cy = a=>`<label>at</label><input type="number" class="num" min="0" max="${plan.cycles-1}" value="${a.cycle}" data-i="${i}" data-f="cycle" title="cycles from now (0 = immediately)"><span style="color:var(--muted);font-size:11px">${a.cycle===0?'now':'+'+a.cycle*plan.period+'yr'}</span>`;
-    if(a.kind==='bau_harvest'||a.kind==='rx_harvest'){
-      d.innerHTML = PanUI.bauRow(a,i);
-      if(!PanUI.isPan()) d.title = 'Business as usual needs a Pan engine';
-    } else if(a.kind==='harvest'){
-      d.innerHTML = PanUI.harvestRow(a,i,plan);
-      if(!PanUI.isPan()) d.title = 'Harvest actions need a Pan engine (FVSjl uses thin/plant)';
-    } else if(a.kind==='thin'){
-      const ppe = a.mode==='ppe' && !PanUI.isPan();
-      d.innerHTML = `<span class="tag thin">Thin</span>${cy(a)}
-        ${PanUI.isPan() ? '' : `<label>where</label><select data-i="${i}" data-f="mode" title="every stand, or let the PPE cross-stand harvest budget pick which stands to cut each cycle to meet a resource flow target">${_opt([['rule','every stand'],['ppe','PPE budget picks stands']],a.mode||'rule')}</select>`}
-        <label>sp</label><input list="splist" value="${a.species||'all'}" data-i="${i}" data-f="species" style="width:80px" title="species to cut: 'all', or one/more FVS alpha codes (comma-separated)">
-        <label>to</label><select data-i="${i}" data-f="metric">${_opt(['BA','TPA','SDI'],a.metric)}</select>
-        <input type="number" class="num" value="${a.target}" data-i="${i}" data-f="target" title="residual (0 = clearcut)">
-        <select data-i="${i}" data-f="direction">${_opt([['below','from below'],['above','from above']],a.direction)}</select>
-        <label>DBH</label><input type="number" class="num" value="${a.dbh_lo}" data-i="${i}" data-f="dbh_lo">–<input type="number" class="num" value="${a.dbh_hi}" data-i="${i}" data-f="dbh_hi">″
-        <button class="rm" data-rm="${i}" title="remove">×</button>
-        ${ppe ? `<div class="ppeRow" style="flex-basis:100%;display:flex;gap:6px;align-items:center;margin-top:4px;padding-left:18px;border-left:2px solid var(--accent2)">
-          <span class="tag" style="background:var(--accent2);color:#06281a">PPE</span>
-          <label title="resource to harvest per cycle across the AOI (Event-Monitor expression)">target</label>
-          <input value="${a.target_expr||'1000'}" data-i="${i}" data-f="target_expr" style="width:90px">
-          <label title="stand priority — the budget cuts the highest-priority stands first">priority</label>
-          <input value="${a.priority_expr||'BBA'}" data-i="${i}" data-f="priority_expr" style="width:80px">
-          <label title="resource credited by cutting a stand">credit</label>
-          <input value="${a.credit_expr||'BBA'}" data-i="${i}" data-f="credit_expr" style="width:80px">
-          <span style="color:var(--muted);font-size:11px">the thin above is applied only to the stands the budget selects, in the cycles it selects them</span>
-        </div>` : ''}`;
-    } else {
+    const cy = a=>`<label>at</label><input type="number" class="num" min="0" max="${plan.cycles-1}" value="${a.cycle}" data-i="${i}" data-f="cycle" title="the period (0 = now)"><span class="dim">${a.cycle===0?'now':'+'+a.cycle*plan.period+' yr'}</span>`;
+    if(a.kind==='bau_harvest'||a.kind==='rx_harvest') d.innerHTML = PanUI.bauRow(a,i);
+    else if(a.kind==='harvest') d.innerHTML = PanUI.harvestRow(a,i,plan);
+    else {
       d.innerHTML = `<span class="tag plant">Plant</span>${cy(a)}
-        <label>sp</label><input list="splist" value="${a.species}" data-i="${i}" data-f="species" style="width:80px" title="species to plant: one/more FVS alpha codes (comma-separated)">
-        <input type="number" class="num" value="${a.tpa}" data-i="${i}" data-f="tpa" title="trees/acre (each species)">tpa
-        <label>surv</label><input type="number" class="num" value="${a.survival}" data-i="${i}" data-f="survival">%
-        <button class="rm" data-rm="${i}" title="remove">×</button>`;
+        <label>species</label><input list="splist" value="${PanUI.esc(a.species)}" data-i="${i}" data-f="species" style="width:80px" title="the species to plant: one code, or several with commas between">
+        <input type="number" class="num" value="${a.tpa}" data-i="${i}" data-f="tpa" title="trees per acre (of each species)">trees/ac
+        <label>survive</label><input type="number" class="num" value="${a.survival}" data-i="${i}" data-f="survival" title="the share of the planted trees that survive">%
+        <button class="rm" data-rm="${i}" title="remove the action">×</button>`;
     }
     host.appendChild(d);
   });
   host.querySelectorAll('[data-f]').forEach(inp => inp.onchange = e => {
     const i=+e.target.dataset.i, f=e.target.dataset.f; let v=e.target.value;
-    if(!['species','metric','direction','mode','target_expr','priority_expr','credit_expr'].includes(f)) v = +v;
+    if(f!=='species') v = +v;
     plan.actions[i][f] = v;
-    if(f==='cycle'||f==='mode') renderActions();   // refresh the "+N yr" label / show-hide the PPE row
+    if(f==='cycle') renderActions(); else { PanUI.markEngine(host); updateRunLine(); }
   });
   host.querySelectorAll('[data-rm]').forEach(b => b.onclick = e => {
     plan.actions.splice(+e.currentTarget.dataset.rm,1); renderActions(); });
   PanUI.bindActions(host); updateRunLine();
 }
-function addThin(){ plan.actions.push({kind:'thin',cycle:1,metric:'BA',target:80,direction:'below',species:'all',dbh_lo:0,dbh_hi:999,mode:'rule',target_expr:'1000',priority_expr:'BBA',credit_expr:'BBA'}); renderActions(); }
-function addPlant(){ plan.actions.push({kind:'plant',cycle:1,species:'DF',tpa:300,survival:85}); renderActions(); }
+/* "+ Add action": the three cuts are one action with other starting values (plan.js Plan.cut) */
+function addAction(k){
+  const sp = PanUI.isPan() ? ((PanUI.curParams() && (PanUI.curParams().species || [])[0]) || 'PITA') : 'LP';
+  if(k === 'bau'){ if(plan.actions.some(a => a.kind === 'bau_harvest' || a.kind === 'rx_harvest')){ setStatus('A plan holds one Harvest as usual: it is in the plan already.'); return; }
+    plan.actions.push({ kind: 'bau_harvest', label: 'Business as usual', owner: 'private', reserved: false, level: 'recent', multiplier: 1, replicates: 5 }); }
+  else if(k === 'plant') plan.actions.push(Plan.plant(sp));
+  else plan.actions.push(Plan.cut(k, sp));
+  renderActions();
+}
+function addThin(){ addAction('thinning'); }            // (the old buttons, kept hidden: the tests of before press them)
+function addPlant(){ plan.actions.push(Plan.plant('DF')); renderActions(); }
 
 function savePlan(){
   plan.cycles=+el('pCycles').value; plan.period=+el('pPeriod').value;
-  const blob=new Blob([JSON.stringify(plan,null,2)],{type:'application/json'});
+  const blob=new Blob([JSON.stringify(Plan.fromAny(plan),null,2)],{type:'application/json'});      // engine-neutral: the one cutting action, format 2
   const url=URL.createObjectURL(blob), a=document.createElement('a');
   a.href=url; a.download=`plan-${new Date().toISOString().slice(0,10)}.json`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),0);
@@ -750,7 +731,7 @@ async function loadPlan(e){
   const f=e.target.files[0]; if(!f) return;
   try{
     const p=JSON.parse(await f.text());
-    plan={name:p.name||'plan',cycles:+p.cycles||10,period:+p.period||10,actions:Array.isArray(p.actions)?p.actions:[]};
+    plan=Plan.fromAny(p);                                  // a plan of before (thins, no format) is read into the one cutting action
     el('pCycles').value=plan.cycles; el('pPeriod').value=plan.period; renderActions();
     setStatus('plan loaded: '+(plan.name||'')+' ('+plan.actions.length+' actions)');
   }catch(err){ setError('plan load error', err); }
@@ -859,8 +840,25 @@ async function runSim(){
 function runBlock(){
   if(!currentAoiGeom) return { text: 'Choose stands or draw an area first (step 1).', fix: [] };
   if(!aoiOk) return { text: 'Reading the area…', fix: [] };
-  const pe = PanUI.preflight(plan); if(pe) return { text: pe, fix: [] };
+  const pe = PanUI.preflightAt(plan); if(pe) return { text: pe.text, fix: pe.i >= 0 ? [{ label: 'change the action', act: () => focusField(pe.i, pe.path) }] : [] };
+  const pr = Plan.problemsFor(plan, PanUI.isPan() ? el('engine').value : 'fvs');
+  if(pr.length){                                                 // the engine cannot do it: change the action, or take an engine that can
+    const q = pr[0], fix = [{ label: 'change the action', act: () => focusField(q.i, q.path) }];
+    const other = engineWithout(); if(other) fix.push({ label: 'use ' + other.label, act: () => PanUI.setEngine(other.id) });
+    return { text: `Action ${q.i + 1} (${Plan.tagOf(plan.actions[q.i])}): ${q.text}` + (pr.length > 1 ? ` (and ${plural(pr.length - 1, 'more thing')} marked on the plan)` : ''), fix };
+  }
   return null;
+}
+/* an engine of this server that can run the plan as it is: HBAD4P first (the newest), then the others in their order */
+function engineWithout(){
+  const opts = [...el('engine').options].filter(o => !o.disabled && o.value !== el('engine').value).map(o => ({ id: o.value, label: PanUI.shortLabel(o.value) }));
+  opts.sort((a, b) => (b.id === 'pan-hbad4p') - (a.id === 'pan-hbad4p'));
+  return opts.find(o => !Plan.problemsFor(plan, o.id).length) || null;
+}
+function focusField(i, path){
+  const row = el('actions').children[i]; if(!row) return;
+  const f = (path && row.querySelector(`[data-h="${path}"]`)) || row.querySelector('.nw') || row.querySelector('input,select');
+  row.scrollIntoView({ block: 'nearest' }); if(f){ f.focus(); f.classList.add('flash'); setTimeout(() => f.classList.remove('flash'), 1500); }
 }
 function updateRunLine(){
   const host = el('runLine'); if(!host) return;

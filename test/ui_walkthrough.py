@@ -89,7 +89,7 @@ with sync_playwright() as p:
         if params:
             pg.select_option("#panSamples", params); pg.wait_for_timeout(8000)
         for a in actions:
-            pg.click({"thin": "#addThin", "plant": "#addPlant", "harvest": "#addHarvest"}[a])
+            pg.evaluate(f"document.querySelector('{ {'thin': '#addThin', 'plant': '#addPlant', 'harvest': '#addHarvest'}[a] }').click()")      # (hidden since the one "+ Add action" menu, 2026-12-21)
         pg.fill("#pCycles", str(cycles)); pg.fill("#pPeriod", "10"); pg.dispatch_event("#pCycles", "change"); pg.dispatch_event("#pPeriod", "change")
         return actions
 
@@ -125,10 +125,10 @@ with sync_playwright() as p:
     check("PPE group visible in plan panel for FVSjl", vis("#landscapeGrp") and pg.evaluate("!!document.querySelector('#planpanel #landscapeGrp')"))
     pg.evaluate("document.getElementById('landscapeGrp').open = true")
     pg.fill("#lsTarget", "500"); pg.click("#lsAddThin"); pg.wait_for_timeout(500)
-    mode = pg.evaluate("plan.actions.map(a => [a.kind, a.mode, a.target_expr])")
-    check("'Add as thin action' puts the PPE budget into the plan", mode == [["thin", "ppe", "500"]], str(mode))
-    sel_mode = pg.evaluate("(document.querySelector('#actions select[data-f=mode]') || {}).value")
-    check("thin action shows 'PPE budget picks stands'", sel_mode == "ppe", str(sel_mode))
+    mode = pg.evaluate("plan.actions.map(a => [a.kind, a.stands.rank, a.stands.budget.target_expr])")      # (one cutting action since 2026-12-21: the budget is its stand choice)
+    check("'Add a cut' puts the budget into the plan", mode == [["harvest", "budget", "500"]], str(mode))
+    sel_mode = pg.evaluate("(document.querySelector('#actions select[data-h=\"stands.rank\"]') || {}).value")
+    check("the cut shows 'stands chosen by a harvest budget'", sel_mode == "budget", str(sel_mode))
     sc = go("FVS PPE", "fvs", [], cycles=3, mutate="plan.actions = [{kind:'thin',cycle:1,metric:'BA',target:80,direction:'below',species:'all',dbh_lo:0,dbh_hi:999,mode:'ppe',target_expr:'500',priority_expr:'BBA',credit_expr:'BBA'}]; renderActions();")
     check("FVSjl PPE-scheduled thin: result carries the budget flow", sc and sc["ppe"], str(sc and sc["ppe"]))
     pg.click("#runLandscape"); pg.wait_for_function("document.getElementById('lsResult').innerText.length > 10 || /error/.test(document.getElementById('lsInfo').textContent)", timeout=900000)

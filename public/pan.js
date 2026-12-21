@@ -36,6 +36,7 @@ const PanUI = (() => {
   const plugin = () => { const e = engineById(PAN.engine); return e ? e.plugin : null; };
   const curParams = () => { const pl = plugin(); return pl ? (PAN.paramsByPlugin[pl] || null) : null; };
   const engineLabel = (id = PAN.engine) => { const e = engineById(id); return e ? e.label : (id === 'fvs' ? 'FVSjl' : id); };
+  const shortLabel = (id = PAN.engine) => engineLabel(id).replace(/^Pan · /, '').replace(/ \(.*\)$/, '');      // "HBAD4P", "PnET", "FVSjl"
   const engineShort = id => ({ fvs: 'FVS', fvsjl: 'FVS', 'pan-biomass': 'BS', 'pan-pnet': 'PnET', 'pan-hbad': 'HBAD1', 'pan-hbad2': 'HBAD2', 'pan-hbad3p': 'HBAD3P', 'pan-hbad4p': 'HBAD4P' }[id] || id || 'FVS');
 
   async function getJSON(url) {
@@ -88,8 +89,6 @@ const PanUI = (() => {
     const pan = isPan(), e = engineById(PAN.engine);
     el('planpanel').classList.toggle('pan', pan);
     el('panParams').hidden = !pan;
-    el('addHarvest').hidden = !pan;
-    el('addBau').hidden = !pan;
     el('climateBtn').hidden = !(pan && e && e.climate);
     if (typeof ClimateUI !== 'undefined') ClimateUI.renderSummary();
     if (el('landscapeGrp')) el('landscapeGrp').hidden = pan || !currentAoiGeom;
@@ -278,11 +277,10 @@ const PanUI = (() => {
 
   /* ---------------- request building / validation ---------------- */
   function simBody(geom, p) {
-    const pp = clone(p);
+    const pp = Plan.forEngine(p, PAN.engine).plan;                   // the one plan, as the engine reads it (plan.js; FVSjl: thins and plants)
     const body = { geometry: geom, plan: pp, engine: PAN.engine };
     pp.actions.forEach(a => { if ((a.kind === 'bau_harvest' || a.kind === 'rx_harvest') && !reservable(a)) a.reserved = false; });   // reserved: public owners only (a plan saved before may carry it)
     if (isPan()) {
-      pp.actions.forEach(a => { if (a.kind === 'thin') a.mode = 'rule'; });   // PPE is FVS-only
       const pr = curParams();
       if (pr && !pr.isDefault && pr.params_id) body.params_id = pr.params_id;
       const e = engineById(PAN.engine);
@@ -302,57 +300,53 @@ const PanUI = (() => {
   function harvestProblems(a, p) {
     const out = [], add = (path, msg) => out.push({ path, msg });
     const s = a.selection || {}, r = a.removal || {}, st = a.stands || {};
-    if (!(Number.isInteger(a.cycle) && a.cycle >= 0 && a.cycle <= (p.cycles || 1) - 1)) add('cycle', `cycle must be an integer 0–${(p.cycles || 1) - 1}`);
-    if (!(Number.isInteger(a.repeat_every) && a.repeat_every >= 0)) add('repeat_every', 'repeat every must be a whole number ≥ 0 (0 = once)');
-    if (!num(s.age_lo) || s.age_lo < 0) add('selection.age_lo', 'min age must be ≥ 0');
-    if (!num(s.age_hi) || s.age_hi < (s.age_lo || 0)) add('selection.age_hi', 'max age must be ≥ min age');
-    if (!num(s.dbh_lo) || s.dbh_lo < 0) add('selection.dbh_lo', 'min DBH must be ≥ 0');
-    if (!num(s.dbh_hi) || s.dbh_hi < (s.dbh_lo || 0)) add('selection.dbh_hi', 'max DBH must be ≥ min DBH');
-    if (!String(s.species || '').trim()) add('selection.species', 'species: “all” or comma-separated codes');
+    if (!(Number.isInteger(a.cycle) && a.cycle >= 0 && a.cycle <= (p.cycles || 1) - 1)) add('cycle', `"at" must be a whole period from 0 to ${(p.cycles || 1) - 1}`);
+    if (!(Number.isInteger(a.repeat_every) && a.repeat_every >= 0)) add('repeat_every', '"repeat every" must be a whole number of periods, 0 or more (0 = once)');
+    if (!num(s.age_lo) || s.age_lo < 0) add('selection.age_lo', 'the least age must be 0 or more');
+    if (!num(s.age_hi) || s.age_hi < (s.age_lo || 0)) add('selection.age_hi', 'the most age must be at least the least');
+    if (!num(s.dbh_lo) || s.dbh_lo < 0) add('selection.dbh_lo', 'the least diameter must be 0 or more');
+    if (!num(s.dbh_hi) || s.dbh_hi < (s.dbh_lo || 0)) add('selection.dbh_hi', 'the most diameter must be at least the least');
+    if (!String(s.species || '').trim()) add('selection.species', 'species: “all”, or codes with commas between');
     if (r.type !== 'clearcut') {
-      if (!num(r.value) || r.value < 0) add('removal.value', 'removal value must be ≥ 0');
-      else if (r.type === 'percent_biomass' && r.value > 100) add('removal.value', 'percent must be 0–100');
+      if (!num(r.value) || r.value < 0) add('removal.value', 'the amount must be 0 or more');
+      else if (r.type === 'percent_biomass' && r.value > 100) add('removal.value', 'a share is 0–100 %');
     }
-    if (!num(st.area_pct) || st.area_pct <= 0 || st.area_pct > 100) add('stands.area_pct', 'stand area must be in (0, 100]');
+    if (st.rank !== 'budget' && (!num(st.area_pct) || st.area_pct <= 0 || st.area_pct > 100)) add('stands.area_pct', 'the share of the stands must be above 0 and at most 100 %');
+    if (st.rank === 'budget') for (const k of ['target_expr', 'priority_expr', 'credit_expr']) if (!String((st.budget || {})[k] || '').trim()) add('stands.budget.' + k, 'the budget needs its three expressions');
     if (a.plant_after) {
       const pa = a.plant_after;
-      if (!String(pa.species || '').trim()) add('plant_after.species', 'plant-after species required');
-      if (!num(pa.tpa) || pa.tpa <= 0) add('plant_after.tpa', 'plant-after TPA must be > 0');
-      if (!num(pa.survival) || pa.survival < 0 || pa.survival > 100) add('plant_after.survival', 'survival must be 0–100');
+      if (!String(pa.species || '').trim()) add('plant_after.species', 'say which species to plant after');
+      if (!num(pa.tpa) || pa.tpa <= 0) add('plant_after.tpa', 'trees per acre to plant must be above 0');
+      if (!num(pa.survival) || pa.survival < 0 || pa.survival > 100) add('plant_after.survival', 'survival is 0–100 %');
     }
     return out;
   }
-  function preflight(p) {
-    const hv = p.actions.filter(a => a.kind === 'harvest' || a.kind === 'bau_harvest' || a.kind === 'rx_harvest');
-    if (!isPan()) return hv.length ? 'FVSjl cannot run harvest or business-as-usual actions — remove them or switch to a Pan engine' : '';
-    if (p.actions.filter(a => a.kind === 'bau_harvest' || a.kind === 'rx_harvest').length > 1) return 'a plan holds at most one business-as-usual action (the survival model or the prescriptions)';
+  /* what stops a run, the engine's own limits aside (those are Plan.forEngine's): preflightAt -> '' or { text, i, path }; preflight -> its text */
+  const preflight = p => { const r = preflightAt(p); return r ? r.text : ''; };
+  function preflightAt(p) {
     const e = engineById(PAN.engine);
-    if (!e || !e.enabled) return 'Pan engines are unavailable on this backend';
-    if (!(p.cycles >= 1 && p.period >= 1)) return 'cycles and years per cycle must be ≥ 1';
+    if (!e || !e.enabled) return { text: 'This engine is not available on this server: choose another.', i: -1, path: '' };
+    if (p.actions.filter(a => a.kind === 'bau_harvest' || a.kind === 'rx_harvest').length > 1) return { text: 'A plan holds one Harvest as usual (the survival model or the prescriptions): remove one.', i: -1, path: '' };
+    if (!(p.cycles >= 1 && p.period >= 1)) return { text: 'The periods and the years of a period must be 1 or more.', i: -1, path: '' };
     for (let i = 0; i < p.actions.length; i++) {
-      const a = p.actions[i];
-      if (a.kind === 'harvest') { const pr = harvestProblems(a, p); if (pr.length) return `action ${i + 1} (harvest): ${pr[0].msg}`; }
-      if (a.kind === 'bau_harvest') { const pr = bauProblem(a); if (pr) return `action ${i + 1} (business as usual): ${pr}`; }
-      if (a.kind === 'rx_harvest') { const pr = RxUI.problem(a); if (pr) return `action ${i + 1} (prescriptions): ${pr}`; }
-      if (a.kind === 'plant' && (!(a.tpa > 0) || !(a.survival >= 0 && a.survival <= 100))) return `action ${i + 1} (plant): TPA must be > 0 and survival 0–100`;
-      if (a.kind === 'thin' && (!isFinite(a.target) || a.target < 0 || a.dbh_hi < a.dbh_lo)) return `action ${i + 1} (thin): check target / DBH range`;
+      const a = p.actions[i], at = t => ({ text: `Action ${i + 1} (${Plan.tagOf(a)}): ${t}`, i, path: '' });
+      if (a.kind === 'harvest') { const pr = harvestProblems(a, p); if (pr.length) return { ...at(pr[0].msg), path: pr[0].path }; }
+      if (a.kind === 'bau_harvest') { const pr = bauProblem(a); if (pr) return at(pr); }
+      if (a.kind === 'rx_harvest') { const pr = RxUI.problem(a); if (pr) return at(pr); }
+      if (a.kind === 'plant' && (!(a.tpa > 0) || !(a.survival >= 0 && a.survival <= 100))) return at('trees per acre must be above 0 and survival 0–100 %');
     }
     return '';
   }
 
   /* ---------------- harvest action ---------------- */
-  const REMOVAL = [['percent_biomass', 'remove % of biomass'], ['residual_ba', 'leave BA (ft²/ac)'], ['residual_tpa', 'leave TPA (trees/ac)'],
-                   ['residual_sdi', 'leave SDI'], ['clearcut', 'clearcut']];
-  const DIRS = [['below', 'from below'], ['above', 'from above'], ['proportional', 'proportional']];
-  const RANKS = [['all', 'all stands'], ['max_biomass', 'highest biomass first'], ['oldest', 'oldest first'], ['random', 'random stands']];
-  const UNIT = { percent_biomass: '%', residual_ba: 'ft²/ac', residual_tpa: 'tpa', residual_sdi: 'SDI', clearcut: '' };
+  const REMOVAL = [['residual_ba', 'leave basal area'], ['residual_tpa', 'leave trees per acre'], ['residual_sdi', 'leave stand density index'],
+                   ['percent_biomass', 'take a share of the biomass'], ['clearcut', 'all trees (clearcut)']];
+  const DIRS = [['below', 'from below (small trees first)'], ['above', 'from above (large trees first)'], ['proportional', 'in proportion (the same share of every size)']];
+  const RANKS = [['all', 'all stands'], ['max_biomass', 'the most biomass first'], ['oldest', 'the oldest first'], ['random', 'at random'],
+                 ['budget', 'chosen by a harvest budget across stands (FVSjl)']];
+  const UNIT = { percent_biomass: '%', residual_ba: 'ft²/ac', residual_tpa: 'trees/ac', residual_sdi: 'index', clearcut: '' };
 
-  function newHarvest() {
-    return { kind: 'harvest', cycle: 1, label: 'Harvest', repeat_every: 0,
-      selection: { species: 'all', age_lo: 0, age_hi: 999, dbh_lo: 0, dbh_hi: 999 },
-      removal: { type: 'percent_biomass', value: 30, direction: 'below' },
-      stands: { rank: 'all', area_pct: 100 }, plant_after: null };
-  }
+  const newHarvest = () => Plan.cut('partial');
   function addHarvest() { plan.actions.push(newHarvest()); renderActions(); }
 
   /* ---------------- business-as-usual harvest (Pan src/scenario_bau.jl; conv/DECISIONS.md C18) ---------------- */
@@ -423,53 +417,61 @@ const PanUI = (() => {
     box.hidden = false; box.innerHTML = bauHTML(b);
   }
 
-  function harvestSummary(a, p) {
-    const s = a.selection || {}, r = a.removal || {}, st = a.stands || {};
-    const rem = r.type === 'clearcut' ? 'clearcut'
-      : r.type === 'percent_biomass' ? `remove ${r.value}% biomass ${r.direction || ''}`
-      : `${r.type.replace('residual_', 'leave ').toUpperCase().replace('LEAVE ', 'leave ')}→${r.value} ${r.direction || ''}`;
-    const sel = [s.species && s.species !== 'all' ? s.species : '',
-      (s.age_lo > 0 || s.age_hi < 999) ? `age ${s.age_lo}–${s.age_hi}` : '',
-      (s.dbh_lo > 0 || s.dbh_hi < 999) ? `DBH ${s.dbh_lo}–${s.dbh_hi}″` : ''].filter(Boolean).join(' ');
-    const when = `@+${(a.cycle || 0) * (p.period || 10)}yr` + (a.repeat_every > 0 ? ` every ${a.repeat_every * (p.period || 10)}yr` : '');
-    const stands = (st.rank && st.rank !== 'all' ? ` on ${(RANKS.find(x => x[0] === st.rank) || [0, st.rank])[1]}` : '') +
-      (st.area_pct < 100 ? ` (${st.area_pct}% area)` : '');
-    const pa = a.plant_after ? `, then plant ${a.plant_after.species} ${a.plant_after.tpa}tpa` + (PAN.engine === 'pan-hbad4p' ? ' (HBAD4P: the planted trees show 4 years later, at 1 inch)' : '') : '';
-    return `harvest ${rem}${sel ? ' [' + sel + ']' : ''}${stands} ${when}${pa}`;
-  }
+  const harvestSummary = (a, p) => Plan.summary(a, p) + (a.plant_after && PAN.engine === 'pan-hbad4p' ? ' (HBAD4P: the planted trees show 4 years later, at 1 inch)' : '');
 
   const getPath = (o, path) => path.split('.').reduce((x, k) => (x == null ? x : x[k]), o);
   function setPath(o, path, v) { const ks = path.split('.'); const last = ks.pop(); const t = ks.reduce((x, k) => x[k], o); t[last] = v; }
 
+  /* the one cutting action (docs/USABILITY.md B): the same row for every engine; what the chosen engine cannot do is marked on its field, which stays
+     editable (refreshHarvestRow) */
   function harvestRow(a, i, p) {
-    const s = a.selection, r = a.removal, st = a.stands, pa = a.plant_after;
+    const s = a.selection, r = a.removal, st = a.stands, pa = a.plant_after, bud = st.rank === 'budget' ? (st.budget || {}) : null;
     const F = (path, type, extra = '', cls = '') => {
       const v = getPath(a, path);
       const val = (type === 'n' && !num(v)) ? '' : esc(v);
       return `data-i="${i}" data-h="${path}" data-t="${type}" value="${val}" ${extra}`;
     };
-    const sp = (path, label) => `<input list="splist" class="wide" ${F(path, 's')} aria-label="${label}" title="${label}: “all” or comma-separated codes">`;
+    const sp = (path, label) => `<input list="splist" class="wide" ${F(path, 's')} aria-label="${label}" title="${label}: “all”, or codes with commas between">`;
     const n = (path, label, extra = '') => `<input type="number" class="num" ${F(path, 'n', extra)} aria-label="${label}" title="${label}">`;
     const sel = (path, items, label, dis) => `<select data-i="${i}" data-h="${path}" data-t="s" aria-label="${label}" title="${label}"${dis ? ' disabled' : ''}>${_opt(items, getPath(a, path))}</select>`;
+    const tx = (path, label, w) => `<input ${F(path, 's')} style="width:${w}px" aria-label="${label}" title="${label}">`;
     const cc = r.type === 'clearcut';
     return `<div class="hv">
-      <div class="hl"><span class="tag harvest">Harvest</span>
-        <input class="wide" ${F('label', 's')} aria-label="harvest label" title="label (optional)" placeholder="label">
-        <label>at</label>${n('cycle', 'cycle', `min="0" max="${(p.cycles || 1) - 1}" step="1"`)}<span style="color:var(--muted);font-size:11px">${a.cycle === 0 ? 'now' : '+' + (a.cycle * p.period) + 'yr'}</span>
-        <label>repeat every</label>${n('repeat_every', 'repeat every N cycles (0 = once)', 'min="0" step="1"')}<span style="color:var(--muted);font-size:11px">cyc (0 = once)</span>
-        <button class="rm" data-rm="${i}" title="remove action" aria-label="remove harvest action">×</button></div>
-      <div class="hl grpbox"><label>select</label>sp ${sp('selection.species', 'species')}
-        <label>age</label>${n('selection.age_lo', 'min age', 'min="0"')}–${n('selection.age_hi', 'max age', 'min="0"')}
-        <label>DBH</label>${n('selection.dbh_lo', 'min DBH (in)', 'min="0" step="any"')}–${n('selection.dbh_hi', 'max DBH (in)', 'min="0" step="any"')}″</div>
-      <div class="hl grpbox"><label>remove</label>${sel('removal.type', REMOVAL, 'removal type')}
-        ${cc ? '' : n('removal.value', 'removal value', 'min="0" step="any"')}<span style="color:var(--muted);font-size:11px">${UNIT[r.type] || ''}</span>
-        ${sel('removal.direction', DIRS, 'removal direction', cc)}</div>
-      <div class="hl grpbox"><label>stands</label>${sel('stands.rank', RANKS, 'stand ranking')}
-        <label>area</label>${n('stands.area_pct', 'percent of stands treated', 'min="1" max="100" step="any"')}%
+      <div class="hl"><span class="tag harvest">${Plan.tagOf(a)}</span>
+        <input class="wide" ${F('label', 's')} aria-label="name of the cut" title="a name (optional)" placeholder="name">
+        <label>at</label>${n('cycle', 'the period of the cut (0 = now)', `min="0" max="${(p.cycles || 1) - 1}" step="1"`)}<span class="dim">${a.cycle === 0 ? 'now' : '+' + (a.cycle * p.period) + ' yr'}</span>
+        <label>repeat every</label>${n('repeat_every', 'repeat every N periods (0 = once)', 'min="0" step="1"')}<span class="dim">periods (0 = once)</span>
+        <button class="rm" data-rm="${i}" title="remove the action" aria-label="remove the action">×</button></div>
+      <div class="hl grpbox"><label>which trees</label>species ${sp('selection.species', 'species')}
+        <label>age</label>${n('selection.age_lo', 'the least age (years)', 'min="0"')}–${n('selection.age_hi', 'the most age (years)', 'min="0"')}
+        <label>diameter</label>${n('selection.dbh_lo', 'the least diameter at breast height (in)', 'min="0" step="any"')}–${n('selection.dbh_hi', 'the most diameter at breast height (in)', 'min="0" step="any"')}″</div>
+      <div class="hl grpbox"><label>cut</label>${sel('removal.type', REMOVAL, 'what the cut leaves or takes')}
+        ${cc ? '' : n('removal.value', 'the amount', 'min="0" step="any"')}<span class="dim">${UNIT[r.type] || ''}</span>
+        ${sel('removal.direction', DIRS, 'which trees go first', cc)}</div>
+      <div class="hl grpbox"><label>stands</label>${sel('stands.rank', RANKS, 'which stands are cut')}
+        ${bud ? '' : `<label>share</label>${n('stands.area_pct', 'the share of the stands cut (%)', 'min="1" max="100" step="any"')}%`}
         <label class="chk" style="margin-left:8px"><input type="checkbox" data-i="${i}" data-h="plant_after.on" data-t="b"${pa ? ' checked' : ''}> plant after</label>
-        ${pa ? `${sp('plant_after.species', 'plant-after species')} ${n('plant_after.tpa', 'plant-after trees/ac', 'min="1"')}tpa
-          <label>surv</label>${n('plant_after.survival', 'plant-after survival %', 'min="0" max="100"')}%` : ''}</div>
+        ${pa ? `${sp('plant_after.species', 'species to plant after')} ${n('plant_after.tpa', 'trees per acre to plant', 'min="1"')}trees/ac
+          <label>survive</label>${n('plant_after.survival', 'the share of planted trees that survive (%)', 'min="0" max="100"')}%` : ''}</div>
+      ${bud ? `<div class="hl grpbox budget"><label title="FVSjl's harvest budget across stands (FVS-PPE): each period it cuts the stands of highest priority until the target is met">budget</label>
+        <label>target</label>${tx('stands.budget.target_expr', 'what to harvest each period across the area (an FVS Event Monitor expression)', 90)}
+        <label>priority</label>${tx('stands.budget.priority_expr', 'the order of the stands: the highest are cut first', 80)}
+        <label>credit</label>${tx('stands.budget.credit_expr', 'what cutting a stand counts toward the target', 90)}
+        <button type="button" class="mini" data-budget="${i}" title="The budget's own run: how much of the target each period meets (FVSjl)">Try the budget…</button></div>` : ''}
       <div class="hsum" data-hsum="${i}"></div></div>`;
+  }
+
+  /* what the chosen engine cannot do of this row: the field marked "not with <engine>", the reason in its tooltip (plan.js) */
+  function markEngine(host) {
+    host.querySelectorAll('.nwtag').forEach(x => x.remove()); host.querySelectorAll('.nw').forEach(x => x.classList.remove('nw'));
+    const name = shortLabel();
+    for (const q of Plan.problemsFor(plan, PAN.engine)) {
+      const row = host.children[q.i]; if (!row) continue;
+      const f = q.path && (row.querySelector(`[data-h="${q.path}"]`) || (q.path === 'removal.type' ? null : row.querySelector(`[data-h^="${q.path.split('.')[0]}"]`)));
+      const tag = document.createElement('span'); tag.className = 'nwtag'; tag.textContent = 'not with ' + name; tag.title = q.text;
+      if (f) { f.classList.add('nw'); f.title = q.text; (f.closest('label') || f).after(tag); }
+      else { const t = row.querySelector('.tag'); if (t) t.after(tag); }
+    }
   }
 
   function refreshHarvestRow(host, i) {
@@ -493,13 +495,20 @@ const PanUI = (() => {
         let v = t === 'n' ? (inp.value === '' ? NaN : +inp.value) : inp.value;
         if (path === 'selection.species' || path === 'plant_after.species') v = String(v).replace(/\s+/g, '');
         setPath(a, path, v);
-        if (e.type === 'change' && ['cycle', 'removal.type'].includes(path)) { renderActions(); return; }
-        refreshHarvestRow(host, i);
+        if (path === 'stands.rank' && v === 'budget' && !a.stands.budget) a.stands.budget = { target_expr: '1000', priority_expr: 'BBA', credit_expr: 'BBA' };
+        if (e.type === 'change' && ['cycle', 'removal.type', 'stands.rank'].includes(path)) { renderActions(); return; }
+        refreshHarvestRow(host, i); markEngine(host); if (typeof updateRunLine === 'function') updateRunLine();
       };
       inp.addEventListener('change', handler);
       if (inp.dataset.t !== 'b' && inp.tagName === 'INPUT') inp.addEventListener('input', handler);
     });
     plan.actions.forEach((a, i) => { if (a.kind === 'harvest') refreshHarvestRow(host, i); });
+    markEngine(host);
+    host.querySelectorAll('[data-budget]').forEach(b => b.onclick = () => {          // the budget's own run (app.js #landscapeGrp), with this row's budget
+      const bu = plan.actions[+b.dataset.budget].stands.budget, g = el('landscapeGrp'); if (!g) return;
+      el('lsTarget').value = bu.target_expr; el('lsPriority').value = bu.priority_expr; el('lsCredit').value = bu.credit_expr;
+      g.hidden = false; g.open = true; g.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
     host.querySelectorAll('[data-b]').forEach(inp => inp.addEventListener('change', () => {      // the business-as-usual row
       const a = plan.actions[+inp.dataset.i], f = inp.dataset.b;
       if (f === 'method') {                                          // the survival model or the prescriptions: the settings they share are kept
@@ -541,5 +550,5 @@ const PanUI = (() => {
   return { init, setEngine, engineDetail, isPan, plugin, engineLabel, esc, clone, snapshot, restore, chipTag, scenMeta, approx, refreshLabels, bauProblem,
            simBody, recoverFromError, preflight, harvestSummary, harvestRow, bauSummary, bauRow, bauHTML, bindActions, showWarnings, statusWithWarnings,
            postYaml, loadSamples, fillSampleSelects, refreshSpecies, isPanId, engineById, curParams, accept, newHarvest, harvestProblems,
-           renderPanBar, setFvsSpecies: l => { PAN.fvsSpl = l; refreshSpecies(); } };
+           renderPanBar, markEngine, shortLabel, preflightAt, setFvsSpecies: l => { PAN.fvsSpl = l; refreshSpecies(); } };
 })();
