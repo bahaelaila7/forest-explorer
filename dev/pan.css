@@ -1,0 +1,97 @@
+/* Pan engine / climate / bundle additions (Forest Explorer) */
+#status{max-width:68%;white-space:normal;line-height:1.4}
+#planpanel.pan{max-height:46vh}
+.panbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.panbar .lbl{color:var(--muted);font-size:11px}
+.panparams{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--accent2);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px}
+.panparams .pinfo{margin-bottom:6px;line-height:1.5}
+.panparams .pinfo .dim{color:var(--muted)}
+.panparams details{margin-top:4px;color:var(--muted)}
+.panparams details ul{margin:4px 0 0 16px;padding:0}
+.panmsg{margin-top:6px;font-size:12px}
+.panmsg.err{color:#f87171} .panmsg.warn{color:var(--warn)} .panmsg.ok{color:var(--accent)}
+.panmsg button{margin-left:8px}
+/* "About this run" (pan.js showWarnings, messages.js): what was not done as asked first, the rest folded */
+.simwarn{margin-top:8px;font-size:12px;color:var(--ink);border:1px solid var(--warn);border-radius:8px;padding:6px 10px;line-height:1.45}
+.simwarn.ok{border-color:var(--line)}
+.simwarn ul{margin:4px 0 0 16px;padding:0} .simwarn li{margin:2px 0}
+.simwarn .wprob{margin-top:4px;color:var(--warn)} .simwarn .whead{font-weight:600} .simwarn .wnone{color:var(--muted);margin-top:2px}
+.simwarn details.wsec{margin-top:4px;color:var(--muted)} .simwarn details.wsec summary{cursor:pointer}
+.act.harvest{border-left-color:#f472b6}
+.act .tag.harvest{color:#f472b6}
+.act.harvest.invalid{border-color:#f87171}
+.hv{display:flex;flex-direction:column;gap:6px;width:100%}
+.hv .hl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.hv .hsum{color:var(--muted);font:11px var(--mono);flex-basis:100%}
+.hv .hsum.bad{color:#f87171}
+.hv input.wide{width:120px}
+.hv .grpbox{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-left:8px;border-left:2px solid var(--line)}
+.act input.bad,.act select.bad,.cc input.bad,.cc select.bad{border-color:#f87171;background:rgba(248,113,113,.12)}
+.chip .etag{font:700 9px/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;border:1px solid currentColor;border-radius:4px;padding:2px 4px;opacity:.85}
+.chip.unrun{border-style:dashed !important}
+.mini:focus-visible,select:focus-visible,input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* climate modal */
+#climateModal{position:fixed;inset:0;z-index:60;background:rgba(6,12,9,.78);display:none;align-items:center;justify-content:center;padding:16px}
+#climateModal .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;max-width:1180px;width:100%;max-height:94vh;overflow:auto;padding:16px 18px}
+#climateModal h2{margin:0;font-size:16px}
+#climateModal h3{margin:14px 0 6px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+#climateModal .cols{display:grid;grid-template-columns:minmax(330px,1fr) 1.5fr;gap:18px}
+@media(max-width:900px){#climateModal .cols{grid-template-columns:1fr}}
+#climateModal .fld{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:5px 0;font-size:12px}
+#climateModal .fld label{color:var(--muted);font-size:12px}
+#climateModal input[type=number]{width:70px;background:var(--panel2);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:5px 6px;font:12px var(--mono)}
+#climateModal select{width:auto;padding:5px 8px;font-size:12px}
+#climateModal .cc{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:8px}
+#climateModal .cc.invalid{border-color:#f87171}
+#climateModal .months{display:flex;gap:2px;flex-wrap:wrap}
+#climateModal .months label{display:inline-flex;align-items:center;gap:2px;font:10px var(--mono);color:var(--muted);cursor:pointer}
+#climateModal .months input{width:auto;accent-color:var(--accent)}
+#climateModal .pgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+#climateModal .pcard{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+#climateModal .pcard .t{font-size:11px;color:var(--muted)}
+#climateModal .pcard svg{display:block;width:100%;height:auto}
+#climateModal .legendrow{display:flex;gap:14px;font-size:11px;color:var(--muted);margin:4px 0}
+#climateModal .readout{font:11px var(--mono);color:var(--ink);min-height:16px}
+#climateModal .err{color:#f87171;font-size:12px}
+
+/* business-as-usual harvest: the note under its row, and the table of what was cut */
+.baunote { flex-basis: 100%; font-size: 11px; color: var(--muted); margin-top: 2px; }
+.baubox { margin: 6px 0; padding: 6px 8px; border: 1px solid rgba(128, 128, 128, 0.35); border-radius: 6px; font-size: 12px; }
+.bautab { border-collapse: collapse; margin: 4px 0; font-size: 12px; }
+.bautab th, .bautab td { padding: 2px 8px; text-align: right; white-space: nowrap; }
+.bautab th:first-child, .bautab td:first-child { text-align: left; }
+
+/* harvest prescriptions (rx.js): the rules table */
+.rxbox { flex-basis: 100%; margin-top: 6px; padding: 6px 8px; border: 1px solid rgba(128, 128, 128, 0.35); border-radius: 6px; font-size: 12px; overflow-x: auto; }
+.rxhead { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; }
+.rxhead .sp { flex: 1; }
+.rxtab { border-collapse: collapse; font-size: 12px; width: 100%; }
+.rxtab th, .rxtab td { padding: 3px 6px; text-align: left; vertical-align: top; border-top: 1px solid rgba(128, 128, 128, 0.25); }
+.rxtab th { border-top: 0; font-weight: 600; white-space: nowrap; }
+.rxtab tr.rxed td { background: rgba(245, 158, 11, 0.10); }
+.rxtag { font-size: 10px; padding: 0 4px; border: 1px solid currentColor; border-radius: 3px; opacity: 0.8; }
+.rxif { min-width: 220px; max-width: 420px; }
+.rxn { width: 58px; }
+.rxtake { margin-top: 2px; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.rxtake select { font-size: 11px; }
+.rxtable { font-size: 11px; color: var(--muted); }
+.rxtable summary { cursor: pointer; }
+.rxgrid { display: grid; gap: 1px 4px; margin-top: 2px; align-items: center; justify-items: end; white-space: nowrap; }
+.rxt { width: 44px; }
+.rxfit { max-width: 170px; font-size: 11px; }
+.rxbtn { white-space: nowrap; }
+.rxcond { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; padding: 4px 6px; border: 1px dashed rgba(128, 128, 128, 0.4); border-radius: 4px; }
+.rxc { white-space: nowrap; }
+.rxc .num { width: 56px; }
+.rxlist { width: 220px; }
+.rxplant { margin: 6px 0 2px; }
+.rxset.on { font-weight: 700; border-color: currentColor; }
+.rxfacbox { margin: 6px 0 2px; }
+.rxfac { margin-top: 4px; }
+.rxfacs { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; }
+.rxf { white-space: nowrap; }
+.rxf.rxed { background: rgba(245, 158, 11, 0.18); border-radius: 3px; }
+.rxf input { width: 58px; }
+.rxwarn { margin: 4px 0; color: #b45309; }
+.rxtypes { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; }
+.rxtypes label { font-weight: normal; white-space: nowrap; }

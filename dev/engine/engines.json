@@ -1,0 +1,26 @@
+[
+ {
+  "id": "pan-biomass",
+  "label": "Pan · Biomass Succession",
+  "plugin": "biomass",
+  "climate": false,
+  "coming": false,
+  "detail": "Pan's Julia re-implementation of the LANDIS-II Biomass Succession extension (LANDIS-II: Scheller et al. 2007, Ecological Modelling 201:409–419; Biomass Succession: Scheller & Mladenoff 2004, Ecological Modelling 180:211–229). Species-age cohorts of aboveground biomass; growth limited by ANPP and competition for growing space (B_MAX), age- and growth-related mortality, establishment by shade tolerance and seed availability. Parameters calibrated to FIA in Pan. Default parameters: Georgia + Florida, nested cross-validation (held out: 42 of 47 species groups within ±20 %); plots outside those ecoregions use the Region 4 set. Supports business-as-usual harvest; does not respond to climate."
+ },
+ {
+  "id": "pan-pnet",
+  "label": "Pan · PnET-Succession",
+  "plugin": "pnet",
+  "climate": true,
+  "coming": false,
+  "detail": "Pan's re-implementation of the LANDIS-II PnET-Succession extension (de Bruijn et al. 2014, Ecological Modelling 287:44–57; built on PnET-II, Aber & Federer 1992). Cohort photosynthesis driven by light, temperature, water (soil water balance), VPD and CO₂; carbon allocation to foliage/wood/roots; responds to the climate scenario. Default parameters: Georgia + Florida v1 (held out: 33 of 46 species groups within ±20 %, 16 within ±10 %: less well calibrated than Biomass Succession); plots outside those ecoregions use the Region 4 set. Supports business-as-usual harvest."
+ },
+ {
+  "id": "pan-hbad4p",
+  "label": "Pan · HBAD4P (stand table; experimental)",
+  "plugin": "hbad4p",
+  "climate": true,
+  "coming": false,
+  "detail": "Stand-level process cohort model (Pan scenario path hbad4p). State: a stand table by species key, FIA 2-inch diameter class and three vigour lanes (trees per ha, basal area, mean height, mean age). Growth from light (height-structured overtopping), water (period AET/PET), temperature and CO2; upgrowth between classes; stress, background and age mortality; self-thinning; recruitment from seed source and light. Starts from stand cohort tables only (the 'Delineated stands' vegetation sources). Experimental: the default parameter set says whether it is a calibration or a warm start from HBAD3P; business-as-usual harvest is not available."
+ }
+]
