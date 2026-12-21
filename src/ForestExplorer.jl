@@ -138,4 +138,6 @@ end
 include("Tls.jl")      # optional HTTPS (FE_TLS_CERT / FE_TLS_KEY)
 include("Server.jl")   # defines start_server! into this module
 
+__init__() = _read_settings!()   # the environment's folders and files, read at every start (Server.jl), not only when the package is compiled
+
 end # module

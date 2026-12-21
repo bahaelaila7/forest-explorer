@@ -34,9 +34,13 @@ function _source_cohorts(app, cns)
 end
 # TreeMap's plots as stand tables, for the engine that starts from those (HBAD4P): the plots' measured trees (standmap g69, whose file also holds the crew's
 # stand age and origin). The other Pan engines start from the plots' own records, which the worker reads by the CN.
-const TREEMAP_TABLES = Ref(get(ENV, "FE_TREEMAP_TABLES") do
+# The settings read from the environment (this one, FE_OWNER_TIF, FE_SITE_TIF, ECO_L4_SHP, FE_COUNTY_STANDS) are functions, read again when the
+# module is loaded (`_read_settings!`, called by the module's __init__): a package's top level runs once, when it is compiled, and its values are
+# stored with the compiled code, so a setting given at a later start was ignored until the package happened to be compiled again.
+_treemap_tables_setting() = get(ENV, "FE_TREEMAP_TABLES") do
     joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "derived", "treemap_tables", "gafl_2022.json")
-end)
+end
+const TREEMAP_TABLES = Ref(_treemap_tables_setting())
 const _TREEMAP_TABLES = Dict{String,Any}(); const _TREEMAP_LOCK = ReentrantLock()
 _treemap_tables() = lock(_TREEMAP_LOCK) do
     f = TREEMAP_TABLES[]; isfile(f) || error("HBAD4P starts from stand tables, and the file of TreeMap's is not there ($f; standmap scripts/g69_treemap_tables.py makes it)")
@@ -359,18 +363,20 @@ end
 # ---- the owner class of a piece of ground, from the Forest Service's ownership maps on the vegetation map's grid (standmap g36_ownership.py):
 # owner_class.tif = the map of about 2022 with 9 timber investment (corporate there, a TIMO's or a REIT's on the map of about 2017); without that
 # file the map of 2022 alone is read (no timber-investment class) ----
-const OWNER_TIF = Ref(get(ENV, "FE_OWNER_TIF") do
+_owner_tif_setting() = get(ENV, "FE_OWNER_TIF") do
     d = joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "derived")
     isfile(joinpath(d, "owner_class.tif")) ? joinpath(d, "owner_class.tif") : joinpath(d, "owner_2022.tif")
-end)
+end
+const OWNER_TIF = Ref(_owner_tif_setting())
 const OWNER_CLASS = Dict{UInt32,String}(0 => "unknown forest", 3 => "family", 4 => "corporate", 5 => "tribal", 6 => "federal", 7 => "state and local", 8 => "state and local",
                                         9 => "timber investment")   # 1 non-forest, 2 water, 255 no data: not counted
 
 # ---- the site productivity class of the ground (standmap G62): band 1 of site_class_2022.tif is the class for the engines (1 to 7; 0 where the map
 # has no stand). Without the file the engine votes among the nearest inventory plots, as before ----
-const SITE_TIF = Ref(get(ENV, "FE_SITE_TIF") do
+_site_tif_setting() = get(ENV, "FE_SITE_TIF") do
     joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "derived", "site_class_2022.tif")
-end)
+end
+const SITE_TIF = Ref(_site_tif_setting())
 
 "A polygon's site class: the class of most of its pixels on the map's site raster (a tie: the better class, the lower number); nothing where the raster is not on this server or holds no stand there."
 function _map_site(geom5070)
@@ -398,7 +404,8 @@ function _map_owner(geom5070)
     best = maximum(values(n)); sort!([k for (k, c) in n if c == best])[1]
 end
 
-const ECO_L4_SHP = Ref(get(ENV, "ECO_L4_SHP", joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "EPA_ECOREGIONS", "us_eco_l4", "us_eco_l4_no_st.shp")))
+_eco_l4_setting() = get(ENV, "ECO_L4_SHP", joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "EPA_ECOREGIONS", "us_eco_l4", "us_eco_l4_no_st.shp"))
+const ECO_L4_SHP = Ref(_eco_l4_setting())
 
 "EPA L4 id (NA_L3CODE.US_L4CODE) of the polygon containing a point (EPSG:5070 metres); \"\" if none or the shapefile is missing."
 function _l4_at(x::Float64, y::Float64)
@@ -433,9 +440,16 @@ end
 # ---- the stands of a county (standmap g37_county_layers.py; stands of all of a region, county by county: standmap DECISIONS G56). One layer and
 # one cohorts file a county in a folder beside the server's own files, read when asked for: <GEOID>.geojson, <GEOID>_cohorts.ae.json, index.json.
 # A county's stand has the id GEOID x 1,000,000 + its number in the county; the stands of the areas in public/stands have smaller ids.
-const COUNTY_STANDS_DIR = Ref(get(ENV, "FE_COUNTY_STANDS") do
+_county_stands_setting() = get(ENV, "FE_COUNTY_STANDS") do
     joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "fe_stands")
-end)
+end
+const COUNTY_STANDS_DIR = Ref(_county_stands_setting())
+"The environment's settings as they are now (see `_treemap_tables_setting`); a folder of county stands that is named and is not there is said, not passed over."
+function _read_settings!()
+    TREEMAP_TABLES[] = _treemap_tables_setting(); OWNER_TIF[] = _owner_tif_setting(); SITE_TIF[] = _site_tif_setting(); ECO_L4_SHP[] = _eco_l4_setting(); COUNTY_STANDS_DIR[] = _county_stands_setting()
+    haskey(ENV, "FE_COUNTY_STANDS") && !isdir(COUNTY_STANDS_DIR[]) && @warn "FE_COUNTY_STANDS names a folder that is not there: no county stands will show (give the whole path)" folder = COUNTY_STANDS_DIR[]
+    nothing
+end
 const COUNTY_ID_STEP = 1_000_000
 const COUNTY_KEEP = 4                                   # counties whose cohorts are kept in memory (the last ones asked for)
 const _COUNTY_COHORTS = Dict{Int,Any}()                 # GEOID => (the file's time, stand id => rows, stand id => the stand's record)
@@ -958,6 +972,7 @@ end
 
 function start_server!(app::App = init_app(); host = "127.0.0.1", port = 8080)
     APP[] = app
+    @info "county stands" folder = COUNTY_STANDS_DIR[] there = isfile(joinpath(COUNTY_STANDS_DIR[], "index.json"))     # which folder this start serves (FE_COUNTY_STANDS)
     for dir in raster_source_dirs(), d in (isdir(dir) ? sort(readdir(dir; join = true)) : String[])     # the raster vegetation sources beside TreeMap (standmap g31_fe_raster.py, g33_unit_stats.py)
         isfile(joinpath(d, "source.json")) || continue
         try
