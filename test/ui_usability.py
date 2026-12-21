@@ -238,6 +238,10 @@ with sync_playwright() as p:
     check('phone width: the legend stays small, nothing wider than the screen', ph == [True, True], ph)
     pg.set_viewport_size({'width': 1500, 'height': 950}); time.sleep(0.5)
 
+    # ---- the compass: north up and seen from straight above again ----
+    pg.evaluate("map.jumpTo({bearing: 40, pitch: 50})"); pg.wait_for_timeout(300); turned = pg.evaluate("[Math.round(map.getBearing()), Math.round(map.getPitch())]")
+    pg.click('.maplibregl-ctrl-compass'); pg.wait_for_function("Math.abs(map.getBearing()) < 0.01 && map.getPitch() < 0.01 && !map.isMoving()", timeout=8000)
+    check('the compass turns a turned and tilted map north up, seen from straight above, and says so', turned == [40, 50] and pg.evaluate("[map.getBearing(), map.getPitch()]") == [0, 0] and pg.get_attribute('.maplibregl-ctrl-compass', 'title') == 'North up, seen from straight above', turned)
     # ---- possible forest land (converted ground that could be forest land), a layer of its own ----
     pg.evaluate("document.getElementById('accLayers').open = true; const d = document.getElementById('dispSub'); if (d) d.open = true; null"); fasked = []; pg.on('request', lambda r: fasked.append(r.url) if '/landtiles/' in r.url else None)
     f = pg.evaluate("[document.getElementById('possibleRow').hidden, document.getElementById('possibleHint').innerText, document.getElementById('showPossible').checked, !!map.getLayer('possibleland')]")

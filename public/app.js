@@ -153,7 +153,8 @@ async function boot() {
     center: [(meta.bounds.west+meta.bounds.east)/2, (meta.bounds.south+meta.bounds.north)/2],
     zoom: 3.4
   });
-  map.addControl(new maplibregl.NavigationControl({showCompass:false}), 'top-right');
+  map.addControl(new maplibregl.NavigationControl({showCompass:true, visualizePitch:true}), 'top-right');      // the compass: a click turns the map north up and looks straight down again
+  const north = document.querySelector('.maplibregl-ctrl-compass'); if (north) { north.title = 'North up, seen from straight above'; north.setAttribute('aria-label', north.title); }
   map.boxZoom.disable();      // shift-drag box zoom swallows every shift-click (the library suppresses the click): shift-click selects stands instead
   map.on('error', e => { console.error('map error', e && e.error); setError('map error', (e&&e.error&&e.error.message)||'see the console'); });
   map.on('load', () => {

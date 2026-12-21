@@ -3,6 +3,10 @@
 The Explorer's version is in `public/version.json` (and `Project.toml`, kept the same by `test/version.js`). MAJOR: a saved plan, a report or a
 bundle of the version before is no longer read. MINOR: something new. PATCH: a fix. The engines and the data have versions of their own.
 
+## 0.2.7 (2026-12-21)
+
+- A compass under the zoom buttons: its needle shows where north is, and a click turns the map north up and looks straight down again.
+
 ## 0.2.6 (2026-12-21)
 
 - Fix, streamed form: no scenario ran since 0.2.0 ("the simulation thread failed"). The thread held one name twice, from the staging page's
