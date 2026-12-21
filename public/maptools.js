@@ -61,13 +61,13 @@ const MapTools = (() => {
   const GROUND = { 0: 'not forest land (never forest on record)', 1: 'forest land with trees', 2: 'bare forest land (cleared, not converted)' };
   function groundText(d) {
     if (!d) return '–';
-    if (d.class == null) return "outside the map's ground";
+    if (d.class == null) return 'outside the ground of the land classes on this server';
     if (d.class !== 3) return GROUND[d.class] || 'class ' + d.class;
     const r = d.reason; if (!r) return 'converted (developed, farm land or a road)';
     return 'converted: ' + r.name + (/^\d{4}$/.test(r.last_seen || '') ? ` (trees to ${r.last_seen})` : '');
   }
   function groundAt(lng, lat) {
-    const src = typeof landSource === 'function' ? landSource() : null; if (!src) return Promise.resolve(null);
+    const src = typeof landSource === 'function' ? landSource(lng, lat) : null; if (!src) return Promise.resolve(null);      // a source that covers the point
     return fetch(`/landat?lon=${lng.toFixed(6)}&lat=${lat.toFixed(6)}&source=${encodeURIComponent(src.id)}`).then(r => r.ok ? r.json() : null).catch(() => null);
   }
   let groundTimer = null, groundSeq = 0;

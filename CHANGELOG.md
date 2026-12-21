@@ -3,6 +3,11 @@
 The Explorer's version is in `public/version.json` (and `Project.toml`, kept the same by `test/version.js`). MAJOR: a saved plan, a report or a
 bundle of the version before is no longer read. MINOR: something new. PATCH: a fix. The engines and the data have versions of their own.
 
+## 0.2.1 (2026-12-21)
+
+- A fix: the ground at a point (map tools, pins, "no stand here") read "outside the map's ground" everywhere outside Baker County unless a
+  vegetation source with land classes was selected. It is now read from a source that covers the point.
+
 ## 0.2.0 (2026-12-21)
 
 - The messages of a run in plain words: "About this run" shows first what was not done as asked; what was filled in and how the run was made are folded.

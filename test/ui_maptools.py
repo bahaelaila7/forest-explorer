@@ -112,7 +112,7 @@ with sync_playwright() as p:
           cen[1] == ground(cen[0]) and any(q['source'] == 'aes-mock' for q in LANDAT) and (cen[2] == 'an earlier year reads trees here') == (cen[0] < -82.36), str(cen))
     check('the ground in words: every class, and converted ground without an explanation on file',
           pg.evaluate("[MapTools.groundText(null), MapTools.groundText({class: null}), MapTools.groundText({class: 0}), MapTools.groundText({class: 2}), MapTools.groundText({class: 3, reason: null}), MapTools.groundText({class: 3, reason: {name: 'road', last_seen: 'now'}})]")
-          == ['–', "outside the map's ground", 'not forest land (never forest on record)', 'bare forest land (cleared, not converted)', 'converted (developed, farm land or a road)', 'converted: road'])
+          == ['–', 'outside the ground of the land classes on this server', 'not forest land (never forest on record)', 'bare forest land (cleared, not converted)', 'converted (developed, farm land or a road)', 'converted: road'])
     pg.mouse.click(px, py, button='right'); pg.wait_for_function("document.getElementById('mtList').value.split('\\n').length === 2 && !document.getElementById('mtList').value.includes('\\t–\\t')", timeout=10000)
     lines = pg.input_value('#mtList').split('\n'); lat, lng = at.split(', ')
     check('a right-click pins the point: a numbered marker, and a line with its latitude, longitude, county, "no stand" (the stands layer is off), the ground and the zoom',

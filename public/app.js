@@ -236,7 +236,17 @@ let dataSource = '', SOURCES = [];
 const sourceInfo = () => SOURCES.find(s => s.id === dataSource) || SOURCES[0] || {};
 const tileUrl = a => `/tiles/${a}/{z}/{x}/{y}.png` + (dataSource ? '?source=' + encodeURIComponent(dataSource) : '');
 // The bare layer is the SELECTED source's forest-land classes (its own year and rule); a source without them shows a statistics source's, else any source's.
-function landSource(){ const cur = sourceInfo(); return (cur && cur.land) ? cur : (SOURCES.find(s => s.land && s.kind === 'units') || SOURCES.find(s => s.land)); }
+/* With a point (the map tools' "ground", the answer to "no stand here"): a source that COVERS the point. Without a selected source of its own the classes
+   came from the first statistics source by id, a county's (Baker 2025): every point outside that county read "outside the map's ground" (seen at
+   pins in Alachua, 2026-12-21). Now: the selected source where it has the classes (and covers the point), else the one of the widest ground. */
+const srcCovers = (s, lng, lat) => !s.bounds || (lng >= s.bounds.west && lng <= s.bounds.east && lat >= s.bounds.south && lat <= s.bounds.north);
+const srcSpan = s => s.bounds ? (s.bounds.east - s.bounds.west) * (s.bounds.north - s.bounds.south) : Infinity;
+function landSource(lng, lat){
+  const cur = sourceInfo(), at = lng != null && lat != null, land = SOURCES.filter(s => s.land), here = at ? land.filter(s => srcCovers(s, lng, lat)) : land;
+  if (cur && cur.land && (!at || srcCovers(cur, lng, lat))) return cur;
+  const widest = l => l.slice().sort((x, y) => srcSpan(y) - srcSpan(x) || (y.kind === 'units') - (x.kind === 'units'))[0];
+  return widest(here) || widest(land);
+}
 function updateBare(layer = true){                              // layer false: the caption alone (before the map is there)
   const landSrc = landSource(); if (!landSrc) return; const ha = landSrc.land.hectares || {};
   el('bareHint').textContent = `Forest land cleared in the last four years on record and not turned into developed or farm land: no trees yet, eligible for planting. ${landSrc.name}: ${Math.round(ha['2'] || 0).toLocaleString()} ha (forest land with trees: ${Math.round(ha['1'] || 0).toLocaleString()} ha). Zoom in to see small patches.` + (landSrc.land.rule ? ' Rule: ' + landSrc.land.rule + '.' : '');
