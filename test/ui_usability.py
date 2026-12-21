@@ -197,6 +197,8 @@ with sync_playwright() as p:
     pg.click('#actions .act:nth-child(1) details.spdd > summary'); pg.wait_for_timeout(200); codes = pg.evaluate("[...document.querySelectorAll('#actions .act:nth-child(1) .spdd-list input[value]')].slice(0, 3).map(b => b.value)")
     box = pg.evaluate("(() => { const l = document.querySelector('#actions .act:nth-child(1) .spdd-list').getBoundingClientRect(); return [l.width > 100, l.height > 60, l.top >= 0, l.bottom <= innerHeight + 1, l.left >= 0, l.right <= innerWidth + 1]; })()")
     check('species: the list opens whole inside the window', all(box), box)
+    nm = pg.evaluate("[...document.querySelectorAll('#actions .act:nth-child(1) .spdd-list label.spdd-i')].map(l => [(l.querySelector('.spdd-c') || {}).textContent || '', (l.querySelector('.spdd-n') || {}).textContent || ''])")
+    check('species: each code has its name beside it (FIA\'s common name), "all species" has none', dict(map(tuple, nm)).get('PITA') == 'loblolly pine' and dict(map(tuple, nm)).get('PIEL') == 'slash pine' and nm[0] == ['', ''] and sum(1 for c, n in nm[1:] if n) >= 5, nm[:6])
     for c in codes[:2]: pg.check(f'#actions .act:nth-child(1) .spdd-list input[value="{c}"]')
     pg.wait_for_timeout(200); got = pg.evaluate("[plan.actions[0].selection.species, document.querySelector('#actions .act:nth-child(1) details.spdd > summary').textContent, document.querySelector('#actions .act:nth-child(1) [data-spall]').checked, document.querySelector('#actions .act:nth-child(1) details.spdd').open, document.querySelector('#actions .act:nth-child(1) .hsum').textContent]")
     check('species: two ticked -> the plan holds their codes, the field and the summary name them, the list stays open', got[:4] == [','.join(codes[:2]), ', '.join(codes[:2]), False, True] and codes[0] in got[4], got)
@@ -209,6 +211,8 @@ with sync_playwright() as p:
     check('species: the Plant action takes a second species beside its first', sorted(got.split(',')) == sorted([first, other]), [first, other, got])
     pg.evaluate("plan.actions[0].selection.species = 'ZZZZ'; renderActions(); null"); z = pg.evaluate("[document.querySelector('#actions .act:nth-child(1) details.spdd > summary').textContent, !!document.querySelector('#actions .act:nth-child(1) .spdd-list input[value=\"ZZZZ\"]:checked')]")
     check('species: a code of the plan that the list does not hold is kept, ticked', z == ['ZZZZ', True], z)
+    pg.select_option('#engine', 'fvs'); pg.wait_for_timeout(400); fv = pg.evaluate("[...document.querySelectorAll('#actions .act:nth-child(1) .spdd-list label.spdd-i')].map(l => [(l.querySelector('.spdd-c') || {}).textContent || '', (l.querySelector('.spdd-n') || {}).textContent || ''])")
+    check('species: with FVSjl the list holds its codes with their names', dict(map(tuple, fv)).get('DF') == 'Douglas-fir' and dict(map(tuple, fv)).get('PP') == 'ponderosa pine', fv[:5])
     pg.evaluate("plan.actions = []; renderActions(); null")
     # ---- C: the map ----
     check('C2: the picture\'s date is not asked while the background is not an Esri archive release', pg.evaluate("document.getElementById('mtPictureRow').hidden") and not ESRI, ESRI)

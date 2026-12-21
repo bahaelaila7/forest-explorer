@@ -3,6 +3,11 @@
 The Explorer's version is in `public/version.json` (and `Project.toml`, kept the same by `test/version.js`). MAJOR: a saved plan, a report or a
 bundle of the version before is no longer read. MINOR: something new. PATCH: a fix. The engines and the data have versions of their own.
 
+## 0.2.9 (2026-12-21)
+
+- The species checklists show each species' name beside its code (FIA's common names; `scripts/species_names.py` makes the table from FIA's
+  reference table). The pooled species of a parameter set read "other softwoods, pooled" and "other hardwoods, pooled".
+
 ## 0.2.8 (2026-12-21)
 
 - "Basal area by species and diameter" is drawn per acre (ft²/ac, named on the axis), in the panel and in the report. It held the totals of
