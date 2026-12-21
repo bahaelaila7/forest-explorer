@@ -600,6 +600,6 @@ const PanUI = (() => {
 
   return { init, setEngine, engineDetail, isPan, plugin, engineLabel, esc, clone, snapshot, restore, chipTag, scenMeta, approx, refreshLabels, bauProblem,
            simBody, recoverFromError, preflight, harvestSummary, harvestRow, bauSummary, bauRow, bauHTML, bindActions, showWarnings, statusWithWarnings,
-           postYaml, loadSamples, fillSampleSelects, refreshSpecies, speciesPick, isPanId, engineById, curParams, accept, newHarvest, harvestProblems,
+           postYaml, loadSamples, fillSampleSelects, refreshSpecies, speciesPick, speciesList, spName, isPanId, engineById, curParams, accept, newHarvest, harvestProblems,
            renderPanBar, markEngine, shortLabel, preflightAt, setFvsSpecies: l => { PAN.fvsSpl = l; refreshSpecies(); } };
 })();

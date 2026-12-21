@@ -1,0 +1,98 @@
+# The page's commands
+
+What the Explorer does, as a list of named commands with typed inputs, for a program that drives the page for a person (an AI agent in or beside
+the browser). The list is in `public/commands.js`; this file says what it is for and what it holds. Its test is `test/ui_commands.py`.
+
+Only the list is built. How an agent reaches it (the browser's page-tools interface, a helper on the person's machine, a chat panel in the page)
+is open: see "Reaching the commands" below.
+
+## Calling
+
+```js
+await FECommands.ready()                      // the page has started
+FECommands.list()                             // [{ name, tier, description, inputSchema, readOnly }]
+await FECommands.call('set_area', { stands_at: [{ lat: 30.002, lng: -82.498 }] })
+// -> { ok: true, area: { chosen: true, stands: 1, acres_of_forest: 42.3, ... } }
+// -> { ok: false, error: 'No stand of the stand map shown covers the point ...' }
+```
+
+`call` never throws. A command that is refused answers `ok: false` with `error` in plain words, the page's own where the page has them.
+`inputSchema` is JSON Schema, so the list goes as it is into any tool interface that takes a name, a description and a schema.
+
+## Rules
+
+- **A command does what the page's control does.** It sets the control and lets the page's handler act, or calls the function behind the button.
+  The person sees on the page what the agent did.
+- **Short answers.** A result is a few numbers (start, end, change, peak); the series over the years, the species and the notes of a run come when
+  asked for (`include`). Long lists (counties, species) come only when asked for.
+- **No polling.** A command that reads the area or runs a scenario answers when that is done. `run_scenario` with `wait: false` and `run_status`
+  are there for an agent that chooses not to wait.
+- **Only what changed.** A command that sets something answers with what is now so, not with the whole state.
+- **One after the other.** Commands that change something run in the order they were called. While a run is under way they are refused; the
+  commands that only read, and those of the map, still answer.
+
+## Granular commands: one step of the page each
+
+| Command | What it does |
+|---|---|
+| `get_state` | Where things stand: map, vegetation source, engine, area, plan, scenarios, what the map shows |
+| `list_options` | What is on offer: sources, engines, backgrounds, layers, measures, templates; on request counties, species, the form of a plan and of a climate |
+| `describe_ground` | The county, the ground and the mapped stand at a point (default: the map centre) |
+| `go_to` | Move the map to a county of the stand map, or to a point |
+| `set_area` | Choose the area: a shape as a drawn area, the stands inside a shape, stands by number, or the stands under points |
+| `clear_area` | Clear the area |
+| `summarize_area` | The vegetation of the area now: acres, stand age, basal area, leading species |
+| `set_source` | The vegetation source, and what mapped stands take their vegetation from |
+| `set_engine` | The engine, and its climate scenario where it takes one |
+| `get_plan` | The plan whole, with a line for each action |
+| `set_plan` | Replace the plan |
+| `add_action` | Add one action: a preset, or a whole action |
+| `remove_action` | Remove an action by its number |
+| `set_action_field` | Change one field of one action, or the plan's periods |
+| `check_plan` | Can the plan run, and if not, what stops it |
+| `run_scenario` | Run the plan; answers with the short result when the run is done |
+| `run_status` | Is a run under way, how far is it, how did the last one end |
+| `get_results` | The result of a scenario, short or with series, species and notes |
+| `select_scenario` | Make a scenario the active one |
+| `delete_scenario` | Delete a scenario |
+| `compare_scenarios` | The scenarios side by side at their last year |
+| `set_map_display` | Background, layers, colouring, the period of a result |
+| `reset_view` | North up, seen from straight above |
+
+## Composites: a whole piece of work in one call
+
+Each is built from the granular commands above, so every step has one implementation.
+
+| Command | What it does |
+|---|---|
+| `plan_from_template` | The whole plan from a pattern: grow only, thin, partial cut, clearcut and replant, cut as usual |
+| `set_up` | Source, engine and area in one call |
+| `what_if` | Set what is given of source, engine, area and plan, run it, answer with the short result |
+| `compare_plans` | Run several plans on the area, one after the other, and answer with them side by side |
+| `look_at` | Move the map and set what it shows |
+| `snapshot` | State, plan, the area's vegetation and the active result in one answer |
+| `do` | Several commands in order in one call; stops at the first one refused |
+
+## The plan
+
+`{ name, periods, years_per_period, actions }`. An action is the page's own: `kind` is `harvest` (a cut), `plant` or `bau_harvest` (Cut as usual);
+`cycle` is the period at which it happens (0 = now, 1 = after the first period). Parts left out take the starting values of "+ Add action".
+`list_options` with `what: ["plan"]` gives an action of each kind and the choices of every field. A plan file saved by the page reads too.
+
+## Not in the list, on purpose
+
+- The person's files: upload and download of areas, plans, bundles, the report, parameter sets.
+- The inventory-plot panel: plot locations are protected.
+- The harvest budget across stands (FVSjl).
+
+## Reaching the commands
+
+Not built. The list is made for three routes, none of which needs a server of ours for the person's own subscription:
+
+- the browser's page-tools interface (WebMCP): the page declares the list and the browser's agent calls it;
+- a small helper on the person's machine that a desktop app or command-line agent starts, and that talks to the open tab;
+- an agent that runs script in the page (a browser agent) calling `FECommands` directly.
+
+A chat panel inside the page is a fourth route; it needs the person's API key, not a subscription.
+
+What the area, the plan and the results say goes to whoever runs the agent. The page should say so where it offers a route.

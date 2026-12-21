@@ -3,6 +3,15 @@
 The Explorer's version is in `public/version.json` (and `Project.toml`, kept the same by `test/version.js`). MAJOR: a saved plan, a report or a
 bundle of the version before is no longer read. MINOR: something new. PATCH: a fix. The engines and the data have versions of their own.
 
+## 0.3.0 (2026-12-21)
+
+- New: the page's commands (`public/commands.js`, `docs/COMMANDS.md`). What the Explorer does is now also a list of 30 named commands with
+  typed inputs, for a program that drives the page for a person (an AI agent): `FECommands.list()` and `FECommands.call(name, inputs)`.
+  23 commands are one step of the page each (choose the area, set the plan, run, read the result, set what the map shows); 7 do a whole
+  piece of work in one call (`what_if`, `compare_plans`, `set_up`, `look_at`, `plan_from_template`, `snapshot`, `do`). Answers are short
+  unless more is asked for, a run answers when it is done, and what is refused is said in the page's own words. Nothing on the page looks
+  different, and nothing reaches an agent yet: how one is connected is not built.
+
 ## 0.2.9 (2026-12-21)
 
 - The species checklists show each species' name beside its code (FIA's common names; `scripts/species_names.py` makes the table from FIA's

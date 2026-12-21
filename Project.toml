@@ -1,6 +1,6 @@
 name = "ForestExplorer"
 uuid = "b2d4e6a8-1c3f-4a5b-9d7e-0f1a2b3c4d5e"
-version = "0.2.9"
+version = "0.3.0"
 
 [deps]
 ArchGDAL = "c9ce4bd3-c3d5-55b8-8973-c0e20141b8c3"
