@@ -318,5 +318,15 @@ with sync_playwright() as p:
     check('D10: no AOI / PPE / cyc / tpa / L4 / AGB / donor / cohort / STDORGCD in what the panels show', not jargon, jargon)
     check('no console errors', not errors, errors[:5])
     check('no request left this page but for background tiles (answered here with a grey tile)', all(('arcgis' in u or 'openstreetmap' in u or 'eox.at' in u or 'nationalmap' in u) for u in OUTSIDE), sorted(set(OUTSIDE))[:5])
+    # the stands switch: off and on again to compare the stands with the background leaves the map where it is; only where no stand is in view does it go to them
+    sw = ctx.new_page(); sw.on('pageerror', lambda e: errors.append('switch: ' + str(e))); sw.goto(BASE + '/?mock=1'); sw.wait_for_function("typeof map !== 'undefined' && map.getLayer && map.getLayer('stands-fill')", timeout=180000); time.sleep(1.5)
+    where = "[+map.getCenter().lng.toFixed(4), +map.getCenter().lat.toFixed(4), +map.getZoom().toFixed(2)]"
+    flip = "on => { const o = document.getElementById('stOn'); o.checked = on; o.dispatchEvent(new Event('change')); }"
+    sw.evaluate("(() => { const s = document.getElementById('stArea'); s.value = 'county:12001'; s.dispatchEvent(new Event('change')); })()"); sw.wait_for_function("map.getLayer('stands-fill')", timeout=30000); time.sleep(1.5)
+    sw.evaluate("map.jumpTo({ center: [-82.498, 30.002], zoom: 15.5 })"); time.sleep(0.5); w0 = sw.evaluate(where)
+    sw.evaluate(flip, False); time.sleep(0.4); off = sw.evaluate("!map.getLayer('stands-fill')"); sw.evaluate(flip, True); sw.wait_for_function("map.getLayer('stands-fill')", timeout=30000); time.sleep(1.5)
+    check('the stands switched off and on again: the map stays where it is', off and sw.evaluate(where) == w0 == [-82.498, 30.002, 15.5], [w0, sw.evaluate(where)])
+    sw.evaluate(flip, False); sw.evaluate("map.jumpTo({ center: [-84.0, 33.0], zoom: 12 })"); time.sleep(0.5); sw.evaluate(flip, True); sw.wait_for_function("map.getLayer('stands-fill')", timeout=30000); time.sleep(1.8); w2 = sw.evaluate(where)
+    check('the stands switched on where none is in view: the map goes to them', -82.51 < w2[0] < -82.44 and 29.99 < w2[1] < 30.05, w2)
     b.close()
 print('UI_USABILITY_DONE' if ok else 'UI_USABILITY_FAILED'); sys.exit(0 if ok else 1)

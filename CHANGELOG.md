@@ -3,6 +3,17 @@
 The Explorer's version is in `public/version.json` (and `Project.toml`, kept the same by `test/version.js`). MAJOR: a saved plan, a report or a
 bundle of the version before is no longer read. MINOR: something new. PATCH: a fix. The engines and the data have versions of their own.
 
+## 0.4.0 (2026-12-21)
+
+- The downloaded report is redesigned: what happened first, the detail after.
+  - It opens with the area in one line and "At a glance": a few sentences worked out from the results (where carbon and standing volume
+    end, who removes most wood, what was not done as asked), then a row of figures per scenario. A difference under 2 % reads "about the same".
+  - Each plan has a card with its periods on a time line. Lines are named at their ends; removed volume is drawn as bars per period.
+  - The run notes and the numbers behind every chart are in the last section, "How the runs were made".
+  - Colours are made for white paper (scenarios and species), and scenarios also differ by dash and marker, so a grey print reads.
+  - Printed on Letter or A4, no chart, card or table is cut by a page.
+- Fix: switching the stands off and on again no longer zooms out to the whole stand map. The map moves only when no stand is in view.
+
 ## 0.3.1 (2026-12-21)
 
 - The page's commands find their way. New command `find_stands`: the mapped stands round a point, in the map's view or in a county, by
