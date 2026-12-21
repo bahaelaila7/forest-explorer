@@ -109,6 +109,7 @@ async function boot() {
   if (SOURCES.some(s => s.land)) {
     el('bareRow').hidden = false; el('bareHint').hidden = false; el('showBare').onchange = () => updateBare();
     el('convRow').hidden = false; el('convHint').hidden = false; el('showConv').onchange = () => updateBare();
+    el('showFence').onchange = () => updateBare();
     updateBare(false);
   }
   if (SOURCES.some(s => s.land_change)) {                        // a source with the proposed rule changes on file (land_change.tif)
@@ -315,8 +316,15 @@ function updateBare(layer = true){                              // layer false: 
   el('convKey').style.background = rs ? 'linear-gradient(90deg,#c2185b 0 33%,#fdd835 33% 66%,#bdbdbd 66%)' : '#9e9e9e';
   el('convHint').innerHTML = `Ground that was forest (or holds trees) and is developed or farm land, or a road, by the layers of ${esc(landSrc.year || 'the source’s year')}: not forest land, so it holds no stand and no vegetation, and it is not open ground to plant. ${esc(landSrc.name)}: ${Math.round(ha['3'] || 0).toLocaleString()} ha.` +
     (rs ? ' Why, by colour:<br>' + Object.keys(rs.names).map(k => `<span title="${esc((rs.why || {})[k] || '')}"><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${REASON_COLORS[k] || '#9e9e9e'}"></i> ${esc(rs.names[k])} · ${Math.round((rs.hectares || {})[k] || 0).toLocaleString()} ha</span>`).join('<br>') + '<br>The map tools name the ground at the map centre.' : '');
-  if (layer) { setBareVisible(el('showBare').checked, landSrc.id); setConvVisible(el('showConv').checked, landSrc.id); }
+  /* The ground on the fence (2026-12-21): the converted ground that could be forest land, as a layer of its own, where the source holds the
+     explanations. It marks what the sources leave unsettled; it does not mark a tree farm on ground that never read as forest (no layer names that). */
+  const fence = rs ? FENCE.filter(k => rs.names[k]) : []; el('fenceRow').hidden = el('fenceHint').hidden = !fence.length; if (!fence.length) el('showFence').checked = false;
+  if (fence.length) el('fenceHint').innerHTML = `Ground the rule keeps out of forest land while the sources do not settle it: no stand and no vegetation here, and it may be forest land all the same. ${esc(landSrc.name)}: ${Math.round(fence.reduce((t, k) => t + ((rs.hectares || {})[k] || 0), 0)).toLocaleString()} ha.<br>` +
+    fence.map(k => `<span title="${esc((rs.why || {})[k] || '')}"><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${REASON_COLORS[k]}"></i> ${esc(FENCE_NAMES[k] || rs.names[k])} · ${Math.round((rs.hectares || {})[k] || 0).toLocaleString()} ha</span>`).join('<br>') +
+    '<br>Not marked: a tree farm or an orchard planted on ground that never read as forest. No layer here names it.';
+  if (layer) { setBareVisible(el('showBare').checked, landSrc.id); setConvVisible(el('showConv').checked, landSrc.id); setFenceVisible(el('showFence').checked && fence.length > 0, landSrc.id); }
 }
+const FENCE = ['9', '10', '4'], FENCE_NAMES = {9: 'recent forest loss, no regrowth yet: potential forest', 10: 'cleared long ago, no trees since', 4: 'farm type, trees standing (orchard, tree farm, trees in pasture)'};    // as the server's FENCE_REASONS
 const REASON_COLORS = {1:'#4d4d4d', 2:'#f48fb1', 3:'#c2185b', 4:'#dce775', 5:'#fdd835', 6:'#8d6e63', 7:'#bdbdbd', 8:'#7e57c2', 9:'#00bcd4', 10:'#ff7043'};    // as the server's REASON_RGBA
 const offerAttrs = info => { [...el('attr').options].forEach(o => { o.disabled = !!info.attrs && !info.attrs.includes(o.value); }); };   // a statistics source holds some attributes only
 function setDataSource(id, quiet){                               // quiet: the start (C5), the map's view kept
@@ -350,6 +358,15 @@ function setChangeVisible(on){                                  // the proposed 
   if (!on || !src) return;
   map.addSource('landchange', {type:'raster', tileSize:256, tiles:[`/landtiles/change/{z}/{x}/{y}.png?source=${encodeURIComponent(src.id)}`]});
   map.addLayer({id:'landchange', type:'raster', source:'landchange', paint:{'raster-opacity':0.9, 'raster-resampling':'nearest'}}, aoiBeforeId());
+}
+function setFenceVisible(on, id){                              // the ground on the fence, above the other land layers
+  const src = map.getSource('fenceland'), url = `/landtiles/fence/{z}/{x}/{y}.png?source=${encodeURIComponent(id)}`;
+  if (on && src && src.tiles && src.tiles[0] === url && map.getLayer('fenceland')) return;
+  if (map.getLayer('fenceland')) map.removeLayer('fenceland');
+  if (src) map.removeSource('fenceland');
+  if (!on) return;
+  map.addSource('fenceland', {type:'raster', tileSize:256, tiles:[url]});
+  map.addLayer({id:'fenceland', type:'raster', source:'fenceland', paint:{'raster-opacity':0.9, 'raster-resampling':'nearest'}}, aoiBeforeId());
 }
 function setConvVisible(on, id){                               // converted ground in grey, under the bare layer
   const src = map.getSource('convland'), url = `/landtiles/converted/{z}/{x}/{y}.png?source=${encodeURIComponent(id)}`;
@@ -400,7 +417,7 @@ function mapControls(){
   const setOpen = o => { el('lgBody').hidden = !o; el('lgTog').textContent = o ? '–' : '+'; };
   setOpen(open); el('lgHead').onclick = () => { const o = el('lgBody').hidden; setOpen(o); FEUI.set({ legend: o }); };
   let t = null; map.on('styledata', () => { clearTimeout(t); t = setTimeout(updateMapLegend, 120); });
-  document.addEventListener('change', e => { if (/^(showAttr|attr|showSim|simMapMetric|showBare|showConv|showChange|stOn|stColor)$/.test(e.target.id)) setTimeout(updateMapLegend, 50); });
+  document.addEventListener('change', e => { if (/^(showAttr|attr|showSim|simMapMetric|showBare|showConv|showFence|showChange|stOn|stColor)$/.test(e.target.id)) setTimeout(updateMapLegend, 50); });
   updateMapLegend();
 }
 function updateMapLegend(){
@@ -410,6 +427,7 @@ function updateMapLegend(){
   if (attrVisible() && map.getLayer('treemap') && attrs[curAttr]) { const a = attrs[curAttr]; parts.push(ramp(`${a.label}${a.units ? ' (' + a.units + ')' : ''} · ${sourceInfo().name || ''}`, CMAP_CSS[a.cmap] || CMAP_CSS.viridis, fmt(a.lo), fmt(a.hi))); }
   if (map.getLayer('bareland')) parts.push(`<div class="lg-s"><span class="stkey"><i style="background:${el('bareKey').style.background}"></i>bare forest land (cleared, not converted)</span></div>`);
   if (map.getLayer('convland')) parts.push(`<div class="lg-s"><span class="stkey"><i style="background:${el('convKey').style.background}"></i>converted ground (not forest land)</span></div>`);
+  if (map.getLayer('fenceland')) parts.push(`<div class="lg-s"><div class="lg-h">On the fence: not forest land by the rule, but it could be</div>${FENCE.map(k => `<span class="stkey"><i style="background:${REASON_COLORS[k]}"></i>${esc(FENCE_NAMES[k])}</span>`).join(' ')}</div>`);
   if (map.getLayer('landchange')) parts.push(`<div class="lg-s"><span class="stkey"><i style="background:#00e676"></i>would become forest land</span> <span class="stkey"><i style="background:#ff1744"></i>would leave it</span></div>`);
   const sim = lastSim && el('showSim').checked && (map.getLayer('simlayer') || map.getLayer('simstands-fill'));
   if (sim) parts.push(ramp(`Run result: ${(el('simMapMetric').selectedOptions[0] || {}).textContent || ''} · ${el('simTime').textContent}`, el('simLegbar').style.background, el('simLegLo').textContent, el('simLegHi').textContent));

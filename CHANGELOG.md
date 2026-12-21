@@ -3,6 +3,14 @@
 The Explorer's version is in `public/version.json` (and `Project.toml`, kept the same by `test/version.js`). MAJOR: a saved plan, a report or a
 bundle of the version before is no longer read. MINOR: something new. PATCH: a fix. The engines and the data have versions of their own.
 
+## 0.2.4 (2026-12-21)
+
+- "On the fence" (under the map display, beside bare and converted ground): the ground the forest-land rule keeps out while the sources do not
+  settle it, as a layer of its own: a recent forest loss under a pasture type (potential forest), ground cleared long ago with no trees since,
+  and a farm type that holds trees (orchard, tree farm, trees in pasture). It is offered where the source explains its converted ground. The
+  ground readout of the map tools marks such ground "on the fence". Not marked: a tree farm on ground that never read as forest.
+- Fix, streamed form: ground "cleared long ago, no trees since" drew grey in the converted layer; it has its colour now, as on the server.
+
 ## 0.2.3 (2026-12-21)
 
 - Esri backgrounds back to December 2014 (the last release of each year).
