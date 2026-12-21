@@ -264,7 +264,12 @@ const StandsUI = (() => {
       const n = S.data.features.length, ha = S.data.features.reduce((a, f) => a + (f.properties.area_ha || 0), 0);
       say(`${n.toLocaleString()} stands · ${Math.round(ha).toLocaleString()} ha forest land`);
       legend();
-    } catch (err) { say('error: ' + err.message); $('stOn').checked = false; S.on = false; }
+    } catch (err) {
+      // the built-in prototype area is not on every server: the switch then shows the first stand map or county that is there
+      const next = AREAS.find(x => x !== S.area && (x.tiles || x.state));
+      if (S.area === AREAS[0] && !S.area.tiles && !S.area.state && next) { setArea(next, fit, true); return; }
+      say('error: ' + err.message); $('stOn').checked = false; S.on = false;
+    }
   }
   /* ---------------- projected stands (simulation result) ---------------- */
   function simFeatures(sim, metric, cycle) {
