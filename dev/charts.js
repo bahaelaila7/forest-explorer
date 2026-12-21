@@ -8,6 +8,8 @@ const Charts = (() => {
   const THEME = { dark:  { grid: '#26332b', text: '#8ba393', other: '#64748b' },
                   light: { grid: '#e5e7eb', text: '#4b5563', other: '#94a3b8' } };
   const PALETTE = ['#4ade80', '#38bdf8', '#f59e0b', '#f472b6', '#a78bfa', '#facc15', '#fb7185', '#2dd4bf', '#94a3b8'];
+  /* the same hues in darker steps for a white page (the report): each at least 3:1 on white, neighbours told apart also under red-green colour blindness */
+  const PALETTE_LIGHT = ['#16a34a', '#0284c7', '#d97706', '#db2777', '#7c3aed', '#a88a00', '#be123c', '#0d9488', '#64748b'];
   const RAMPS = { greens: ['#f7fcf5', '#c7e9c0', '#74c476', '#238b45', '#00441b'], viridis: ['#440154', '#414487', '#2a788e', '#22a884', '#7ad151', '#fde725'],
                   magma: ['#000004', '#3b0f70', '#8c2981', '#de4968', '#fe9f6d', '#fcfdbf'] };
   const num = (n, d = 0) => Number(n).toLocaleString(undefined, { maximumFractionDigits: d });
@@ -48,12 +50,13 @@ const Charts = (() => {
 
   /* ---- species × diameter class ---- */
   /* one colour per species over several cell lists (so charts of several times and scenarios read alike): the species with the most basal
-     area take the palette, the rest are "other" -> { order: [symbols], color: {symbol: colour}, name: {symbol: common name}, hasOther } */
-  function speciesColors(cellLists) {
+     area take the palette (theme 'light': PALETTE_LIGHT), the rest are "other" -> { order: [symbols], color: {symbol: colour}, name: {symbol: common name}, hasOther } */
+  function speciesColors(cellLists, theme) {
+    const pal = theme === 'light' ? PALETTE_LIGHT : PALETTE;
     const total = {}, name = {};
     cellLists.forEach(cells => (cells || []).forEach(c => { total[c.symbol] = (total[c.symbol] || 0) + c.ba; name[c.symbol] = c.common || name[c.symbol] || ''; }));
-    const order = Object.keys(total).sort((a, b) => total[b] - total[a]).slice(0, PALETTE.length - 1), color = {};
-    order.forEach((s, i) => { color[s] = PALETTE[i]; });
+    const order = Object.keys(total).sort((a, b) => total[b] - total[a]).slice(0, pal.length - 1), color = {};
+    order.forEach((s, i) => { color[s] = pal[i]; });
     return { order, color, name, hasOther: Object.keys(total).length > order.length };
   }
   /* the diameter classes of several cell lists as one even axis: every class from the smallest to the largest lower bound, in equal steps
@@ -123,6 +126,85 @@ const Charts = (() => {
   function linesLegend(series) {
     return series.map(s => `<span><i class="sw" style="background:${s.color}"></i>${esc(s.name)}</span>`).join('');
   }
-  return { PALETTE, RAMPS, ramp, rampCss, ticks, valueAxis, axisLeft, perAcre, speciesColors, dbhClasses, dbhMax, speciesDbh, speciesLegend, lines, linesLegend, num, esc };
+
+  /* ---- for the report on paper (report.js): lines named at their ends, a dash and a marker shape per scenario, bars per period ---- */
+  const INK = { text: '#191919', muted: '#5f6368', grid: '#e7e7e7', axis: '#b8b8b8' };
+  /* label positions near ys that keep at least `gap` apart inside [lo, hi]: pushed down in order, then back up from the bottom */
+  function nudge(ys, gap, lo, hi) {
+    const order = ys.map((y, i) => i).sort((a, b) => ys[a] - ys[b] || a - b), out = ys.slice();
+    let last = -Infinity; order.forEach(i => { out[i] = Math.max(ys[i], lo, last + gap); last = out[i]; });
+    let next = Infinity; [...order].reverse().forEach(i => { out[i] = Math.min(out[i], hi, next - gap); next = out[i]; });
+    return out;
+  }
+  /* a marker of a shape (ReportText.SHAPES) at x, y, radius r, with a white ring so it stays legible where lines cross */
+  function marker(shape, x, y, r, color) {
+    const f = v => v.toFixed(1), ring = ` stroke="#fff" stroke-width="1.5"`;
+    if (shape === 'square') return `<rect x="${f(x - r * 0.9)}" y="${f(y - r * 0.9)}" width="${f(r * 1.8)}" height="${f(r * 1.8)}" fill="${color}"${ring}/>`;
+    if (shape === 'triangle') return `<path d="M${f(x)},${f(y - r * 1.15)} L${f(x + r * 1.1)},${f(y + r * 0.8)} L${f(x - r * 1.1)},${f(y + r * 0.8)}Z" fill="${color}"${ring}/>`;
+    if (shape === 'down') return `<path d="M${f(x)},${f(y + r * 1.15)} L${f(x + r * 1.1)},${f(y - r * 0.8)} L${f(x - r * 1.1)},${f(y - r * 0.8)}Z" fill="${color}"${ring}/>`;
+    if (shape === 'diamond') return `<path d="M${f(x)},${f(y - r * 1.25)} L${f(x + r * 1.15)},${f(y)} L${f(x)},${f(y + r * 1.25)} L${f(x - r * 1.15)},${f(y)}Z" fill="${color}"${ring}/>`;
+    if (shape === 'ring') return `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r * 0.85)}" fill="#fff" stroke="${color}" stroke-width="2"/>`;
+    if (shape === 'box') return `<rect x="${f(x - r * 0.8)}" y="${f(y - r * 0.8)}" width="${f(r * 1.6)}" height="${f(r * 1.6)}" fill="#fff" stroke="${color}" stroke-width="2"/>`;
+    if (shape === 'plus') return `<path d="M${f(x - r)},${f(y)} H${f(x + r)} M${f(x)},${f(y - r)} V${f(y + r)}" stroke="${color}" stroke-width="2.4"/>`;
+    return `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="${color}"${ring}/>`;
+  }
+  /* the key of a series in a legend: a short stretch of its line with its dash and marker */
+  const seriesKey = s => `<svg class="key" viewBox="0 0 30 12" width="30" height="12" aria-hidden="true"><path d="M1,6 H29" stroke="${s.color}" stroke-width="2" stroke-dasharray="${s.dash || ''}"/>${marker(s.shape, 15, 6, 3.6, s.color)}</svg>`;
+  const shortName = (t, n = 22) => t.length > n ? t.slice(0, n - 1) + '…' : t;
+  /* the values a chart shows on hover (the report's own small script reads data-hover): the x positions in viewBox units, the times, the values */
+  const hoverData = (xs, X, series, digits, unit) => esc(JSON.stringify({ x: xs.map(x => +X(x).toFixed(1)), t: xs.map(x => x === 0 ? 'today' : `+${x} yr`), u: unit,
+    s: series.map(s => ({ n: s.name, c: s.color, v: xs.map(x => { const p = s.pts.find(q => q.x === x); return p ? num(p.y, digits) : '–'; }) })) }));
+  function xAxis(xs, X, mL, pw, ph, mT, H, title, spacing) {
+    let g = `<line x1="${mL}" y1="${mT + ph}" x2="${mL + pw}" y2="${mT + ph}" stroke="${INK.axis}"/>`;
+    const label = x => x === 0 ? 'today' : '+' + x;
+    ticks(xs.map(label), spacing || (xs.length > 1 ? pw / (xs.length - 1) : pw)).forEach(i => {
+      g += `<line x1="${X(xs[i]).toFixed(1)}" y1="${mT + ph}" x2="${X(xs[i]).toFixed(1)}" y2="${mT + ph + 4}" stroke="${INK.axis}"/><text x="${X(xs[i]).toFixed(1)}" y="${mT + ph + 16}" text-anchor="middle" font-size="11" fill="${INK.muted}">${label(xs[i])}</text>`;
+    });
+    return g + `<text x="${mL + pw / 2}" y="${H - 4}" text-anchor="middle" font-size="11" fill="${INK.muted}">${esc(title || 'years from now')}</text>`;
+  }
+  const grid = (axis, Y, x0, x1) => axis.values.map(v => `<line x1="${x0}" y1="${Y(v).toFixed(1)}" x2="${x1}" y2="${Y(v).toFixed(1)}" stroke="${INK.grid}"/><text x="${x0 - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${INK.muted}">${num(v, axis.digits)}</text>`).join('');
+  /* series: [{ name, color, dash, shape, pts: [{x, y}] }]; opts: W, H, unit and digits (for hover), xTitle. Each line is named at its end, the
+     names nudged apart and tied to their line by a short leader. One value axis from 0. */
+  function labelledLines(series, opts = {}) {
+    const W = opts.W || 760, H = opts.H || 250, mT = 12, mB = 42, xs = [...new Set(series.flatMap(s => s.pts.map(p => p.x)))].sort((a, b) => a - b);
+    const yAxis = valueAxis(Math.max(0, ...series.flatMap(s => s.pts.map(p => p.y)))), mL = axisLeft(yAxis, 44) + 4, names = series.map(s => shortName(s.name));
+    const mR = Math.min(190, Math.max(...names.map(n => n.length)) * 6.4 + 26), pw = W - mL - mR, ph = H - mT - mB, xmax = Math.max(1, ...xs);
+    const X = x => mL + pw * x / xmax, Y = y => mT + ph - ph * y / yAxis.top;
+    let g = grid(yAxis, Y, mL, mL + pw) + xAxis(xs, X, mL, pw, ph, mT, H, opts.xTitle);
+    g += `<line class="xh" x1="0" y1="${mT}" x2="0" y2="${mT + ph}" stroke="${INK.muted}" stroke-width="1" visibility="hidden"/>`;
+    const ends = series.map(s => s.pts.length ? s.pts[s.pts.length - 1] : null), at = nudge(ends.map(p => p ? Y(p.y) : mT), 14, mT + 4, mT + ph);
+    series.forEach((s, k) => {
+      if (!s.pts.length) return;
+      g += `<path d="M${s.pts.map(p => X(p.x).toFixed(1) + ',' + Y(p.y).toFixed(1)).join(' L')}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${s.dash ? ` stroke-dasharray="${s.dash}"` : ''}/>`;
+    });
+    series.forEach((s, k) => { s.pts.forEach(p => { g += marker(s.shape, X(p.x), Y(p.y), 3.6, s.color); }); });
+    series.forEach((s, k) => {
+      const p = ends[k]; if (!p) return;
+      const x0 = X(p.x) + 6, y0 = Y(p.y), lx = mL + pw + 12;
+      g += `<path d="M${x0.toFixed(1)},${y0.toFixed(1)} L${(lx - 4).toFixed(1)},${at[k].toFixed(1)}" stroke="${INK.axis}" fill="none"/>`
+        + `<text x="${lx}" y="${(at[k] + 4).toFixed(1)}" font-size="11.5" fill="${INK.text}">${esc(names[k])}</text>`;
+    });
+    return `<svg class="hov" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block" data-hover="${hoverData(xs, X, series, opts.digits || 0, opts.unit || '')}" role="img" aria-label="${esc(opts.label || '')}">${g}</svg>`;
+  }
+  /* series: [{ name, color, slot, pts: [{x, y}] }] (the scenarios that have any); bars side by side per time, 2 px apart, at most 24 px wide,
+     rounded at the top. Each bar carries class "bar s<slot>": the report's print style lays a texture on it. */
+  function groupedBars(series, opts = {}) {
+    const W = opts.W || 760, H = opts.H || 230, mT = 12, mB = 42, mR = 12;
+    const xs = [...new Set(series.flatMap(s => s.pts.filter(p => p.y > 0).map(p => p.x)).concat(series.flatMap(s => s.pts.map(p => p.x)).filter(x => x > 0)))].sort((a, b) => a - b);
+    const yAxis = valueAxis(Math.max(0, ...series.flatMap(s => s.pts.map(p => p.y)))), mL = axisLeft(yAxis, 44) + 4, pw = W - mL - mR, ph = H - mT - mB;
+    const band = pw / Math.max(1, xs.length), k = Math.max(1, series.length), bw = Math.max(2, Math.min(24, (band * 0.78 - 2 * (k - 1)) / k)), gw = k * bw + 2 * (k - 1);
+    const X = x => mL + band * (xs.indexOf(x) + 0.5), Y = y => mT + ph - ph * y / yAxis.top;
+    let g = grid(yAxis, Y, mL, mL + pw);
+    g += `<line class="xh" x1="0" y1="${mT}" x2="0" y2="${mT + ph}" stroke="${INK.muted}" stroke-width="1" visibility="hidden"/>`;
+    series.forEach((s, j) => s.pts.forEach(p => {
+      if (!(p.y > 0) || xs.indexOf(p.x) < 0) return;
+      const x = X(p.x) - gw / 2 + j * (bw + 2), y = Y(p.y), h = mT + ph - y, r = Math.min(4, bw / 2, h);
+      g += `<path class="bar s${s.slot}" d="M${x.toFixed(1)},${(mT + ph).toFixed(1)} V${(y + r).toFixed(1)} Q${x.toFixed(1)},${y.toFixed(1)} ${(x + r).toFixed(1)},${y.toFixed(1)} H${(x + bw - r).toFixed(1)} Q${(x + bw).toFixed(1)},${y.toFixed(1)} ${(x + bw).toFixed(1)},${(y + r).toFixed(1)} V${(mT + ph).toFixed(1)}Z" fill="${s.color}"/>`;
+    }));
+    g += xAxis(xs, X, mL, pw, ph, mT, H, opts.xTitle, band);
+    return `<svg class="hov" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block" data-hover="${hoverData(xs, X, series, opts.digits || 0, opts.unit || '')}" role="img" aria-label="${esc(opts.label || '')}">${g}</svg>`;
+  }
+  return { PALETTE, PALETTE_LIGHT, RAMPS, ramp, rampCss, ticks, valueAxis, axisLeft, perAcre, speciesColors, dbhClasses, dbhMax, speciesDbh, speciesLegend, lines, linesLegend, num, esc,
+           nudge, marker, seriesKey, labelledLines, groupedBars };
 })();
 if (typeof module !== 'undefined') module.exports = Charts;      // for the node test
