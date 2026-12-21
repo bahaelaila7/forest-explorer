@@ -119,8 +119,10 @@
   #engineHelp .etext{margin-top:4px;line-height:1.5;max-width:70ch}
   .vegnote{margin-top:6px}
   /* the progress of a run: a pill at the top centre of the map (on a phone fixed to the window: the map may be scrolled away) */
-  #runPill{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:10px;background:rgba(10,16,13,.94);
-           border:1px solid var(--accent);border-radius:28px;padding:6px 10px 6px 6px;box-shadow:var(--shadow);max-width:min(560px,92%);font-size:12px}
+  /* fixed to the window, above everything: it stays in sight wherever the page or a panel is scrolled to; centred over the map, below the agent's bar when that shows */
+  #runPill{position:fixed;top:10px;left:calc(50% + 170px);transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:10px;background:rgba(10,16,13,.94);
+           border:1px solid var(--accent);border-radius:28px;padding:6px 10px 6px 6px;box-shadow:var(--shadow);max-width:min(560px,calc(100vw - 360px));font-size:12px}
+  #agentNote.full ~ main #runPill{top:64px} #agentNote.mark ~ main #runPill{top:40px}
   #runPill[hidden]{display:none}
   #runPill .ring{width:40px;height:40px;flex:none;transform:rotate(-90deg)} #runPill circle{fill:none;stroke-width:4}
   #runPill .rbg{stroke:var(--line)} #runPill .rfg{stroke:var(--accent);stroke-linecap:round;transition:stroke-dashoffset .3s}
@@ -129,7 +131,7 @@
   #runPill .ptext{min-width:0} #pillLine{font-weight:600} #runPill .psub{color:var(--muted);font-family:var(--mono);font-size:11px}
   #runPill.err{border-color:#f87171} #runPill.err .rfg{stroke:#f87171} #runPill.done .rfg{stroke:var(--accent2)}
   #pillX{background:none;border:none;color:var(--ink);font-size:18px;cursor:pointer;line-height:1}
-  @media(max-width:760px){#runPill{position:fixed;top:6px}}
+  @media(max-width:760px){#runPill{top:6px;left:50%;max-width:92%} #agentNote.full ~ main #runPill{top:96px} #agentNote.mark ~ main #runPill{top:36px}}
   /* an AI agent uses the page (webmcp.js): a bar across the top in a row of its own (it covers nothing), after OK a small mark in a thin row */
   #agentNote{grid-column:1 / -1;grid-row:1;font-size:13px;line-height:1.45} #agentNote[hidden],#agentFull[hidden],#agentMark[hidden]{display:none}
   #app.agent{grid-template-rows:auto 1fr auto} #app.agent>aside,#app.agent>main{grid-row:2} #app.agent>#planpanel{grid-row:3}
