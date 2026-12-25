@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+message: "If you use Forest Explorer, please cite it as below. Please also cite the growth model you ran (FVSjl and FVS, or the LANDIS-II extensions) and the data."
+type: software
+title: "Forest Explorer: a map-based explorer of forest growth and management scenarios"
+abstract: >-
+  Forest Explorer is a web application that shows forest vegetation maps, lets the user choose an area of interest, and
+  simulates how its forest grows under management scenarios. It runs FVSjl, a Julia port of the Forest Vegetation
+  Simulator, and Pan, which re-implements LANDIS-II style succession models. A streamed version runs in the browser
+  alone. It is not produced or endorsed by the USDA Forest Service.
+authors:
+  - family-names: AlAila
+    given-names: BahaaEddin
+    affiliation: "Institute for Artificial Intelligence, University of Georgia"
+    orcid: "https://orcid.org/0000-0002-3951-3765"
+version: 0.6.0
+license: MIT
+repository-code: "https://github.com/bahaelaila7/forest-explorer"
+url: "https://bahaelaila7.github.io/forest-explorer/"
+keywords:
+  - forest growth and yield
+  - forest simulation
+  - forest management scenarios
+  - TreeMap
+  - FVS
+  - LANDIS-II
+  - web application
+references:
+  - type: software
+    title: "FVSjl: a Julia port of the Forest Vegetation Simulator"
+    authors:
+      - family-names: AlAila
+        given-names: BahaaEddin
+        orcid: "https://orcid.org/0000-0002-3951-3765"
+    repository-code: "https://github.com/bahaelaila7/FVSjl"

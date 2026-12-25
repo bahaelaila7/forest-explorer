@@ -51,3 +51,37 @@ are in `TreeMap2022_CONUS_Tree_Table.csv` (the FVS tree list).
 ## Simulate boundary
 Single adapter: `simulate(plotInputs, scenario, cycles) -> per-cycle metrics`.
 FVSjl sits behind it; the same contract is what a future wasm FVSjl fulfils in-browser.
+
+## Attribution
+
+Forest Explorer was created and is maintained by **BahaaEddin AlAila**. It builds on the work of others:
+
+- **Growth models**: [FVSjl](https://github.com/bahaelaila7/FVSjl), a port of the USDA Forest Service's Forest Vegetation Simulator and
+  National Volume Estimator Library; and Pan, whose succession models re-implement the LANDIS-II extensions Biomass Succession and
+  PnET-Succession. The papers behind them are named in [PAN.md](PAN.md).
+- **Data**: TreeMap 2022 CONUS (RDS-2025-0032, USFS Research Data Archive) and the Forest Inventory and Analysis (FIA) database of the USDA
+  Forest Service; the other data sets are named in [PAN.md](PAN.md). Data keep the terms of their providers.
+- **Libraries in the page**: MapLibre GL JS, PMTiles and fflate; their licenses are in
+  [public/vendor/LICENSES.txt](public/vendor/LICENSES.txt).
+
+Forest Explorer is not produced, endorsed or supported by the USDA Forest Service.
+
+## How to cite
+
+GitHub's "Cite this repository" button gives a ready citation, taken from [CITATION.cff](CITATION.cff). In BibTeX:
+
+```bibtex
+@software{alaila_forest_explorer,
+  author  = {AlAila, BahaaEddin},
+  title   = {Forest Explorer: a map-based explorer of forest growth and management scenarios},
+  year    = {2026},
+  version = {0.6.0},
+  url     = {https://github.com/bahaelaila7/forest-explorer}
+}
+```
+
+Name the version you used, and cite the growth model you ran and the data as well.
+
+## License
+
+Forest Explorer is released under the [MIT License](LICENSE). The libraries and data named above keep their own terms.
