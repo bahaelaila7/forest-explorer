@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Simulations in the browser alone: the site as it is published (scripts/stream/make_site.sh, in a subfolder as on GitHub Pages), the bundles from a stand-in
 for the public bucket, the engine in WebAssembly, no server of ours. Needs public/engine (scripts/stream/bring_engine.py) and the bundles.
-  ... .uivenv/bin/python apps/forest-explorer/test/ui_sim.py BUNDLES SHOTS      PASS / FAIL lines, exit code 1 on any FAIL."""
+  ... .uivenv/bin/python test/ui_sim.py BUNDLES SHOTS      PASS / FAIL lines, exit code 1 on any FAIL."""
 import gzip, json, os, shutil, struct, sys, tempfile, threading, time, zlib
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.dirname(HERE); sys.path.insert(0, os.path.join(APP, 'scripts', 'stream')); import range_server as R

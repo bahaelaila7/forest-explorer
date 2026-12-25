@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The page in its STREAMED form, in headless Chromium: public/ from a plain static server, every datum by byte range from a stand-in for the public
 bucket (scripts/stream/range_server.py), no Forest Explorer server anywhere. Needs the bundles (scripts/stream/*) in a folder.
-  (from the repo root, the paths absolute, as test/ui_stand_tiles.py)  ... .uivenv/bin/python apps/forest-explorer/test/ui_stream.py BUNDLES [shots dir]
+  (from the repo root, the paths absolute, as test/ui_stand_tiles.py)  ... .uivenv/bin/python test/ui_stream.py BUNDLES [shots dir]
 PASS / FAIL lines, exit code 1 on any FAIL."""
 import atexit, gzip, json, os, shutil, struct, sys, tempfile, threading, time, zipfile, zlib
 from playwright.sync_api import sync_playwright

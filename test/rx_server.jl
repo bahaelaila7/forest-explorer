@@ -1,7 +1,7 @@
 # The server's side of the harvest prescriptions, checked without a server: the rules file is found, a plan's wish for the ownership map is seen,
 # a polygon's owner class is read from the ownership raster (against counts given in OWNER_EXPECT, from Python), the plot records carry it, and
 # the stands' logs merge. Exit code 0 and RX_SERVER_DONE: passed.
-#   julia --project=apps/forest-explorer --threads=1 apps/forest-explorer/test/rx_server.jl
+#   julia --project=. --threads=1 test/rx_server.jl
 #   OWNER_EXPECT = "lon,lat,half-width in degrees,class;..." (optional: boxes and the class Python's count gives them)
 using ForestExplorer
 const FE = ForestExplorer

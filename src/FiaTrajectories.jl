@@ -20,9 +20,9 @@ module FiaTrajectories
 
 using DuckDB, DBInterface, DataFrames, JSON3, HTTP, Oxygen
 
-const DEFAULT_DB = joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "FIA", "truth", "fia_truth_r4.duckdb")   # <workspace root>/FIA/...
+const DEFAULT_DB = joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", ".."))), "FIA", "truth", "fia_truth_r4.duckdb")   # <workspace root>/FIA/...
 db_path() = get(ENV, "FIA_TRAJ_DB", get(ENV, "PAN_FIA_DB", DEFAULT_DB))
-const DEFAULT_NIM_DB = joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "FIA", "nimiwae_r8", "fe_layer_ga", "nimiwae_ga.duckdb")
+const DEFAULT_NIM_DB = joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", ".."))), "FIA", "nimiwae_r8", "fe_layer_ga", "nimiwae_ga.duckdb")
 nim_db_path() = get(ENV, "FIA_NIM_DB", DEFAULT_NIM_DB)
 # D88 am. 1: NIMIWAE's completion in three representations, one DB each (FIA_DATA_PREP nimiwae_fe_layer.py): per-visit posterior medians,
 # one coherent posterior lineage per tree, and triple-goal values (Shen & Louis 1998: the set reproduces the posterior spread, each tree keeps its rank)

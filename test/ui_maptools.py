@@ -2,7 +2,7 @@
 """Offline UI check of the map tools (public/maptools.js): the real page in headless Chromium, NO server started. public/ files come from disk, the API
 from public/mock_pan.js (?mock=1), /countystands/* from made data (two counties; the outline of the first is a triangle inside its box).
 
-  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python apps/forest-explorer/test/ui_maptools.py [shots dir]
+  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python test/ui_maptools.py [shots dir]
   (from the repo root; the paths absolute)
 
 Checks (PASS / FAIL lines, exit code 1 on any FAIL): the box, both scale bars and the centre cross are there; the centre's coordinates and zoom follow

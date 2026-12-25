@@ -17,7 +17,7 @@ import ..FiaSim
 
 export pan_status, pan_call, pan_simulate, pan_load_params, pan_default_params, pan_climate_preview
 
-pan_repo() = get(ENV, "PAN_REPO", joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "landis_fe"))   # default: <workspace root>/landis_fe (root = the folder holding fe_pan, or WORKSPACE)
+pan_repo() = get(ENV, "PAN_REPO", joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", ".."))), "landis_fe"))   # default: <workspace root>/landis_fe (root = the folder holding forest-explorer, or WORKSPACE)
 worker_log() = get(ENV, "PAN_WORKER_LOG", joinpath(tempdir(), "pan_worker.log"))
 
 const ENGINE_PLUGIN = Dict("pan-biomass" => "biomass", "pan-pnet" => "pnet", "pan-hbad" => "hbad", "pan-hbad2" => "hbad2", "pan-hbad3p" => "hbad3p", "pan-hbad4p" => "hbad4p")

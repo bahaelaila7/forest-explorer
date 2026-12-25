@@ -38,7 +38,7 @@ end
 # module is loaded (`_read_settings!`, called by the module's __init__): a package's top level runs once, when it is compiled, and its values are
 # stored with the compiled code, so a setting given at a later start was ignored until the package happened to be compiled again.
 _treemap_tables_setting() = get(ENV, "FE_TREEMAP_TABLES") do
-    joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "derived", "treemap_tables", "gafl_2022.json")
+    joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", ".."))), "standmap", "data", "derived", "treemap_tables", "gafl_2022.json")
 end
 const TREEMAP_TABLES = Ref(_treemap_tables_setting())
 const _TREEMAP_TABLES = Dict{String,Any}(); const _TREEMAP_LOCK = ReentrantLock()
@@ -374,7 +374,7 @@ end
 # owner_class.tif = the map of about 2022 with 9 timber investment (corporate there, a TIMO's or a REIT's on the map of about 2017); without that
 # file the map of 2022 alone is read (no timber-investment class) ----
 _owner_tif_setting() = get(ENV, "FE_OWNER_TIF") do
-    d = joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "derived")
+    d = joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", ".."))), "standmap", "data", "derived")
     isfile(joinpath(d, "owner_class.tif")) ? joinpath(d, "owner_class.tif") : joinpath(d, "owner_2022.tif")
 end
 const OWNER_TIF = Ref(_owner_tif_setting())
@@ -384,7 +384,7 @@ const OWNER_CLASS = Dict{UInt32,String}(0 => "unknown forest", 3 => "family", 4 
 # ---- the site productivity class of the ground (standmap G62): band 1 of site_class_2022.tif is the class for the engines (1 to 7; 0 where the map
 # has no stand). Without the file the engine votes among the nearest inventory plots, as before ----
 _site_tif_setting() = get(ENV, "FE_SITE_TIF") do
-    joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "derived", "site_class_2022.tif")
+    joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", ".."))), "standmap", "data", "derived", "site_class_2022.tif")
 end
 const SITE_TIF = Ref(_site_tif_setting())
 
@@ -414,7 +414,7 @@ function _map_owner(geom5070)
     best = maximum(values(n)); sort!([k for (k, c) in n if c == best])[1]
 end
 
-_eco_l4_setting() = get(ENV, "ECO_L4_SHP", joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "EPA_ECOREGIONS", "us_eco_l4", "us_eco_l4_no_st.shp"))
+_eco_l4_setting() = get(ENV, "ECO_L4_SHP", joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", ".."))), "EPA_ECOREGIONS", "us_eco_l4", "us_eco_l4_no_st.shp"))
 const ECO_L4_SHP = Ref(_eco_l4_setting())
 
 "EPA L4 id (NA_L3CODE.US_L4CODE) of the polygon containing a point (EPSG:5070 metres); \"\" if none or the shapefile is missing."
@@ -451,7 +451,7 @@ end
 # one cohorts file a county in a folder beside the server's own files, read when asked for: <GEOID>.geojson, <GEOID>_cohorts.ae.json, index.json.
 # A county's stand has the id GEOID x 1,000,000 + its number in the county; the stands of the areas in public/stands have smaller ids.
 _county_stands_setting() = get(ENV, "FE_COUNTY_STANDS") do
-    joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "fe_stands")
+    joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", ".."))), "standmap", "data", "fe_stands")
 end
 const COUNTY_STANDS_DIR = Ref(_county_stands_setting())
 "The environment's settings as they are now (see `_treemap_tables_setting`); a folder of county stands that is named and is not there is said, not passed over."

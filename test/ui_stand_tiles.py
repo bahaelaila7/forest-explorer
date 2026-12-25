@@ -4,7 +4,7 @@ page in headless Chromium, NO server started. public/ files come from disk, the 
 layers of test/data/stand_tiles (built and checked by standmap scripts/test_g41_stand_tiles.py with KEEP_DIR: two counties, 168 square stands); the
 tile file is served by byte range, as the server does.
 
-  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python apps/forest-explorer/test/ui_stand_tiles.py [shots dir]
+  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python test/ui_stand_tiles.py [shots dir]
   (from the repo root; the paths absolute)
 
 Checks (PASS / FAIL lines, exit code 1 on any FAIL): the tiled area is offered when its record is there, and not without it; switched on, nothing

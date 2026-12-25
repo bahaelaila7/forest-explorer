@@ -3,7 +3,7 @@
 every /api/ request of the page is refused here, so the mock answers), /countystands/* from the made counties of test/data/stand_tiles (some stands
 given an age and the riparian mark here), every address outside this page answered with a grey tile. NO server is started.
 
-  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python apps/forest-explorer/test/ui_commands.py
+  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python test/ui_commands.py
   (from the repo root; the paths absolute)
 
 Checks (PASS / FAIL lines, exit code 1 on any FAIL): the list and its record; what is refused and in which words; the area chosen four ways; source and

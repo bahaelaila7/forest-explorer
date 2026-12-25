@@ -14,8 +14,8 @@
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [ -z "${JULIA_DEPOT_PATH:-}" ]; then
-  # here = <ws>/FVSjl/apps/forest-explorer  ->  up 3 = <ws>
-  export JULIA_DEPOT_PATH="$(cd "$here/../../.." && pwd)/.julia_depot"
+  # here = <ws>/forest-explorer  ->  up 1 = <ws>
+  export JULIA_DEPOT_PATH="$(cd "$here/.." && pwd)/.julia_depot"
 fi
 
 host="${HOST:-0.0.0.0}"                  # reachable over the network by default (HOST=127.0.0.1: this machine only)

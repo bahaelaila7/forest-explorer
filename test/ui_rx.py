@@ -3,7 +3,7 @@
 disk, the API from public/mock_pan.js (?mock=1), and /api/rx_rules from the Pan checkout's rules file (RX_RULES, default
 <workspace>/landis_fe/data/harvest_rx_gafl.json).
 
-  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python apps/forest-explorer/test/ui_rx.py [out_dir]
+  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python test/ui_rx.py [out_dir]
   (from the repo root; the paths absolute: with a relative font configuration the browser stops at the first new text)
 
 Checks (PASS / FAIL lines, exit code 1 on any FAIL): the generator's method is switched between the survival model and the prescriptions; the rules

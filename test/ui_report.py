@@ -3,7 +3,7 @@
 API from public/mock_pan.js (?mock=1; every /api/ request of the page is refused here, so the mock answers), /countystands/* from the made counties
 of test/data/stand_tiles, every address outside this page answered with a grey tile. NO server is started.
 
-  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python apps/forest-explorer/test/ui_report.py OUT
+  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python test/ui_report.py OUT
   (from the repo root; the paths absolute; OUT: the folder for the pictures and PDFs, made if missing)
 
 Checks (PASS / FAIL lines, exit code 1 on any FAIL): the sections in their order; the sentences and the figures against the scenarios' results

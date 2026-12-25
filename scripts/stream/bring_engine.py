@@ -3,7 +3,7 @@
 engines.json names the engines for the page; their words are those of src/PanEngine.jl, so both versions of the page say the same."""
 import gzip, json, os, re, shutil, subprocess, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.normpath(os.path.join(HERE, "..", "..")); WS = os.environ.get("WORKSPACE") or os.path.normpath(os.path.join(APP, "..", "..", ".."))
+HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.normpath(os.path.join(HERE, "..", "..")); WS = os.environ.get("WORKSPACE") or os.path.normpath(os.path.join(APP, ".."))
 repo = sys.argv[1] if len(sys.argv) > 1 else os.path.join(WS, "landis_wasm"); roster = sys.argv[2] if len(sys.argv) > 2 else os.path.join(WS, "landis_hbad4", "results", "hbad4p", "roster", "gafl_hbad4p_h33s2_k02.yaml")
 HAS = [p for p in os.environ.get("PLUGINS", "hbad4p,biomass,pnet").split(",") if p]; OUT = os.path.join(APP, "public", "engine")      # the engines the module holds
 PARAMS = {"hbad4p": roster, "biomass": os.path.join(repo, "results", "params_yaml", "r4_biomass_v1.yaml"), "pnet": os.path.join(repo, "results", "params_yaml", "r4_pnet_v1.yaml")}

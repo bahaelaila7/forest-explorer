@@ -241,7 +241,9 @@ version = "0.1.6"
 
 [[deps.FVSjl]]
 deps = ["DBInterface", "Libdl", "LinearAlgebra", "Parsers", "Printf", "SQLite", "WeakRefStrings", "YAML"]
-path = "../.."
+git-tree-sha1 = "f97dedee1ac5345e51a8d4b3f299a21692dc5d9f"
+repo-rev = "5a770dda6d09ad530f4ead47c53336fd0a9c8939"
+repo-url = "https://github.com/bahaelaila7/FVSjl.git"
 uuid = "f5d3a1c2-9b4e-4a7d-8c61-2e0f7b9a4d33"
 version = "0.1.0"
 

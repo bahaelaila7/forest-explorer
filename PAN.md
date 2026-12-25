@@ -7,19 +7,19 @@ and export/import of whole sessions. The FVSjl engine works as before.
 
 ## Run
 ```sh
-cd apps/forest-explorer
+cd forest-explorer
 ./serve_pan.sh            # https://<this machine's address>:8088 from the network (printed at start); plain HTTP only on 127.0.0.1:8089
 HOST=127.0.0.1 ./serve_pan.sh   # this machine only;  HTTPS=0 for plain HTTP;  HOST/PORT/JULIA_NUM_THREADS override
 #   HTTPS=1 uses TLS_CERT / TLS_KEY (PEM) or makes a self-signed .tls/fe.crt (add names with TLS_SAN="DNS:x,IP:y"); see tls_setup.sh
 ```
 The script is **relocatable**: every path derives from the workspace root `WORKSPACE` (default: the folder that holds
-`fe_pan/`, three levels above the script), so the same command works in the container (`/workspace`) and on a host
+`forest-explorer/`, one level above the script), so the same command works in the container (`/workspace`) and on a host
 checkout (e.g. `~/Documents/projects`). Any single path can still be overridden. On first start (and whenever a
 `Manifest.toml` changes) it installs the Julia packages of this app and of the Pan checkout into their private depots
 (several minutes; `SETUP=1` forces, `SETUP=0` skips). Missing data paths are reported as warnings at start.
 | variable | default | meaning |
 |---|---|---|
-| `WORKSPACE` | folder containing `fe_pan/` | root the defaults below derive from |
+| `WORKSPACE` | folder containing `forest-explorer/` | root the defaults below derive from |
 | `JULIA_DEPOT_PATH` | `./.julia_depot_fe` (+ `$WORKSPACE/FVSclaude/.julia_depot` if present) | depot of this app |
 | `TREEMAP_DATA` | `$WORKSPACE/FVSclaude/treemap` | TreeMap raster/VAT/tree table (read only) |
 | `FIA_DB` | `$WORKSPACE/FVSclaude/SQLite_FIADB_ENTIRE.db` | FVSjl master FIA DB (read only) |

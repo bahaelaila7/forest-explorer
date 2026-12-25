@@ -4,7 +4,7 @@ source; the data source gives every polygon its vegetation. The real page in hea
 API from public/mock_pan.js (?mock=1: the sources 'mock' (as TreeMap), 'ae-mock' and 'aes-mock' (kind units: the AlphaEarth-anchored map's
 micro-stands)), /countystands/* from the made layers of test/data/stand_tiles (two counties; their stands are county stands: ids of county x 1e6).
 
-  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python apps/forest-explorer/test/ui_aoi_mixed.py [shots dir]
+  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python test/ui_aoi_mixed.py [shots dir]
   (from the repo root; the paths absolute)
 
 Checks (PASS / FAIL lines, exit code 1 on any FAIL): the tools to draw and to select stands are there together; a patch and stands of two counties sit

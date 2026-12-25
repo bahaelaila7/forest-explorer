@@ -2,7 +2,7 @@
 """Offline UI check of the stands by county (public/stands.js): the real page in headless Chromium, NO server started. public/ files come from disk,
 the API from public/mock_pan.js (?mock=1), and /countystands/* from made data (two counties of two stands each).
 
-  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python apps/forest-explorer/test/ui_county_stands.py
+  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python test/ui_county_stands.py
   (from the repo root; the paths absolute)
 
 Checks (PASS / FAIL lines, exit code 1 on any FAIL): the counties of the index are offered under their State beside the other areas; "County at the

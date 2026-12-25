@@ -4,7 +4,7 @@ public/mock_pan.js (?mock=1; every /api/ request of the page is refused here, so
 test/data/stand_tiles (some stands given an age and the riparian mark here), every address outside this page answered with a grey tile: no place of
 ours leaves the machine. NO server is started.
 
-  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python apps/forest-explorer/test/ui_usability.py [shots dir]
+  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python test/ui_usability.py [shots dir]
   (from the repo root; the paths absolute)
 
 Checks (PASS / FAIL lines, exit code 1 on any FAIL): the start state; stands chosen -> the age card and the status line in acres; the run line; a run with a

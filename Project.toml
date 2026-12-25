@@ -20,7 +20,7 @@ SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 SQLite = "0aa819cd-b072-5ff4-a722-6bc24af294d9"
 
 [sources]
-FVSjl = {path = "../.."}
+FVSjl = {rev = "5a770dda6d09ad530f4ead47c53336fd0a9c8939", url = "https://github.com/bahaelaila7/FVSjl.git"}
 
 [compat]
 DBInterface = "2.7.0"

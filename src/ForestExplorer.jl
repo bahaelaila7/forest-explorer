@@ -85,7 +85,7 @@ function init_raster_source(dir::AbstractString)
 end
 
 "The folder of raster vegetation sources: `FE_RASTER_SOURCES`, else `<workspace root>/standmap/data/fe_raster` (one sub-folder a source)."
-raster_sources_dir() = get(ENV, "FE_RASTER_SOURCES", joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", "..", "..", ".."))), "standmap", "data", "fe_raster"))
+raster_sources_dir() = get(ENV, "FE_RASTER_SOURCES", joinpath(get(ENV, "WORKSPACE", normpath(joinpath(@__DIR__, "..", ".."))), "standmap", "data", "fe_raster"))
 "The folders searched for raster sources: `FE_RASTER_SOURCES` (several joined by ':'), else standmap's `data/fe_raster` and `data/fe_units`."
 raster_source_dirs() = haskey(ENV, "FE_RASTER_SOURCES") ? String.(split(ENV["FE_RASTER_SOURCES"], ':'; keepempty = false)) : [raster_sources_dir(), joinpath(dirname(raster_sources_dir()), "fe_units")]
 
@@ -101,9 +101,9 @@ own location (`<repo-parent>/treemap`) — no absolute path is hard-coded.
 """
 function default_datadir()
     haskey(ENV, "TREEMAP_DATA") && return ENV["TREEMAP_DATA"]
-    # this file: <root>/apps/forest-explorer/src/ForestExplorer.jl
+    # this file: forest-explorer/src/ForestExplorer.jl
     # data sits beside the repo root: <root>/../treemap  ==  <repo-parent>/treemap
-    normpath(joinpath(@__DIR__, "..", "..", "..", "..", "treemap"))
+    normpath(joinpath(@__DIR__, "..", "..", "treemap"))
 end
 
 function init_app(datadir::AbstractString = default_datadir())

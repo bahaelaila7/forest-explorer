@@ -1,4 +1,4 @@
-// Run: (npm i jsdom in a scratch dir) node apps/forest-explorer/test/ui_stands_jsdom.js apps/forest-explorer/public   — offline UI check of stands.js / proto.js (no server).
+// Run: (npm i jsdom in a scratch dir) node test/ui_stands_jsdom.js public   — offline UI check of stands.js / proto.js (no server).
 // jsdom test of the stands / prototype-layer interactions: real index.html markup, stands.js + proto.js, a stub maplibre map, real manifest + files.
 const fs = require('fs'), path = require('path'); const { JSDOM } = require('jsdom'); const PUB = process.argv[2];
 const html = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8').replace(/<script[\s\S]*?<\/script>/g, '');

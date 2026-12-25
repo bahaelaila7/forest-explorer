@@ -1,6 +1,6 @@
 # HBAD4P from TreeMap's plots, checked without a server: the plots' stand tables are found and handed on with the crew's stand age and origin, a plot without
 # a table is left out and said, the notes name TreeMap, and the other engines still start from the plots' own records. Needs standmap's g69 file.
-#   julia --project=apps/forest-explorer --threads=1 apps/forest-explorer/test/treemap_tables.jl
+#   julia --project=. --threads=1 test/treemap_tables.jl
 using ForestExplorer, JSON3
 const FE = ForestExplorer
 bad = 0; check(n, ok, x = "") = (println(ok ? "PASS " : "FAIL ", n, " ", x); ok || (global bad += 1); nothing)

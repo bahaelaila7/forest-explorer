@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Launch the Pan-enabled Forest Explorer (branch forest-explorer-pan). Relocatable: every path derives from the workspace
-# root, i.e. the folder that holds fe_pan/ (three levels above this script), or from $WORKSPACE if set. Expected layout
+# root, i.e. the folder that holds forest-explorer/ (one level above this script), or from $WORKSPACE if set. Expected layout
 # (each entry can be overridden by its own variable, see PAN.md "Run"):
-#   $WORKSPACE/fe_pan/apps/forest-explorer        this app
+#   $WORKSPACE/forest-explorer                     this app
 #   $WORKSPACE/FVSclaude/SQLite_FIADB_ENTIRE.db    FIA_DB         FVSjl master FIA DB (read only)
 #   $WORKSPACE/FVSclaude/treemap                   TREEMAP_DATA   TreeMap raster/VAT/trees (read only)
 #   $WORKSPACE/landis_fe                           PAN_REPO       Pan checkout, branch fe-engine (scenario engine incl. HBAD v2 = plugin hbad2)
@@ -23,7 +23,7 @@
 #        defaults: HOST=0.0.0.0 (the network) and HTTPS=1 (HTTPS on PORT, plain HTTP only on 127.0.0.1:PORT+1; see tls_setup.sh)
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ws="${WORKSPACE:-$(cd "$here/../../.." && pwd)}"
+ws="${WORKSPACE:-$(cd "$here/.." && pwd)}"
 
 # --- data paths -------------------------------------------------------------------------------------------------------
 export FIA_DB="${FIA_DB:-$ws/FVSclaude/SQLite_FIADB_ENTIRE.db}"

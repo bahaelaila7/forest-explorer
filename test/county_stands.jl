@@ -1,7 +1,7 @@
 # The stands of a county on the server's side, checked without a server (standmap g37_county_layers.py): the index and a county's layer are
 # served from the counties' folder, nothing else is; a county's stand finds its cohorts in its county's file, read when asked for and kept for
 # the last few counties; a stand of the areas in public/stands is looked up as before. Exit code 0 and COUNTY_STANDS_DONE: passed.
-#   julia --project=apps/forest-explorer --threads=1 apps/forest-explorer/test/county_stands.jl
+#   julia --project=. --threads=1 test/county_stands.jl
 using ForestExplorer
 const FE = ForestExplorer
 import JSON3

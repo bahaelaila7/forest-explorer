@@ -3,7 +3,7 @@
 in headless Chromium: public/ from disk, the API from public/mock_pan.js (?mock=1), the made counties of test/data/stand_tiles, every address outside
 the page answered with a grey tile (as test/ui_commands.py). NO server is started.
 
-  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python apps/forest-explorer/test/ui_webmcp.py [folder for the pictures]
+  LD_LIBRARY_PATH=$PWD/.uitools/env/lib PLAYWRIGHT_BROWSERS_PATH=$PWD/.uitools/pw FONTCONFIG_FILE=$PWD/.uitools/env/etc/fonts/fonts.conf .uivenv/bin/python test/ui_webmcp.py [folder for the pictures]
   (from the repo root; the paths absolute)
 
 Three pages:

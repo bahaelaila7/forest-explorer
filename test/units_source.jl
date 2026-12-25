@@ -1,6 +1,6 @@
 # A source of stand statistics (kind `units`), checked without a server: the reader against the Python reference (`g33_unit_stats.py reference`),
 # tiles, the area summary against the micro-stands' stored attribute, cohorts, FVSjl refused. Exit code 0 and UNITS_SMOKE_DONE: passed.
-#   julia --project=apps/forest-explorer --threads=4 apps/forest-explorer/test/units_source.jl      (TREEMAP_DATA set; UNITS_SOURCE, UNITS_LON, UNITS_LAT)
+#   julia --project=. --threads=4 test/units_source.jl      (TREEMAP_DATA set; UNITS_SOURCE, UNITS_LON, UNITS_LAT)
 using ForestExplorer
 const FE = ForestExplorer
 import JSON3
